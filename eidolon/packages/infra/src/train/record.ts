@@ -1,7 +1,7 @@
 /** The project's record: every version of the brief and every run, kept in the project folder. */
 
 import { randomUUID } from 'node:crypto'
-import { appendFileSync, mkdirSync, readFileSync } from 'node:fs'
+import { appendFileSync, closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, realpathSync } from 'node:fs'
 import { join } from 'node:path'
 import { z } from 'zod'
 import { baselineSchema, type Baseline } from './baseline.ts'
@@ -62,6 +62,22 @@ export interface Run {
 export const RECORD_FOLDER = '.eidolon'
 const FILE = 'project.jsonl'
 
+/** The workspace reads only a regular file in the Session directory, never a link or a device. */
+function readLocalRecord(folder: string, path: string, maxBytes: number): string {
+  if (!lstatSync(join(folder, RECORD_FOLDER)).isDirectory() || !lstatSync(path).isFile()) {
+    throw new TrainingError('The training record is not a local file', 'RECORD_DAMAGED')
+  }
+  const file = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
+  try {
+    const info = fstatSync(file)
+    if (!info.isFile() || info.nlink !== 1) throw new TrainingError('The training record is linked or not a file', 'RECORD_DAMAGED')
+    if (info.size > maxBytes) throw new TrainingError('The training record exceeds the workspace limit', 'RECORD_DAMAGED')
+    const data = Buffer.alloc(info.size + 1)
+    if (readSync(file, data) !== info.size) throw new TrainingError('The training record changed during the read', 'RECORD_DAMAGED')
+    return data.toString('utf8', 0, info.size)
+  } finally { closeSync(file) }
+}
+
 /** The record of one project folder, as read at one moment and appended to since. */
 export class Project {
   private constructor(readonly folder: string, readonly id: string, private readonly entries: Entry[]) {}
@@ -69,13 +85,20 @@ export class Project {
   /**
    * Read a folder's record.
    * @param folder - the project folder.
+   * @param options - localOnly refuses linked records and limits reads to maxViewBytes. Tool reads omit both.
    * @returns the record, or undefined when the folder has none.
-   * @throws {TrainingError} when a line is damaged or the last one is unfinished.
+   * @throws {TrainingError} for malformed records or a workspace read outside the local file and size limits.
    */
-  static read(folder: string): Project | undefined {
+  static read(folder: string, options?: { readonly localOnly: true; readonly maxViewBytes: number }): Project | undefined {
+    // A missing Session directory is a read failure. Only a missing record means the project is empty.
+    if (options?.localOnly === true && (realpathSync.native(folder) !== folder || !lstatSync(folder).isDirectory())) {
+      throw new TrainingError('The working directory is not a local project folder', 'RECORD_DAMAGED')
+    }
     const path = join(folder, RECORD_FOLDER, FILE)
     let text: string
-    try { text = readFileSync(path, 'utf8') } catch (error) {
+    try {
+      text = options?.localOnly === true ? readLocalRecord(folder, path, options.maxViewBytes) : readFileSync(path, 'utf8')
+    } catch (error) {
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined
       throw error
     }

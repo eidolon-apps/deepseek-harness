@@ -22,8 +22,11 @@ import { registerApproval } from './approval.ts'
 import { describeProject } from './context.ts'
 import { keepFolder } from './kept.ts'
 import { Project } from './record.ts'
+import { EidolonTraining } from './remote.ts'
 import { Runs } from './runs.ts'
 import { registerTools } from './tools.ts'
+
+export { EidolonTraining }
 
 /** Plugin name. */
 export const name = 'eidolon-train'
@@ -35,6 +38,8 @@ export const inject = ['eidolonInfra', 'jobs', 'skills', 'systemPrompt', 'tools'
 export interface Config {
   /** Folder for orders, results, and the divided rows. Default: `eidolon-train` in the DSH home. */
   home?: string
+  /** Largest project record the read-only workspace may open, in bytes. */
+  maxViewBytes: number
   /** CPU cores of a run without a GPU. */
   cpuCores: number
   /** Memory in MiB of a run without a GPU. */
@@ -50,6 +55,7 @@ export interface Config {
 /** Validates {@link Config}. */
 export const Config: z<Partial<Config>, Config> = z.object({
   home: z.string(),
+  maxViewBytes: z.natural().min(1).max(64 * 1024 * 1024).default(4 * 1024 * 1024),
   cpuCores: z.number().min(0.125).max(64).default(2),
   cpuMemoryMiB: z.natural().min(128).default(4096),
   gpuCores: z.number().min(0.125).max(64).default(4),
@@ -75,12 +81,15 @@ When the user wants a model trained, improved, or judged, or wants something sor
  * @param config - resources of the runs.
  */
 export function apply(ctx: Context, config: Config): void {
-  const { home = dshHomePath('eidolon-train'), ...resources } = config
+  const { home = dshHomePath('eidolon-train'), maxViewBytes, ...resources } = config
   const runs = new Runs(ctx.eidolonInfra, ctx.jobs, { home, ...resources })
   const folderOf = (agent: Agent): string => ctx.workingDirectory.get(agent.session)
   registerTools(ctx, runs, folderOf)
   registerApproval(ctx, runs, folderOf)
   keepFolder(ctx, home)
+  ctx.inject(['remoteAccess', 'sessions', 'sessionProjections'], (scope) => {
+    new EidolonTraining(scope, runs, maxViewBytes)
+  })
 
   const path = join(SKILL, 'SKILL.md')
   const [, head = '', content = ''] = /^---\r?\n([\s\S]*?)\r?\n---\r?\n([\s\S]*)$/u.exec(readFileSync(path, 'utf8')) ?? []

@@ -114,13 +114,13 @@ describe('account', () => {
     }
     page.source.start('sign-in')
     await vi.waitFor(() => { expect(page.source.snapshot().operation?.authorizationUrl).toBe('https://console.infra.example/approve?port=5') })
-    expect(shown(page).detail?.en).toContain('ABCD-EFGH')
+    expect(shown(page).detail).toMatchObject({ en: expect.stringContaining('ABCD-EFGH') })
     expect(shown(page).buttons.map(button => button.command.kind)).toEqual(['open', 'cancel'])
     login.reply({ stdout: '{"event": "complete", "workspace": "team"}\n' })
     await vi.waitFor(() => { expect(page.source.snapshot().account.state).toBe('connected') })
     await idle(page)
     expect(page.source.snapshot().account).toEqual({ state: 'connected', workspace: 'team', user: 'lin', expiresAt: 1893456000 })
-    expect(shown(page).detail?.zh).toBe('lin，工作空间：team')
+    expect(shown(page).detail).toMatchObject({ zh: 'lin，工作空间：team' })
   })
 
   it.each([
@@ -160,7 +160,7 @@ describe('account', () => {
     host.subprocess.auth = (process) => { process.reply({ stdout: '{"state": "unreachable", "error": "TimeoutError"}\n', exitCode: 4 }) }
     const page = await host.load()
     expect((await idle(page)).account).toEqual({ state: 'unreachable' })
-    expect(shown(page).detail?.en).toContain('still signed in')
+    expect(shown(page).detail).toMatchObject({ en: expect.stringContaining('still signed in') })
   })
 
   it.each([[true, { state: 'signed-out' }], [false, { state: 'signed-out', reason: 'not-revoked' }]])(

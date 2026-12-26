@@ -15,6 +15,21 @@
       "types": "./lib/train/index.d.ts",
       "default": "./lib/train/index.js"
     },
+    "./client": {
+      "types": "./lib/types/client/index.d.ts",
+      "default": "./lib/client.js"
+    },
+    "./types": {
+      "types": "./lib/shared/training.d.ts"
+    },
+    "./typert": {
+      "types": "./lib/typert.host.d.ts",
+      "default": "./lib/typert.host.js"
+    },
+    "./remote": {
+      "types": "./lib/typert.remote-client.d.ts",
+      "default": "./lib/typert.remote-client.js"
+    },
     "./locale/*.json": "./locale/*.json",
     "./package.json": "./package.json",
     "./cordis.patch.yml": "./cordis.patch.yml"
@@ -23,7 +38,12 @@
     "icon.svg",
     "locale/*.json",
     "docs",
-    "lib",
+    "lib/*.js",
+    "lib/*.d.ts",
+    "lib/train",
+    "lib/shared",
+    "lib/types",
+    "lib/typert.remote-client.d.ts.map",
     "cordis.patch.yml",
     "skills",
     "train/*.py",
@@ -37,16 +57,31 @@
   "dsh": {
     "bundle": {
       "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-api-gateway",
+        "@deepseek-ai/dsh-api-remotes",
+        "@deepseek-ai/dsh-api-remote-access",
+        "@deepseek-ai/dsh-client-connection",
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-resources",
+        "@deepseek-ai/dsh-client-ui-renderer",
+        "@deepseek-ai/dsh-client-ui-session",
+        "@deepseek-ai/dsh-client-ui-sidebar-right"
+      ]
     }
   },
   "scripts": {
-    "build": "node scripts/build.mjs",
-    "typecheck": "tsc --noEmit -p tsconfig.test.json",
+    "build": "node --import tsx/esm scripts/build.mjs",
+    "typecheck": "node scripts/generate.mjs && tsc -p tsconfig.test.json && tsc -p tsconfig.client-test.json",
     "test": "vitest run"
   },
   "dependencies": {
     "@deepseek-ai/dsh-error": "0.4.0-alpha.1",
     "@deepseek-ai/dsh-home-paths": "0.4.0-alpha.1",
+    "@deepseek-ai/dsh-typert-protocol": "0.4.0-alpha.1",
     "@deepseek-ai/schemastery": "3.20.2-alpha.3",
     "csv-parse": "7.0.3",
     "yaml": "^2.4.2",
@@ -66,20 +101,54 @@
   "devDependencies": {
     "@deepseek-ai/cordis": "4.2.2-alpha.3",
     "@deepseek-ai/dsh-agent": "0.4.0-alpha.1",
+    "@deepseek-ai/dsh-api-gateway": "0.4.0-alpha.1",
+    "@deepseek-ai/dsh-api-job-controller": "0.4.0-alpha.1",
+    "@deepseek-ai/dsh-api-remote-access": "0.4.0-alpha.1",
+    "@deepseek-ai/dsh-api-remotes": "0.4.0-alpha.1",
     "@deepseek-ai/dsh-cli-account": "0.4.0-alpha.1",
+    "@deepseek-ai/dsh-client-connection": "0.4.0-alpha.1",
+    "@deepseek-ai/dsh-client-locale": "0.4.0-alpha.1",
+    "@deepseek-ai/dsh-client-modules": "0.4.0-alpha.1",
+    "@deepseek-ai/dsh-client-resources": "0.4.0-alpha.1",
+    "@deepseek-ai/dsh-client-store": "0.4.0-alpha.1",
+    "@deepseek-ai/dsh-client-ui-chat": "0.4.0-alpha.1",
     "@deepseek-ai/dsh-client-ui-connector-account": "0.4.0-alpha.1",
+    "@deepseek-ai/dsh-client-ui-conversation": "0.4.0-alpha.1",
+    "@deepseek-ai/dsh-client-ui-primitives": "0.4.0-alpha.1",
+    "@deepseek-ai/dsh-client-ui-renderer": "0.4.0-alpha.1",
+    "@deepseek-ai/dsh-client-ui-session": "0.4.0-alpha.1",
+    "@deepseek-ai/dsh-client-ui-sidebar-right": "0.4.0-alpha.1",
+    "@deepseek-ai/dsh-client-ui-slots": "0.4.0-alpha.1",
+    "@deepseek-ai/dsh-client-web": "0.4.0-alpha.1",
+    "@deepseek-ai/dsh-host-plugin-inventory": "0.4.0-alpha.1",
+    "@deepseek-ai/dsh-host-webserver": "0.4.0-alpha.1",
     "@deepseek-ai/dsh-jobs": "0.4.0-alpha.1",
+    "@deepseek-ai/dsh-package-manifest": "0.4.0-alpha.1",
+    "@deepseek-ai/dsh-plugin-manager": "0.4.0-alpha.1",
+    "@deepseek-ai/dsh-session": "0.4.0-alpha.1",
     "@deepseek-ai/dsh-session-data-persisted": "0.4.0-alpha.1",
+    "@deepseek-ai/dsh-session-persistence": "0.4.0-alpha.1",
     "@deepseek-ai/dsh-session-projection": "0.4.0-alpha.1",
     "@deepseek-ai/dsh-skill": "0.4.0-alpha.1",
     "@deepseek-ai/dsh-subprocess": "0.4.0-alpha.1",
     "@deepseek-ai/dsh-subprocess-local": "0.4.0-alpha.1",
     "@deepseek-ai/dsh-system-prompt": "0.4.0-alpha.1",
     "@deepseek-ai/dsh-tools": "0.4.0-alpha.1",
+    "@deepseek-ai/dsh-typert-generator": "0.4.0-alpha.1",
     "@deepseek-ai/dsh-util-values": "0.4.0-alpha.1",
     "@deepseek-ai/dsh-working-directory": "0.4.0-alpha.1",
+    "@types/jsdom": "^28.0.3",
     "@types/node": "^24.0.0",
+    "@types/react": "~19.3.2",
+    "@types/react-dom": "~19.3.0",
+    "esbuild": "0.28.2",
+    "immer": "^10.1.1",
+    "jsdom": "29.1.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "tsx": "4.23.13",
     "typescript": "6.0.3",
-    "vitest": "4.1.11"
+    "vitest": "4.1.11",
+    "zustand": "~4.5.7"
   }
 }

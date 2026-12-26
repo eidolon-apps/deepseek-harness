@@ -51,13 +51,23 @@ A run is an app on Eidolon Infra with a volume of its own. It continues when DSH
 
 The record is `.eidolon/project.jsonl` in the project folder. Orders, results, and the divided rows are in the plugin's `home`.
 
+### Training workspace
+
+In a Web or desktop Session, select **+** in the right sidebar and choose **Training**. You can also select **Open current training workspace** after a successful training tool call such as `train_brief`. Even from an earlier turn, the tab shows the latest brief in the Session’s current project folder. Select a run under **Run history** to review its recorded results. The overall acceptance verdict covers every limit, including those on measures other than the main one.
+
+The tab is read-only. Select **Refresh** to check again. While visible, it also refreshes on reconnection and when DSH reports changes to training jobs in this Session. **No live progress** means the Host cannot confirm whether the run has ended. Reading the workspace neither starts nor resumes training. Use **×** to close the tab and stop its updates. Closing the tab leaves running jobs and approval requests unchanged.
+
 ## What leaves this computer
 
 | What | Where it goes | When |
 | --- | --- | --- |
+| The selected Session ID and the optional run ID from that project’s history | The connected DSH Host | While the Training tab requests a snapshot |
+| The latest goal and method as written, row counts, version numbers, resource limits, run IDs, times, progress and aggregate scores including any recorded baseline | The authenticated DSH owner’s client, which may be on another device | By default when the Training tab opens or refreshes for an authorized Session with a verified local working directory |
 | The rows that the brief names, the class names, and the training code. Self-test and acceptance rows go without their answers | Eidolon Infra | After the user confirms the card of a run |
 | What the agent reads, including the brief and the rows that `train_inspect` and `train_errors` show | The model provider of the conversation | With the requests of the conversation |
 | The code and files that an `eidolon` command names | Eidolon Infra | When the agent runs that command |
+
+Shared viewers cannot read the training snapshot. It omits data rows, the class list, file and model locations, code, logs and error details. Keep private information out of the goal and method text. Reading the tab does not contact Eidolon Infra or the conversation’s model provider.
 
 A run's volume on Eidolon Infra, `eidolon-train-…`, keeps the model, the training code, the logs, and the model's answers. The plugin does not delete it; `eidolon volume delete` does. On this computer, deleting the `home` folder of `eidolon-train` removes the orders, results, and divided rows, and deleting `.eidolon` in the project folder removes the record.
 
@@ -85,6 +95,7 @@ For the `eidolon-train` entry, all of them optional:
 | Setting | Meaning |
 | --- | --- |
 | `home` | Folder for orders, results, and the divided rows. Default: `eidolon-train` in the DSH home |
+| `maxViewBytes` | Maximum project record size in bytes for the Training tab. Defaults to 4 MiB (4,194,304 bytes). Larger records remain available to the training tools |
 | `cpuCores`, `cpuMemoryMiB` | Resources of a run without a GPU. Default: 2 cores, 4096 MiB. The agent can ask for more memory in a version of the brief; the card then names it |
 | `gpuCores`, `gpuMemoryMiB` | CPU cores and memory for each GPU. Default: 4 cores, 24576 MiB |
 | `modelHub` | Address that replaces huggingface.co inside the containers, for a site that cannot reach it |

@@ -1,5 +1,6 @@
 {
   "extends": "../../tsconfig.base.json",
   "compilerOptions": { "noEmit": true },
-  "include": ["src", "tests"]
+  "include": ["src", "tests"],
+  "exclude": ["src/client", "tests/**/*.client.*", "tests/client-modules.ts"]
 }

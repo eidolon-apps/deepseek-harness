@@ -1,0 +1,10 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "jsx": "react-jsx",
+    "lib": ["ES2024", "DOM", "DOM.Iterable"],
+    "paths": { "@eidolon-apps/dsh-infra/types": ["./src/shared/training.ts"] }
+  },
+  "include": ["src/client", "src/shared", "tests/**/*.client.*", "tests/client-modules.ts"]
+}
