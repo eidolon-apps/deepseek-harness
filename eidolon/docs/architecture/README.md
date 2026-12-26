@@ -14,6 +14,8 @@ English | [中文](README.zh.md)
 - [Choosing the next step](#decisions)
 - [Models training models](#roles)
 - [Reusing DSH](#integration)
+- [SQLite storage and version history](persistence/README.md)
+- [Chat and the Playground side pane](#navigation)
 - [Data and acceptance](#evaluation)
 - [Disconnection and cancellation](#recovery)
 - [Acceptance and upstream sync](#verification)
@@ -21,19 +23,24 @@ English | [中文](README.zh.md)
 <a id="records"></a>
 ## Tasks and runs
 
-The current [project record](../../packages/infra/src/train/record.ts) appends brief versions, baselines and run outcomes to `.eidolon/project.jsonl` in the working directory. The [submission check](../../packages/infra/src/train/runs.ts) rejects new training while a run is active in the project. The plugin keeps local orders and per-row results in its home directory and identifies a model by its volume and path on the site. Each project has a single brief history.
+**C1 today.** The [project record](../../packages/infra/src/train/record.ts) in `.eidolon/project.jsonl` under the working directory stores a multi-item plan, item revisions and reports alongside one classifier brief history, baselines and run results. The [submission check](../../packages/infra/src/train/runs.ts) rejects new training during an active classifier run. Independent reports have their own run records. Local orders and per-row results reside in plugin storage. Site volumes and paths locate models. See [project lifetime](../project/README.md#lifecycle).
+
+**Multi-project design.** Workspace groups native sessions. A Playground project groups independently maintained tasks and results within one workspace. Several projects can share a directory. Sessions and projects link many to many. Eidolon uses native DSH Storage Domain with file SQLite for projects, tasks, experiments, runs and their history. Keep [read-only recognition and explicit import](persistence/README.md#legacy) for C1. Storage and link changes below are proposed.
 
 The design separates a decision from the executions that supply its evidence. Consider a detector that decides when to stop playback. Changing the chat model leaves the detector under evaluation at the same version.
 
 | Object | Ownership and purpose |
 | --- | --- |
-| Session | DSH records user messages, tool calls and results. A Session can switch tasks. Several authorized Sessions can refer to one project. Forking a Session neither duplicates compute nor transfers unused approvals. |
+| Project | Each has a stable project ID, workspace ID, revision and linked sessions. Bind one project before editing briefs, saving baselines or submitting runs. Pin versions of assets from other projects. |
+| Session | DSH stores messages, calls and results. Links allow navigation in both directions. A conversation can reference several projects. Forks inherit no links, compute or pending grants. |
 | Task | A project can contain several tasks. A brief fixes the goal, available inputs, current approach, data uses, criteria and delivery constraints. Changing the allowed miss rate creates a version. Transcribing the recording calls for a separate task. |
 | Experiment | Test one hypothesis against a task version, such as “Changing the threshold reduces false stops without increasing missed interruptions.” Record the baseline, factors allowed to vary, budget and stopping conditions. |
-| Run | An execution binds the experiment to input and code digests, authorization scope and remote calls. One experiment can compare several runs. Site retries keep their attempt history. Resuming observation of a call keeps the original run. |
+| Run | Pin the target task, applicable experiment revision, input and code digests, approved scope and remote call. Standalone reports can refer directly to tasks. Keep site attempts and resume tracking under the original run. |
 | Artifact | A run can produce datasets, evaluations, models or inference settings. A content digest verifies the version. Record its source and loading requirements. Other experiments may reuse the artifact with authorization. |
 
-The design assigns each record to its owner. The DSH Session log reconstructs what the model saw. The plugin keeps task decisions and approval references across Sessions. The site maintains call state, resource usage and durable artifacts in the workspace. Client views are disposable. The plugin serializes writes per project, checks the expected revision and shows differences on conflict. The current reader rejects unknown record kinds. Extensions must preserve historical scoring rules and verify replay of older projects first.
+**Trace a decision back to its inputs.** For a Service quality evaluation, follow the run ID to the experiment revision, task criteria, dataset version, model digest and report. A later edit from another session preserves the criteria behind that result. A rerun gets a new ID. Sessions retain approvals and model-visible evidence. Site receipts determine execution state.
+
+**Write rules.** Append [business versions](persistence/README.md#versions). Link edits update just the project row. A decision that spans versions takes effect through [one publication step](persistence/README.md#publish). DSH owns physical SQLite storage. Eidolon owns record compatibility and C1 import. Keep no separate project files or version directories.
 
 ### Multiple tasks from one request
 
@@ -72,26 +79,52 @@ Record the teacher version, input sources, generation conditions, human review a
 
 [DSH](../../../docs/architecture.md) provides Sessions, tool execution and background jobs. The [plugin configuration](../../packages/infra/cordis.patch.yml) divides the work between two plugins. The [account plugin](../../packages/infra/src/index.ts) manages the site connection through `ctx.cliAccounts`. The [training plugin](../../packages/infra/src/train/index.ts) registers tools, a skill, project context and run tracking. The design extends these two plugins and leaves the DSH loop, Session format and default configuration intact.
 
-The existing plugin uses `ctx.systemPrompt.context` to supply the latest brief and a summary of the last run. A design with several tasks must bind context to the current selection and name historical versions explicitly. After compaction or a break, the agent uses the references to check the task version and outstanding questions. Keep general guidance in the [training skill](../../packages/infra/skills/eidolon-training/SKILL.md) and retrieve methods and evidence as needed. Keep training logs out of routine model requests.
+C1 uses `ctx.systemPrompt.context` for plan, brief and run summaries from the current directory. It also attempts directory-based tracking recovery when creating an agent. In multi-project mode remove implicit selection from both paths. Use user-sent targets and recorded reads for model decisions. Retain [train_plan and train_report](../../packages/infra/src/train/work-tools.ts) and the [training skill](../../packages/infra/skills/eidolon-training/SKILL.md). Read evidence by explicit project and revision. Resume tracking only for outstanding runs and their original owners.
 
 | Integration | Existing behavior and design constraints |
 | --- | --- |
-| New Session and Sidebar | The [client](../../packages/infra/src/client/index.ts) uses `ctx.effect` to register the Training tab and a `conversation.chat.turnTail` action. The design adds an entry in the [`conversation.hero.options` slot](../../../packages/client/ui-conversation/src/client/contract/slots.ts) when a Session is bound. Otherwise the page stays unchanged. Disabling the plugin releases registrations. |
+| New session and sidebar | The [client](../../packages/infra/src/client/index.ts) uses `ctx.effect` to register the Training tab, `conversation.chat.turnTail` results and the [`conversation.hero.options` slot](../../../packages/client/ui-conversation/src/client/contract/slots.ts) for bound sessions. Keep the unbound page unchanged and release registrations when disabling the plugin |
 | User input | The [feedback action](../../packages/infra/src/client/feedback.ts) rechecks the connection, Session, directory and selected records before appending suggestions and references through `conversation.input.requestDraftInitialization`. Reuse this action so users edit and send the draft themselves. Preserve existing input and the selected chat model. |
-| Results and navigation | [Tool output](../../packages/infra/src/train/tools.ts) uses `render` for model-visible content. `presentationMeta` supplies project, version and run references in the `tool/result` event’s `meta` field. The [turn action](../../packages/infra/src/client/TrainingAction.tsx) matches successful results by call ID. Replay requires no parsing of assistant replies. References grant no read access. |
+| Results and navigation | [Tool output](../../packages/infra/src/train/output.ts) uses `render` for model-visible content. `presentationMeta` stores project, plan, item revision or run references in the `tool/result` event’s `meta`. The [turn action](../../packages/infra/src/client/TrainingAction.tsx) matches successful results by call ID. Replay requires no parsing of replies. References grant no read access |
 | Queries and access | The [read-only Remote](../../packages/infra/src/train/remote.ts) checks owner identity and Session access and resolves the local working directory from Session projections. The client supplies a selection and cannot specify a file path. Reads stop on a directory, run or permission mismatch. |
-| Refresh and close | [Resource subscriptions](../../packages/infra/src/client/resource.ts) use `ctx.resources`. Jobs updates trigger a fresh read. The UI reads snapshots, drops late responses after reconnecting and releases subscriptions on close. Viewing the workspace neither starts nor resumes training. |
+| Refresh and close | [Resource subscriptions](../../packages/infra/src/client/resource.ts) use `ctx.resources`. Jobs updates trigger a fresh read. The UI reads snapshots, drops late responses after reconnecting and releases subscriptions on close. Viewing Playground neither starts nor resumes training. |
 
-The [training tools](../../packages/infra/src/train/operations.ts) retain their registration through `defineTool` and `ctx.tools`. `train_inspect` minimizes disclosure during inspection, `train_brief` records the brief version and open questions and `train_baseline` records the comparison. `train_run`, `train_status` and `train_stop` manage execution. `train_errors` retrieves self-test evidence. Extend samples, splits and scoring for a new task. If only fitting changes and inputs, outputs and evaluation stay fixed, change the training code and dependencies alone. Reserve separate actions for trials and deployments with distinct permissions or effects. The [workspace design](../playground/README.md) describes how users view these results.
+The [training tools](../../packages/infra/src/train/operations.ts) retain their registration through `defineTool` and `ctx.tools`. `train_inspect` minimizes disclosure during inspection, `train_brief` records the brief version and open questions and `train_baseline` records the comparison. `train_run`, `train_status` and `train_stop` manage execution. `train_errors` retrieves self-test evidence. Extend samples, splits and scoring for a new task. If only fitting changes and inputs, outputs and evaluation stay fixed, change the training code and dependencies alone. Reserve separate actions for trials and deployments with distinct permissions or effects. The [Playground design](../playground/README.md) describes how users view these results.
 
-Existing [approval](../../packages/infra/src/train/approval.ts) uses `tools/pre-execute` and binds a card to one execution through `ToolExecution.token`. Before dispatch, the plugin rechecks the project, version, data and code. The design also checks the site, workspace, base model, data recipients, evaluation plan and resource limits. One approval covers the specified training and acceptance. A refusal or a change requires fresh confirmation. Chat messages, replayed results and site connectivity cannot authorize additional runs or deployments.
+Existing [approval](../../packages/infra/src/train/approval.ts) uses `tools/pre-execute` and `ToolExecution.token` to bind a card to one execution. Training and report submissions recheck their [recipient](../../packages/infra/src/train/identity.ts) and inputs. For teacher, student and evaluation workflows also check base models, data uses, evaluation design and resource limits separately. One approval covers the listed operations. A refusal or a change requires fresh confirmation. Chat messages, replayed results and site connectivity cannot authorize additional runs or deployments.
 
 The Host calls the site client through [`ctx.eidolonInfra.python`](../../packages/infra/src/service.ts). The design retains this interface. If the site is unavailable, keep the plan and leave training pending without switching to local training. For multi-node execution, the site allocates resources, retries work and releases resources. The trainer partitions data, synchronizes parameters and saves checkpoints. DSH follows the approved run without creating a Session per machine.
+
+<a id="navigation"></a>
+## Chat and the Playground side pane
+
+In the [side pane mockup](../playground/README.md#views), S2 can preview B while the draft still targets A. DSH retains a single message list, composer, questions and approvals in the main conversation. Playground uses the existing side tab and native expansion.
+
+| State | Authority and lifetime | What changes it |
+| --- | --- | --- |
+| Workspace and session | DSH [workspace navigation](../../../packages/client/ui-workspace/src/client/navigation.ts) and native session binding | Open, switch or start a session. Previews preserve the binding |
+| Links | Durable Host project row | Explicit management under [workspace and access checks](persistence/README.md#access). Both directions query the same data |
+| View | Window, connection generation, session, project, revision and object. Filters and focus are disposable | Select a project, follow history or go back. Reuse [result references](../../packages/infra/src/client/target.ts). Report lost access or mismatched versions without matching by name |
+| Edit target | Temporary composer choice until sent. Bind project ID, expected revision, source references and initiating session to the operation | Explicit selection. Reconfirm after switching sessions, unlinking, revocation, reload or expiry. Existing runs retain ownership |
+
+### From view to tool
+
+1. **Select.** Limit management to the owner initially. Use [`uiWorkspace`](../../../packages/client/ui-workspace/src/client/navigation.ts) and [`uiSession`](../../../packages/client/ui-session/src/client/index.ts) access state for display. Recheck on the Host. Use native selection without a session binding. Keep ordinary chat available when workspace membership is unresolved.
+2. **Send.** Show selection in [`conversation.input.dock`](../../../packages/client/ui-conversation/src/client/contract/slots.ts). Append a visible, editable project and revision reference via the native draft mechanism. Recheck edits, removed references or conflicting targets. Ordinary questions without a target leave projects unchanged. Private client state grants no access.
+3. **Execute.** Share Host resolution across existing tools. Match the session, project ID and revision to a sent or explicitly confirmed scope. Check links, directories, assets and permissions. Model arguments express a request only. Clarify ambiguous names, multiple targets and stale versions. Remote effects require existing approval checks. Apply the same checks outside the UI.
+4. **Return.** Record the result against the original project and revision. Notify other authorized views without replacing selected historical results. See [concurrency and interruption](persistence/README.md#concurrency) for disconnects and conflicts.
+
+### Side pane integration and checks
+
+- **Navigation.** Keep `sidebar.right.pane.tab`. For messages, check [`sidebarRight.mounted`](../../../packages/client/ui-sidebar-right/src/client/service.ts) and pass verified references through public `openTab`. Previewing S1 keeps S2. Use [native navigation](../../../packages/client/ui-workspace/src/client/navigation.ts) on an explicit session switch. [Tab restoration](../../../packages/client/ui-sidebar-right/src/client/tab-domain.ts) omits navigation arguments. Revalidate targets when reopening.
+- **Refresh.** Reuse [`ctx.resources`](../../packages/infra/src/client/resource.ts). The Host invalidates authorized snapshots after project row commits. Jobs signal activity. Release subscriptions and restricted previews on session change, pane close, lost permission or disposal. Discard late responses.
+- **Draft.** Keep [existing checks](../../packages/infra/src/client/feedback.ts) and [draft insertion](../../packages/infra/src/client/draft.ts) bound to the pane and main session. Check connection generation, session, project, revision, sample access and editor state on preview and confirmation. Retain unsent text on mismatch. Browsing leaves selections out of prompts.
+- **Integration checks.** Verify attachments, pending approvals, narrow widths, native expansion, cross-session updates, reconnects and plugin reloads on Web and Desktop. Viewing projects, previewing sessions and reopening the pane add no messages, sessions, approvals or site calls.
 
 <a id="evaluation"></a>
 ## Data and acceptance
 
-The current [split logic](../../packages/infra/src/train/split.ts) checks the roles of overlapping rows within a project for the same file digest. Once the file changes, this check cannot guarantee the original split. The design tracks source and group across versions and keeps corrected self-test examples in the self-test. The [runner](../../packages/infra/train/job.py) writes acceptance inputs only after training. Training and prediction share a writable environment, so the sequence alone cannot establish an independent blind test.
+The current [split logic](../../packages/infra/src/train/split.ts) checks the roles of overlapping rows within a project for the same file digest. Once the file changes, this check cannot guarantee the original split. The design tracks source and group across projects and versions and keeps corrected self-test examples in the self-test. The [runner](../../packages/infra/train/job.py) writes acceptance inputs only after training. Training and prediction share a writable environment, so the sequence alone cannot establish an independent blind test.
 
 The design treats data selection, disclosure to the chat model, generation by a teacher and training at the site as separate permissions. DSH logs must reconstruct every model request. Viewing the Sidebar does not add its contents to the prompt. Index self-test mistakes by run, evaluation version and data digest under access controls. Return only requested groups and excerpts. Current [pagination](../../packages/infra/src/train/view.ts) still rereads local files. The full [error summary](../../packages/infra/src/train/operations.ts) can include unrelated columns, making it unsuitable for sensitive tasks as it stands.
 

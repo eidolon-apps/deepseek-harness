@@ -1,0 +1,43 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write eidolon/docs/architecture/persistence/README.md
+/sqlite-storage-and-versioning-for-playground:
+  en: 7488af06cfa3d66d
+  zh: cd6f84a065fdc473
+/sqlite-storage-and-versioning-for-playground/summary:
+  en: db4478611efa5712
+  zh: 23fbf1c553c26ece
+/sqlite-storage-and-versioning-for-playground/table-of-contents:
+  en: 5226cffb93770650
+  zh: 335b92967fdcd50e
+/sqlite-storage-and-versioning-for-playground/identities-and-authoritative-records:
+  en: 3b6efb155a05f480
+  zh: 45e134b4c82edcbf
+/sqlite-storage-and-versioning-for-playground/connecting-native-dsh-sqlite:
+  en: 81c2a79047cec8a7
+  zh: e3113badc4a7e126
+/sqlite-storage-and-versioning-for-playground/business-objects-and-versions:
+  en: 282825f02bd19217
+  zh: ff1299e75a235f0a
+/sqlite-storage-and-versioning-for-playground/publishing-one-decision:
+  en: 12041832a6831500
+  zh: 22510002fa8ef570
+/sqlite-storage-and-versioning-for-playground/publishing-one-decision/links-and-derived-indexes:
+  en: 21939dbad616f82f
+  zh: 9473fde78133768b
+/sqlite-storage-and-versioning-for-playground/run-recovery-and-storage-size:
+  en: 15ccded6650c942f
+  zh: 0bdd6b6a25083db9
+/sqlite-storage-and-versioning-for-playground/concurrency-and-interruption:
+  en: 083cc240dcfa1e50
+  zh: 6fde6b1a9dae38b6
+/sqlite-storage-and-versioning-for-playground/access-and-execution:
+  en: 045a078303c35ab4
+  zh: 3ee6340356a44ef0
+/sqlite-storage-and-versioning-for-playground/c1-compatibility-and-import:
+  en: f11c9adba985a3dc
+  zh: af09ab9a97031f7b
+/sqlite-storage-and-versioning-for-playground/delivery-and-verification:
+  en: abbdf15cddc7f717
+  zh: 6bb3f7abfb343c4f

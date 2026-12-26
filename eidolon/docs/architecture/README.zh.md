@@ -14,6 +14,8 @@
 - [如何决定下一步](#decisions)
 - [模型训练模型](#roles)
 - [复用 DSH](#integration)
+- [SQLite 存储与版本记录](persistence/README.zh.md)
+- [主对话和 Playground 右栏](#navigation)
 - [数据与验收](#evaluation)
 - [断线与停止](#recovery)
 - [开发验收与主线同步](#verification)
@@ -21,19 +23,24 @@
 <a id="records"></a>
 ## 任务与运行
 
-现有[项目记录](../../packages/infra/src/train/record.ts)在工作目录的 `.eidolon/project.jsonl` 里追加任务书版本、基线和运行结果。[提交前检查](../../packages/infra/src/train/runs.ts)会在项目仍有活跃运行时拒绝新训练。本机训练单和逐行结果另存于插件的数据目录，模型由站点卷和路径定位。项目当前只有一条任务书历史。
+**C1 现状。** [项目记录](../../packages/infra/src/train/record.ts)在工作目录的 `.eidolon/project.jsonl` 中保存多项方案、各项版本和报告，以及一条分类训练任务书历史、基线和运行结果。项目内已有活跃的分类训练时，[提交检查](../../packages/infra/src/train/runs.ts)会拒绝新训练。独立报告有各自的运行记录。本机执行单和逐行结果另存于插件数据目录，模型由站点卷和路径定位。参见[项目生命周期](../project/README.zh.md#lifecycle)。
+
+**多项目设计。** Workspace 管理原生会话分组。Playground Project 是工作区内可独立维护的一组任务和成果。同一目录可以有多个项目，项目和会话多对多关联。Eidolon 通过 DSH 原生 Storage Domain 把项目、任务、实验、运行和业务版本存入文件型 SQLite。C1 保留[只读识别和显式导入](persistence/README.zh.md#legacy)。后文的存储和关联行为是待实现方案。
 
 设计把一次业务决策与产生证据的执行分开。以判断播放期间是否要停播为例，用户换了对话模型，正在验证的触发器仍是原来的版本。
 
 | 对象 | 归属和用途 |
 | --- | --- |
-| 会话 | DSH 保存用户消息、工具调用和结果。一个会话可以切换任务，多个获授权会话可以查同一项目。对会话做 fork 不会再次分配算力或继承未用的批准。 |
+| 项目 | 每个项目有独立的项目 ID、工作区 ID、修订和关联会话。更改任务书、保存对照或提交运行前都绑定一个项目。使用其他项目的资产时引用明确版本。 |
+| 会话 | DSH 保存用户消息、工具调用和结果。关联供双向导航。一次对话可参照多项目。分叉不继承关联、算力或未用批准。 |
 | 任务 | 一个项目可有多个任务。任务书固定目标、可见输入、现用做法、数据用途、标准和交付约束。修改漏报上限产生新版本。改为转写录音另建任务。 |
 | 实验 | 在一个任务版本下检验一个假设。例如“调整阈值能减少误停且不增加漏报”。记录对照、允许改变的因素、预算和停止条件。 |
-| 运行 | 一次执行绑定实验、输入和代码摘要、授权范围及远端调用。一次实验可以比较多次运行。站点重试保留尝试记录，重新跟踪原调用沿用原运行。 |
+| 运行 | 一次执行绑定目标任务、适用的实验版本、输入和代码摘要、授权范围及远端调用。独立报告可直接关联任务。站点重试保留尝试记录，重新跟踪原调用沿用原运行。 |
 | 产物 | 一次运行可留下数据集、评测报告、模型或推理配置。用内容摘要校验版本，记录来源与加载条件。其他实验可在获授权后引用同一份产物。 |
 
-设计按记录用途分工。DSH 会话日志负责重建模型所见内容。插件负责跨会话的任务决定和授权引用，站点负责工作空间内的调用状态、资源占用和持久产物。客户端持有可丢弃的视图。插件对同一项目串行写入并核对预期版本，冲突时展示差异。现有读取器会拒绝未知记录类型，扩展前要先验证旧项目回放，保留原评分口径。
+**从旧结论追到输入。** 在“售后质检”的评测中，沿运行 ID 找到当时的实验版本，再定位它固定的任务标准、数据版本、模型摘要和评测报告。其他会话后来改过标准，旧结果仍指向原标准。重新执行分配新运行 ID。Session 保留审批记录和模型实际所见内容。站点回执决定运行状态。
+
+**写入规则。** [业务版本](persistence/README.zh.md#versions)只追加。关联变更只更新所属项目行。一次决定涉及多个版本时，按[单行发布流程](persistence/README.zh.md#publish)一起生效。DSH 负责 SQLite 物理结构，Eidolon 负责业务记录兼容性与 C1 导入。无需另存项目文件或版本目录。
 
 ### 同一请求下的多项工作
 
@@ -72,26 +79,52 @@
 
 [DSH 架构](../../../docs/architecture.zh.md)提供会话、工具执行和后台任务。现有[插件配置](../../packages/infra/cordis.patch.yml)把职责分给两个插件。[账号插件](../../packages/infra/src/index.ts)通过 `ctx.cliAccounts` 管理站点连接，[训练插件](../../packages/infra/src/train/index.ts)注册工具、skill（技能）、项目上下文和运行跟踪。训练扩展沿用这两个入口，保持 DSH 的主循环、会话格式和默认配置不变。
 
-现有插件通过 `ctx.systemPrompt.context` 提供最新任务书和最近一次运行的摘要。多任务设计必须按当前选择绑定上下文，显式标明历史版本。会话压缩或隔天继续时，agent 先按引用核对任务版本和仍未解决的问题。通用行为放在[训练 skill](../../packages/infra/skills/eidolon-training/SKILL.md) 中，需要时再取具体方法和证据，常规模型请求省去训练日志。
+C1 通过 `ctx.systemPrompt.context` 提供当前目录的方案、分类任务书与运行摘要，并在创建 Agent 时按目录尝试恢复跟踪。多项目模式必须移除这两个入口对目录的隐式选择。只有经用户发送的目标和已记录的查询结果才参与模型决策。保留 [train_plan 和 train_report](../../packages/infra/src/train/work-tools.ts) 及[训练技能](../../packages/infra/skills/eidolon-training/SKILL.md)，按目标项目和明确版本取证。恢复跟踪只认原项目的未结运行和发起身份。
 
 | 接入位置 | 现有行为与设计约束 |
 | --- | --- |
-| 新会话与右栏 | [客户端](../../packages/infra/src/client/index.ts)通过 `ctx.effect` 注册右栏训练页和 `conversation.chat.turnTail`。设计在已绑定会话的 [`conversation.hero.options` slot](../../../packages/client/ui-conversation/src/client/contract/slots.ts) 提供起步入口，未绑定时保留原页面。停用插件释放注册。 |
+| 新会话与右栏 | [客户端](../../packages/infra/src/client/index.ts)通过 `ctx.effect` 注册右栏训练页、`conversation.chat.turnTail` 结果入口和已绑定会话的 [`conversation.hero.options` 插槽](../../../packages/client/ui-conversation/src/client/contract/slots.ts)。未绑定时保留原页面。停用插件释放注册 |
 | 用户输入 | [纠正草稿](../../packages/infra/src/client/feedback.ts)在追加前复核连接、会话、目录和所选记录，用 `conversation.input.requestDraftInitialization` 追加建议和定位信息。沿用这个入口让用户编辑和发送，避免覆盖原草稿、自动提交或切换对话模型。 |
-| 结果与定位 | [工具输出](../../packages/infra/src/train/tools.ts)用 `render` 生成模型可见内容，`presentationMeta` 把项目、版本和运行定位写入 `tool/result` 的 `meta`。[轮次入口](../../packages/infra/src/client/TrainingAction.tsx)按调用标识匹配成功结果，回放无需解析回复。定位信息不授予读取权。 |
+| 结果与定位 | [工具输出](../../packages/infra/src/train/output.ts)以 `render` 生成模型可见内容，`presentationMeta` 将项目、方案、任务版本或运行定位写入 `tool/result` 的 `meta`。[轮次入口](../../packages/infra/src/client/TrainingAction.tsx)按调用标识匹配成功结果。回放无需解析回复，定位信息不授予读取权 |
 | 查询与权限 | [只读 Remote](../../packages/infra/src/train/remote.ts)核验所有者身份和会话访问权，从会话投影取得本机工作目录。客户端传选择项，不能指定文件路径。目录、运行或权限不符时停止读取。 |
-| 刷新与关闭 | [资源订阅](../../packages/infra/src/client/resource.ts)使用 `ctx.resources`。Jobs 变化触发重读，界面从快照取值。重连后丢弃旧响应，关闭页面释放订阅。查看工作区不会提交或恢复训练。 |
+| 刷新与关闭 | [资源订阅](../../packages/infra/src/client/resource.ts)使用 `ctx.resources`。Jobs 变化触发重读，界面从快照取值。重连后丢弃旧响应，关闭页面释放订阅。查看 Playground 不会提交或恢复训练。 |
 
-[训练工具](../../packages/infra/src/train/operations.ts)继续通过 `defineTool` 和 `ctx.tools` 注册。`train_inspect` 做最少披露的检查，`train_brief` 记录任务书版本和缺项，`train_baseline` 记录对照。`train_run`、`train_status`、`train_stop` 继续管理执行，`train_errors` 定位自测证据。新增任务先扩展样本、划分和评分。保持输入、输出和验收约定，仅改变拟合方式时只换训练代码与依赖。有独立授权或副作用的试用、部署才需要单独操作。[工作区设计](../playground/README.zh.md)说明用户如何查看这些结果。
+[训练工具](../../packages/infra/src/train/operations.ts)继续通过 `defineTool` 和 `ctx.tools` 注册。`train_inspect` 做最少披露的检查，`train_brief` 记录任务书版本和缺项，`train_baseline` 记录对照。`train_run`、`train_status`、`train_stop` 继续管理执行，`train_errors` 定位自测证据。新增任务先扩展样本、划分和评分。保持输入、输出和验收约定，仅改变拟合方式时只换训练代码与依赖。有独立授权或副作用的试用、部署才需要单独操作。[Playground 设计](../playground/README.zh.md)说明用户如何查看这些结果。
 
-现有[审批](../../packages/infra/src/train/approval.ts)走 `tools/pre-execute`，以 `ToolExecution.token` 关联单次执行与确认卡，执行前重查项目、版本、数据和代码。设计还要核对站点、工作空间、基座、数据接收方、评测方案和资源上限。一次确认覆盖列明的训练与验收，拒绝或变更后须重新确认。对话同意、重放历史结果和站点可连接均不能授权额外运行或部署。
+现有[审批](../../packages/infra/src/train/approval.ts)走 `tools/pre-execute`，用 `ToolExecution.token` 关联单次执行与确认卡。训练和报告提交前重新核实[接收方](../../packages/infra/src/train/identity.ts)和各自的输入。扩展到教师、学生和评测时，还要分别核对基座、数据用途、评测方案和资源上限。一次确认只覆盖列明的操作，拒绝或变更后须重新确认。对话同意、重放历史结果和站点可连接均不能授权额外运行或部署。
 
 Host 经 [`ctx.eidolonInfra.python`](../../packages/infra/src/service.ts) 调用站点客户端。设计沿用这个接口，站点不可达时保留计划，不改用本机训练。多机执行中的资源分配、重试和回收由站点负责，训练程序负责拆分数据、同步参数和保存检查点。DSH 跟踪获准的运行，避免为每台机器各开一个会话。
+
+<a id="navigation"></a>
+## 主对话和 Playground 右栏
+
+[右栏设计稿](../playground/README.zh.md#views)中，用户可以在 S2 预览项目 B，草稿仍以项目 A 为本次写入目标。DSH 主对话保留唯一的消息列表、输入框、提问与审批。Playground 使用已有右栏标签和原生放大功能。
+
+| 状态 | 真值和持有期 | 触发变化的动作 |
+| --- | --- | --- |
+| 当前工作区和会话 | DSH [工作区导航](../../../packages/client/ui-workspace/src/client/navigation.ts)及原生 Session 绑定 | 用户打开、切换或新建会话。预览其他项目和会话无需切换 |
+| 关联 | Host 的项目行，跨重启保留 | 用户管理关系。按[工作区和权限](persistence/README.zh.md#access)校验。列表从两端查同一份关系 |
+| 正在查看 | 按窗口、连接代次、会话、项目、版本和对象定位，筛选与焦点可丢弃 | 点项目、历史结果或返回。复用[结果引用](../../packages/infra/src/client/target.ts)。无权或版本不符时明确失效，禁止回落到同名项目 |
+| 本次写入 | 发送前为当前输入框的临时选择。发送后按本次操作保存目标 ID、预期修订、来源引用和发起会话 | 由用户明确选择。换会话、解绑、撤权、刷新或目标过期后重新确认。已发起的运行保留原归属 |
+
+### 从页面到工具
+
+1. **选择。** 首版仅所有者可管理。客户端通过 [`uiWorkspace`](../../../packages/client/ui-workspace/src/client/navigation.ts) 和 [`uiSession`](../../../packages/client/ui-session/src/client/index.ts) 的访问状态控制显示。Host 重新核实。未绑定会话时沿用原生选择器。无法解析工作区归属时保留普通对话。
+2. **发送。** 在 [`conversation.input.dock`](../../../packages/client/ui-conversation/src/client/contract/slots.ts) 展示选择。复用原生草稿追加，提供用户可见、可编辑的项目与版本引用。编辑、删除或出现多个写入目标时重新核对。无明确引用的普通提问不写项目。不得从前端私有状态推断授权。
+3. **执行。** 现有训练工具共用 Host 解析逻辑。先核验当前会话、项目 ID 和版本与用户发送或明确确认的范围一致，再核对关联、目录、资产和权限。模型填入的参数只表达请求。对同名、多目标或过期版本先澄清。远端副作用另走既有审批。无界面入口也要执行相同检查。
+4. **返回。** 结果按原项目与版本记录。项目变化通知更新其他已授权视图，不抢占选中的历史结果。失联或写入冲突详见[并发与中断](persistence/README.zh.md#concurrency)。
+
+### 右栏接入与验收
+
+- **定位。** 沿用 `sidebar.right.pane.tab`。从消息进入时检查 [`sidebarRight.mounted`](../../../packages/client/ui-sidebar-right/src/client/service.ts)，通过公开的 `openTab` 传入已核验的定位。预览 S1 保持 S2，明确选择“切换会话”才走 [原生导航](../../../packages/client/ui-workspace/src/client/navigation.ts)。[标签恢复](../../../packages/client/ui-sidebar-right/src/client/tab-domain.ts)不还原导航参数，重开时重新校验定位。
+- **刷新。** 沿用 [`ctx.resources`](../../packages/infra/src/client/resource.ts)。Host 在项目行提交后通知已授权订阅者重读。Jobs 只提示后台活动。切换会话、关闭右栏、失去权限或插件停用时释放订阅和受限预览。丢弃迟到的响应。
+- **草稿。** [现有校验](../../packages/infra/src/client/feedback.ts)和[草稿追加](../../packages/infra/src/client/draft.ts)继续绑定右栏和主会话。在预览和确认时检查连接代次、会话、项目、版本、样本权限和编辑器状态。失效时保留未发送的文字。浏览不会把选中行拼进提示。
+- **集成验证。** Web 与 Desktop 复核带附件草稿、待审批、窄屏、原生放大、跨会话更新、重连和插件重载。仅查看项目、预览会话或重开右栏时，新增消息、会话、审批和站点调用均为零。
 
 <a id="evaluation"></a>
 ## 数据与验收
 
-现有[数据划分](../../packages/infra/src/train/split.ts)核对同一项目内相同文件摘要下重叠行的用途。修改文件后，旧检查无法保证新文件保留原划分。设计要求跨版本跟踪样本组及来源，纠正过的自测例继续留在自测组。现有[执行程序](../../packages/infra/train/job.py)在训练后才写出验收输入，但训练和预测共用可写环境，无法据此证明独立盲测。
+现有[数据划分](../../packages/infra/src/train/split.ts)核对同一项目内相同文件摘要下重叠行的用途。修改文件后，旧检查无法保证新文件保留原划分。设计要求跨项目、跨版本跟踪样本组及来源，纠正过的自测例继续留在自测组。现有[执行程序](../../packages/infra/train/job.py)在训练后才写出验收输入，但训练和预测共用可写环境，无法据此证明独立盲测。
 
 设计区分四项授权，分别涉及选择数据、交给对话模型、供教师模型生成示范和送到站点训练。进入模型请求的内容必须可从 DSH 日志重建。右栏读取不自动进入提示词。自测错误按运行、评测版本和数据摘要建受限索引，只返回请求的分组与片段。当前[分页](../../packages/infra/src/train/view.ts)仍需重读本机文件，[错例工具](../../packages/infra/src/train/operations.ts)的完整汇总也可能包含无关列，不能直接用于敏感任务。
 

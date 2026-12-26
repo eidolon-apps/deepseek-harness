@@ -6,7 +6,9 @@ English | [中文](README.zh.md)
 
 **Models train models.** Users describe a behavior to change. An agent uses authorized models, data and compute to test hypotheses, find regressions and deliver reusable results. Users can start at any stage and finish with the artifact they need. This document proposes a design for review. See the [plugin guide](../packages/infra/README.md) for available features.
 
-**Review path.** Start with [conversation and controls](playground/README.md#start), [selecting related tasks](playground/README.md#scope) and [result comparison](playground/README.md#compare), then review [scenarios and methods](capabilities/README.md). Consult the [research](research/README.md) and [gallery](references/monostate/README.md) for evidence. For engineering review, see [DSH extension points](architecture/README.md#integration) and [Infra execution](infra/README.md).
+**Review path**　Start with [two projects and three sessions](project/README.md#links) and their lifetimes, then review the [side pane](playground/README.md#views) and [links and edits](playground/README.md#linking). For engineering, see [SQLite storage and business versions](architecture/persistence/README.md), [DSH integration](architecture/README.md#navigation) and [Infra execution](infra/README.md).
+
+Follow [entry](playground/README.md#start), [scope](playground/README.md#scope) and [comparison](playground/README.md#compare) to check [scenarios and methods](capabilities/README.md). See [product research](research/README.md) and the [screenshot index](references/monostate/README.md).
 
 ## Contents
 
@@ -26,7 +28,7 @@ Use one request to test the design. **“Our assistant promises refunds we canno
 
 1. **Ask which error costs more.** If policies change often, compare against current policies on historical cases. If stale information caused the errors, the user can finish with updated retrieval. Consider training if the model still makes invalid promises given the right policy.
 2. **Support several outcomes for the same goal.** An operator can take a set of disputed cases with explanations. An engineer can pin a base model for fine-tuning. A reviewer can reuse both outputs for a blind comparison. All three see the same task version, groups and evidence gaps.
-3. **Put the Playground in DSH.** The conversation explains the current decision. The workspace retains data changes, experiments, models and trial results. A regression opens a before-and-after comparison on the same input. Selected counterexamples can return to the conversation. Switching controls preserves the task.
+3. **Keep Project in Playground.** One directory in a DSH workspace can support several independently delivered projects. Projects and sessions link many to many. Reach projects from a session and discussions from a project. Viewing, linking and writing are separate actions. Each change names one project. DSH owns workspaces, sessions, approvals and jobs.
 4. **Verify on connected Eidolon Infra.** Even with a local development control service, submit cleaning, generation, training, evaluation and serving to the connected workspace. A verified result identifies where it ran, what it used and how to reproduce it. The host handles interaction, authorization and tracking.
 
 -----
@@ -34,7 +36,7 @@ Use one request to test the design. **“Our assistant promises refunds we canno
 <a id="benchmark"></a>
 ## Three Monostate benchmark cases
 
-Review the same business problem from three angles. Identify what the user should observe and when work may proceed. The six entries describe intentions. The catalog lists possibilities. The workspace reflects selected work and actual evidence.
+Review the same business problem from three angles. Identify what users can observe and when work may proceed. The six entries describe intentions. The catalog lists capabilities. Playground shows selected work and actual evidence.
 
 | Reference | Decision | Required counterexample |
 | --- | --- | --- |
@@ -81,7 +83,7 @@ Review each decision separately. Linked chapters cover evidence, limits and vali
 | 09 Reuse Modal | Use compatible SDK, CLI and skills through the plugin. Resolve address, identity and available capabilities through Connect and the site | Verify minimal calls, failures and cleanup in the same workspace. Prevent ambient profiles or fallback to another site |
 | 10 Use available compute | Authorized development checks can target real GPUs without artificial small-scale caps. Group operations within the granted scope and account for usage | Report resources, attempts, time and stop results. Compute authorization does not expand data transfer, deletion or publication rights |
 | 11 Prioritize visual clarity | Show evidence, open issues and next action beside task status. Choose charts for the question | Verify both themes, narrow panels, keyboard, long content and error states. Text and charts use identical definitions |
-| 12 Preserve DSH | The [architecture](architecture/README.md) assigns domain decisions to Eidolon plugins and reuses DSH sessions, tools, approvals, Jobs and views | Unload registrations, replay old sessions and resume without duplicate submission. Justify any change outside Eidolon with a specific extension gap |
+| 12 Preserve DSH architecture | [Architecture](architecture/README.md) reuses native navigation, sessions, storage domains, tools, approvals, Jobs and layout. Keep project links in Eidolon | Both directions agree after restart. Unlinking preserves history. Disposal releases registrations. Old records remain readable and recovery avoids resubmission |
 
 -----
 
@@ -96,6 +98,8 @@ Review each decision separately. Linked chapters cover evidence, limits and vali
 | C2 · Models train models | Reuse the material for extraction. Have a teacher suggest demonstrations, sample and check them, then train a student. Keep failed experiments | Compare with rules or constrained decoding. Check a single-GPU supervised LoRA step, saving, isolated reload, field diffs and regression blocking. Separate engineering trials from business training |
 | C3 · Evaluation and delivery across tasks | Use audio events to test timing and device limits. Use retrieval to test ranking. Try, compare or batch a reloadable result | Replay comparable conditions and locate regressions without writing to real devices. Separately authorize and verify a private endpoint, live request, rollback and shutdown |
 | C4 · Complete initial coverage | Exercise generation, preference, forecasting, vision, sequential decisions and research reproduction with user code or evaluators | Verify a baseline, sufficient input, missing evidence, recovery and a reusable artifact for each family. Track combinations per site and keep unverified ones as research options |
+
+**Core features first.** Keep the native DSH conversation and use the Playground side pane for inspection, links and review. Verify [native DSH SQLite storage and legacy import](architecture/persistence/README.md#delivery) before connecting tools, the pane and Infra end to end. Use two projects sharing one directory and three sessions to test overlapping links, version history and recovery. Drafts stay with their sessions and results stay with the originating project.
 
 **Parallel ownership.** Product and evaluation define units, decisions, counterexamples and score versions. Infra checks connection, permissions, jobs and release in parallel. Client design uses those inputs and artifacts for empty, waiting, result and failure states. After agreement, training and delivery verify saving and loading the same model separately. Integration reconciles site receipts, evaluations, UI and historical replay. Use `eidolon_dev` and prefer changes within `eidolon/`.
 

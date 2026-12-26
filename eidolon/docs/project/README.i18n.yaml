@@ -1,0 +1,34 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write eidolon/docs/project/README.md
+/playground-projects-and-dsh-sessions:
+  en: 73a0aa034f16911e
+  zh: 711a21f36627a461
+/playground-projects-and-dsh-sessions/summary:
+  en: 9aa42f9625be65d3
+  zh: c6c902ba09608c42
+/playground-projects-and-dsh-sessions/contents:
+  en: c5faff9d4e928ca7
+  zh: 00dbe34eedd64284
+/playground-projects-and-dsh-sessions/what-each-choice-means:
+  en: f4c147c844aaed04
+  zh: 0fb749ec733f1df7
+/playground-projects-and-dsh-sessions/find-a-project-and-continue:
+  en: ee0d0736672bb827
+  zh: c581fe3a81118115
+/playground-projects-and-dsh-sessions/two-projects-and-three-sessions:
+  en: 659835474b458abd
+  zh: 71c8f6dcdc62c82a
+/playground-projects-and-dsh-sessions/tasks-experiments-and-assets:
+  en: f77124955c75f0cf
+  zh: f73daa223a79e5de
+/playground-projects-and-dsh-sessions/follow-a-failure-to-another-project:
+  en: 69da69c32f60fe23
+  zh: 22f6d3f44a88108a
+/playground-projects-and-dsh-sessions/leave-resume-and-clean-up:
+  en: 492f50712ab5c4a1
+  zh: 78eec4354150d255
+/playground-projects-and-dsh-sessions/acceptance-checks:
+  en: 485aaa2941992ba2
+  zh: ffc64d0c8a7eb150
