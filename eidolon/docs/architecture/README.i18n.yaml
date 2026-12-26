@@ -1,0 +1,37 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write eidolon/docs/architecture/README.md
+/eidolon-training-architecture-in-dsh:
+  en: ca719658462967e5
+  zh: c52bd353d92c9d6c
+/eidolon-training-architecture-in-dsh/summary:
+  en: 8a05f9ae53ac9eb0
+  zh: 3f053bf18de20171
+/eidolon-training-architecture-in-dsh/table-of-contents:
+  en: 2006ef959acb7bc0
+  zh: 9ef740476b4c91a3
+/eidolon-training-architecture-in-dsh/tasks-and-runs:
+  en: 242ff4f47cdd36ae
+  zh: 3e8537ae909d9d6a
+/eidolon-training-architecture-in-dsh/tasks-and-runs/multiple-tasks-from-one-request:
+  en: edbde00431117f09
+  zh: b35ebb3a6a39305d
+/eidolon-training-architecture-in-dsh/choosing-the-next-step:
+  en: 1347f8f6169e4011
+  zh: 4e280757cb1822a6
+/eidolon-training-architecture-in-dsh/models-training-models:
+  en: 83c103b28edbebd1
+  zh: ca72975b01a543dc
+/eidolon-training-architecture-in-dsh/reusing-dsh:
+  en: 493cb98bef1bb9b3
+  zh: 42ea1daafdf4fd08
+/eidolon-training-architecture-in-dsh/data-and-acceptance:
+  en: 83c13df20687678e
+  zh: 928d4c2fc9e37538
+/eidolon-training-architecture-in-dsh/disconnection-and-cancellation:
+  en: 74d32e033f3f3ed5
+  zh: 573232ab89011aff
+/eidolon-training-architecture-in-dsh/acceptance-and-upstream-sync:
+  en: 67a68223fa5dec89
+  zh: cd6d9f58e3646f1c

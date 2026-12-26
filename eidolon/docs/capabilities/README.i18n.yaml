@@ -1,0 +1,46 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write eidolon/docs/capabilities/README.md
+/scenarios-methods-and-initial-capabilities:
+  en: 68008af3a7f6e821
+  zh: 1a1a4548b6522c55
+/scenarios-methods-and-initial-capabilities/summary:
+  en: e57bdd3179005902
+  zh: def8b3451f04d930
+/scenarios-methods-and-initial-capabilities/contents:
+  en: 6d0a912fa42fdf90
+  zh: 02f3c5fef7266517
+/scenarios-methods-and-initial-capabilities/finding-a-training-scenario:
+  en: 00c94c5fd9a4b54a
+  zh: 64639d30c10d799d
+/scenarios-methods-and-initial-capabilities/what-one-set-of-returns-can-tell-us:
+  en: a525c16154598b8a
+  zh: 5e5eab7d70cd829d
+/scenarios-methods-and-initial-capabilities/what-one-set-of-returns-can-tell-us/find-evidence-and-extract-fields:
+  en: 41bea9de97a92992
+  zh: f411877782e66f0e
+/scenarios-methods-and-initial-capabilities/what-one-set-of-returns-can-tell-us/decide-and-predict:
+  en: 06e4b6192fbc7846
+  zh: 54987a4ec1a63df7
+/scenarios-methods-and-initial-capabilities/what-one-set-of-returns-can-tell-us/generate-and-rewrite:
+  en: 31a69adfb506ea70
+  zh: 2eaa093704f4eb68
+/scenarios-methods-and-initial-capabilities/what-one-set-of-returns-can-tell-us/take-action:
+  en: 172202eebc18c1ee
+  zh: 46417a8de3725a55
+/scenarios-methods-and-initial-capabilities/independent-choices:
+  en: 943152c48dc5645e
+  zh: ab13779ca21a710b
+/scenarios-methods-and-initial-capabilities/initial-scenarios-and-checks:
+  en: dd4a68a8063913ac
+  zh: 4caf2f45a5300d1e
+/scenarios-methods-and-initial-capabilities/choosing-a-method:
+  en: be5bb12f2300f30f
+  zh: 25672bc5362c6820
+/scenarios-methods-and-initial-capabilities/scale-and-data-conditions:
+  en: deaac614b8a6b727
+  zh: cfa76741c9dd319d
+/scenarios-methods-and-initial-capabilities/unlisted-tasks:
+  en: 955764ab44456af8
+  zh: d425b781b190fff0

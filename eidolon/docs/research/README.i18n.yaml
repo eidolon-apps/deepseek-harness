@@ -1,0 +1,43 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write eidolon/docs/research/README.md
+/training-products-and-design-choices-for-eidolon:
+  en: cc700494a7ff846b
+  zh: a6557171a4bcbb0a
+/training-products-and-design-choices-for-eidolon/summary:
+  en: 805181f48f1dd51b
+  zh: c64f2913a3e6fecf
+/training-products-and-design-choices-for-eidolon/table-of-contents:
+  en: 2ced97c97f067d5a
+  zh: 784ff2f15731cffd
+/training-products-and-design-choices-for-eidolon/what-the-plugin-can-demonstrate:
+  en: 38561a8ddd039503
+  zh: 37c6fc8eb0bb5f67
+/training-products-and-design-choices-for-eidolon/three-kinds-of-evidence-from-monostate:
+  en: d2c9b233da435991
+  zh: 9dbb123a600227af
+/training-products-and-design-choices-for-eidolon/three-kinds-of-evidence-from-monostate/product-pages-and-essays:
+  en: 3ed94923bd02380f
+  zh: 762cf6b497be5cdf
+/training-products-and-design-choices-for-eidolon/three-kinds-of-evidence-from-monostate/what-the-training-page-and-prototype-add:
+  en: bc86d0e81867dbab
+  zh: 004f929b51a98566
+/training-products-and-design-choices-for-eidolon/three-kinds-of-evidence-from-monostate/public-views-of-playground:
+  en: 496b751977bbb6f7
+  zh: e47871c2c0d87e33
+/training-products-and-design-choices-for-eidolon/three-kinds-of-evidence-from-monostate/aitraining-source:
+  en: c56591a548cff986
+  zh: a1aec556f7599bee
+/training-products-and-design-choices-for-eidolon/six-starting-points-in-ml-intern:
+  en: 81ea77aa45abddc3
+  zh: c64d80ccc86d2ee2
+/training-products-and-design-choices-for-eidolon/what-other-products-contribute:
+  en: eefe001dc2db1522
+  zh: df0efefe502f47e0
+/training-products-and-design-choices-for-eidolon/counterexamples-that-change-the-decision:
+  en: 2bc64e1e079269e4
+  zh: 97a941f7054e66b5
+/training-products-and-design-choices-for-eidolon/what-qualifies-for-delivery:
+  en: 9c9b1f7284e5ef11
+  zh: 8b68265d8b989766

@@ -1,0 +1,25 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write eidolon/docs/references/monostate/demo/README.md
+/monostate-s-70-second-training-demo:
+  en: a503cd8a84b8830d
+  zh: a9edd64b92ae3f1a
+/monostate-s-70-second-training-demo/summary:
+  en: a1ba375749058708
+  zh: 48c87610bc20a43e
+/monostate-s-70-second-training-demo/contents:
+  en: 521c041106d76b07
+  zh: 7fdd64d70a8c4778
+/monostate-s-70-second-training-demo/six-visible-stages:
+  en: f153c69d2f3dd4be
+  zh: 8dec198823d1b92d
+/monostate-s-70-second-training-demo/three-moments-open-to-misinterpretation:
+  en: fb62527a74ea64b7
+  zh: f3cddb8e188adbf7
+/monostate-s-70-second-training-demo/three-views-of-the-product:
+  en: 35a2ec77539e9dbc
+  zh: 1fcc960b6d34d9bb
+/monostate-s-70-second-training-demo/how-eidolon-should-continue:
+  en: 0e5e0c405bcdcd3b
+  zh: 0e8ee7f8ccf7bc9a

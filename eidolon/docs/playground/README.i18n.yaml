@@ -1,0 +1,40 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write eidolon/docs/playground/README.md
+/eidolon-playground-in-dsh:
+  en: 4841416c3bbca4ba
+  zh: 72de592d6a2b9028
+/eidolon-playground-in-dsh/summary:
+  en: 0673a9308cf5fea8
+  zh: 1f29ebe96b17da1a
+/eidolon-playground-in-dsh/contents:
+  en: 076882da93a5b645
+  zh: f1838d1165fb7d6b
+/eidolon-playground-in-dsh/six-ways-to-start-and-finish:
+  en: f7f437a1684af6fe
+  zh: f929cbec55134f25
+/eidolon-playground-in-dsh/conversation-and-expert-controls:
+  en: 3567c5f1ac130d6f
+  zh: 5b35bab03a269dea
+/eidolon-playground-in-dsh/conversation-and-expert-controls/start-from-the-desired-outcome:
+  en: 2c79db17dd54bc0b
+  zh: c21d51fe665cb5ad
+/eidolon-playground-in-dsh/conversation-and-expert-controls/experts-can-lock-a-plan:
+  en: a5b7334b31158dd1
+  zh: c2272f1a3c64a046
+/eidolon-playground-in-dsh/one-request-can-lead-to-several-tasks:
+  en: 37e787ed8667713f
+  zh: a25bad812b3bfa4f
+/eidolon-playground-in-dsh/workspace-and-runs:
+  en: 05656395fc3e7ba2
+  zh: 2f7659452c94800c
+/eidolon-playground-in-dsh/workspace-and-runs/when-to-open-the-sidebar:
+  en: 1fcf28b106ba7a60
+  zh: ab152c8443b9f9e5
+/eidolon-playground-in-dsh/compare-correct-and-deliver:
+  en: 45877044022ed9ca
+  zh: a39e33f3c58e6be5
+/eidolon-playground-in-dsh/visual-and-interaction-checks:
+  en: 3216c31cade2c614
+  zh: ce58bec92ae86e96

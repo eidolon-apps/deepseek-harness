@@ -1,0 +1,37 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write eidolon/docs/infra/README.md
+/execution-and-delivery-on-eidolon-infra:
+  en: e9dd69f3c1c833e3
+  zh: e4148c0b48150619
+/execution-and-delivery-on-eidolon-infra/summary:
+  en: a6c597bd85fdaaf9
+  zh: a2df50e60266317a
+/execution-and-delivery-on-eidolon-infra/table-of-contents:
+  en: ebd331e027e19967
+  zh: ff7c8a8477595b8b
+/execution-and-delivery-on-eidolon-infra/connection-and-authorization:
+  en: 86901f7f0b9e98a1
+  zh: c39ce7a71e1de894
+/execution-and-delivery-on-eidolon-infra/data-and-labeling:
+  en: c9ddb7acd7c60da2
+  zh: 69230bc43f3e758d
+/execution-and-delivery-on-eidolon-infra/data-and-labeling/from-no-matches-to-usable-training-data:
+  en: da88c72a3a6de0f4
+  zh: ff4fa4dba79fc9d3
+/execution-and-delivery-on-eidolon-infra/experiments-and-training:
+  en: 664bd800a6d1b3b1
+  zh: f958799b447939d7
+/execution-and-delivery-on-eidolon-infra/reconnection-and-recovery:
+  en: 94a32bdf8f6b34c2
+  zh: 44eded49d5a30727
+/execution-and-delivery-on-eidolon-infra/evaluation-and-delivery:
+  en: b48cccb0629345fd
+  zh: d8ee6c50998e226f
+/execution-and-delivery-on-eidolon-infra/usage-and-shutdown:
+  en: aa8d3a06e9b4ffe6
+  zh: 842a6891fe7144cc
+/execution-and-delivery-on-eidolon-infra/scope-of-evidence:
+  en: 94cddc9a63dd567d
+  zh: 7ce101677928e31f

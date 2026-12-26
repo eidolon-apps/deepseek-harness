@@ -1,0 +1,31 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write eidolon/docs/README.md
+/eidolon-product-charter-ai-for-ai:
+  en: 179724372c3a07fc
+  zh: d1e68ebda55ee82d
+/eidolon-product-charter-ai-for-ai/summary:
+  en: 708f630bef9b086f
+  zh: 1d30a6b95f28e1a5
+/eidolon-product-charter-ai-for-ai/contents:
+  en: 0f539507af8eb86a
+  zh: f727b5241e584600
+/eidolon-product-charter-ai-for-ai/decisions-for-review:
+  en: efdb2cef0277aa70
+  zh: 15b9d2bd3faa8a66
+/eidolon-product-charter-ai-for-ai/three-monostate-benchmark-cases:
+  en: a21be4e719c8ba87
+  zh: 8b7102563b0345f1
+/eidolon-product-charter-ai-for-ai/how-models-collaborate:
+  en: 2a828cda3fa45f6b
+  zh: e8dd02605683eef3
+/eidolon-product-charter-ai-for-ai/twelve-requirements-and-acceptance-checks:
+  en: c38e18014d501479
+  zh: 1d48d89086a19d36
+/eidolon-product-charter-ai-for-ai/initial-scope-and-validation-sequence:
+  en: f0c18bacbf6b8afa
+  zh: 69569610ca8adac7
+/eidolon-product-charter-ai-for-ai/what-counts-as-delivery:
+  en: d2e6a8414bb7136a
+  zh: 8a949fd41906c5be

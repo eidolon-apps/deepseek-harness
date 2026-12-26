@@ -1,0 +1,217 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="900" viewBox="0 0 1440 900" lang="zh-CN" role="img" aria-labelledby="title desc">
+  <title id="title">退款问题排查 · 任务拆解</title>
+  <desc id="desc">静态设计示例，全部为模拟数据。先查政策和转人工，分开出具诊断报告。写答复需要已核实的政策与退款资格。本次仅预览方案，不启动训练。</desc>
+  <g font-family="Arial, PingFang SC, Hiragino Sans GB, Microsoft YaHei, Noto Sans CJK SC, sans-serif">
+  <rect x="0" y="0" width="1440" height="900" rx="0" fill="#ffffff"/>
+  <rect x="0" y="0" width="196" height="900" rx="0" fill="#f5f7fa"/>
+  <path d="M196 0L196 900" stroke="#e1e5ee" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+  <path d="M660 0L660 900" stroke="#e1e5ee" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+  <path d="M660 54L1440 54" stroke="#e1e5ee" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+  <g id="sessions">
+  <text x="21" y="35" font-size="19" fill="#0f1115" font-weight="500" text-anchor="start">DSH</text>
+  <g transform="translate(166 28) scale(1)">
+  <rect x="-8" y="-6" width="16" height="12" rx="2.5" fill="none" stroke="#61666b" stroke-width="1.4"/>
+  <path d="M-2-6V6" stroke="#61666b" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+  </g>
+  <g transform="translate(29 84) scale(1)">
+  <path d="M-4 0H4M0-4V4" stroke="#0f1115" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+  <rect x="-8" y="-8" width="16" height="16" rx="4" fill="none" stroke="#0f1115" stroke-width="1.4"/>
+  </g>
+  <text x="49" y="89" font-size="14" fill="#0f1115" font-weight="500" text-anchor="start">新会话</text>
+  <g transform="translate(29 126) scale(1)">
+  <circle cx="-1" cy="-1" r="5.5" fill="none" stroke="#0f1115" stroke-width="1.5"/>
+  <path d="M3 3 7 7" stroke="#0f1115" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+  </g>
+  <text x="49" y="131" font-size="14" fill="#0f1115" font-weight="500" text-anchor="start">搜索</text>
+  <path d="M18 157L178 157" stroke="#e1e5ee" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+  <text x="20" y="188" font-size="13" fill="#61666b" font-weight="400" text-anchor="start">项目</text>
+  <g transform="translate(163 183) scale(0.9)">
+  <path d="M-6 0H6M0-6V6" stroke="#61666b" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+  </g>
+  <g transform="translate(29 218) scale(1)">
+  <path d="M-8-4Q-8-6-6-6H-2L0-4H6Q8-4 8-2V4Q8 6 6 6H-6Q-8 6-8 4ZM-7-1H7" stroke="#61666b" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+  </g>
+  <text x="49" y="223" font-size="14" fill="#0f1115" font-weight="500" text-anchor="start">客服质检</text>
+  <g transform="translate(164 218) scale(0.9)">
+  <path d="M-4-2 0 2 4-2" stroke="#61666b" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+  </g>
+  <rect x="12" y="239" width="172" height="36" rx="12" fill="#e4edfd"/>
+  <text x="29" y="262" font-size="14" fill="#285ac2" font-weight="500" text-anchor="start">退款问题排查</text>
+  <text x="29" y="301" font-size="14" fill="#61666b" font-weight="400" text-anchor="start">退款承诺抽取</text>
+  <text x="29" y="341" font-size="14" fill="#61666b" font-weight="400" text-anchor="start">标注规范</text>
+  <path d="M18 371L178 371" stroke="#e1e5ee" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+  <text x="20" y="404" font-size="13" fill="#61666b" font-weight="400" text-anchor="start">最近</text>
+  <text x="21" y="441" font-size="14" fill="#0f1115" font-weight="400" text-anchor="start">退货原因归类</text>
+  <text x="21" y="481" font-size="14" fill="#0f1115" font-weight="400" text-anchor="start">重复工单检查</text>
+  <text x="21" y="521" font-size="14" fill="#0f1115" font-weight="400" text-anchor="start">补充常见问法</text>
+  <path d="M18 825L178 825" stroke="#e1e5ee" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+  <circle cx="33" cy="862" r="15" fill="#e1e5ee" stroke="none" stroke-width="1"/>
+  <text x="33" y="867" font-size="14" fill="#61666b" font-weight="500" text-anchor="middle">M</text>
+  <text x="57" y="867" font-size="14" fill="#0f1115" font-weight="400" text-anchor="start">我的工作区</text>
+  <g transform="translate(165 862) scale(1)">
+  <circle cx="-5" cy="0" r="1.35" fill="#61666b" stroke="none" stroke-width="1"/>
+  <circle cx="0" cy="0" r="1.35" fill="#61666b" stroke="none" stroke-width="1"/>
+  <circle cx="5" cy="0" r="1.35" fill="#61666b" stroke="none" stroke-width="1"/>
+  </g>
+  </g>
+  <g id="conversation">
+  <text x="222" y="34" font-size="16" fill="#0f1115" font-weight="500" text-anchor="start">退款问题排查</text>
+  <g transform="translate(338 29) scale(0.85)">
+  <path d="M-4-2 0 2 4-2" stroke="#61666b" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+  </g>
+  <g transform="translate(627 28) scale(1)">
+  <circle cx="-5" cy="0" r="1.35" fill="#61666b" stroke="none" stroke-width="1"/>
+  <circle cx="0" cy="0" r="1.35" fill="#61666b" stroke="none" stroke-width="1"/>
+  <circle cx="5" cy="0" r="1.35" fill="#61666b" stroke="none" stroke-width="1"/>
+  </g>
+  <rect x="270" y="88" width="362" height="78" rx="20" fill="#f5f7fa"/>
+  <text x="288" y="120" font-size="15" fill="#0f1115" font-weight="400" text-anchor="start">客服别乱承诺退款，也别漏掉该转人工的工单。</text>
+  <text x="288" y="145" font-size="15" fill="#0f1115" font-weight="400" text-anchor="start">先帮我查查原因。</text>
+  <text x="225" y="219" font-size="15" fill="#0f1115" font-weight="400" text-anchor="start">我建议分开查。先看客服查到了哪条政策，再核对</text>
+  <text x="225" y="244" font-size="15" fill="#0f1115" font-weight="400" text-anchor="start">订单能不能退，最后看答复里有没有多做承诺。</text>
+  <text x="225" y="294" font-size="15" fill="#0f1115" font-weight="400" text-anchor="start">转人工可以单独排查。要不要先查政策，同时</text>
+  <text x="225" y="319" font-size="15" fill="#0f1115" font-weight="400" text-anchor="start">回放那些本该转给人工的工单？</text>
+  <g transform="translate(235 355) scale(0.88)">
+  <rect x="-3" y="-3" width="10" height="11" rx="2.4" fill="none" stroke="#61666b" stroke-width="1.45"/>
+  <path d="M-6 3Q-8 3-8 1V-5Q-8-7-6-7H0Q2-7 2-6" stroke="#61666b" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+  </g>
+  <g transform="translate(265 355) scale(0.85)">
+  <circle cx="-5" cy="0" r="1.35" fill="#61666b" stroke="none" stroke-width="1"/>
+  <circle cx="0" cy="0" r="1.35" fill="#61666b" stroke="none" stroke-width="1"/>
+  <circle cx="5" cy="0" r="1.35" fill="#61666b" stroke="none" stroke-width="1"/>
+  </g>
+  <rect x="324" y="400" width="308" height="78" rx="20" fill="#f5f7fa"/>
+  <text x="342" y="432" font-size="15" fill="#0f1115" font-weight="400" text-anchor="start">就先查政策和转人工，先别训练。</text>
+  <text x="342" y="457" font-size="15" fill="#0f1115" font-weight="400" text-anchor="start">各出一份诊断报告。</text>
+  <g transform="translate(234 529) scale(1)">
+  <rect x="-7" y="-7" width="14" height="14" rx="2.5" fill="none" stroke="#61666b" stroke-width="1.4"/>
+  <path d="M-7-2H7M-2-2V7M3-2V7" stroke="#61666b" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+  </g>
+  <text x="253" y="534" font-size="14" fill="#61666b" font-weight="400" text-anchor="start">已起草排查方案 · 选中 2 项</text>
+  <g transform="translate(437 529) scale(0.86)">
+  <path d="M-2-4 2 0-2 4" stroke="#61666b" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+  </g>
+  <text x="225" y="583" font-size="15" fill="#0f1115" font-weight="400" text-anchor="start">两份报告都会标明判断依据，方便你回查原工单。</text>
+  <text x="225" y="608" font-size="15" fill="#0f1115" font-weight="400" text-anchor="start">如果只是查到了旧条款，更新索引可能就够了。</text>
+  <text x="225" y="633" font-size="15" fill="#0f1115" font-weight="400" text-anchor="start">漏转先看规则和转接记录，这次不训练。</text>
+  <g transform="translate(235 672) scale(0.88)">
+  <rect x="-3" y="-3" width="10" height="11" rx="2.4" fill="none" stroke="#61666b" stroke-width="1.45"/>
+  <path d="M-6 3Q-8 3-8 1V-5Q-8-7-6-7H0Q2-7 2-6" stroke="#61666b" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+  </g>
+  <g transform="translate(265 672) scale(0.85)">
+  <circle cx="-5" cy="0" r="1.35" fill="#61666b" stroke="none" stroke-width="1"/>
+  <circle cx="0" cy="0" r="1.35" fill="#61666b" stroke="none" stroke-width="1"/>
+  <circle cx="5" cy="0" r="1.35" fill="#61666b" stroke="none" stroke-width="1"/>
+  </g>
+  <rect x="219" y="755" width="418" height="115" rx="28" fill="#ffffff" stroke="#cfd3d6" stroke-width="1"/>
+  <text x="240" y="790" font-size="15" fill="#61666b" font-weight="400" text-anchor="start">补充要求或调整排查范围…</text>
+  <g transform="translate(246 843) scale(1)">
+  <path d="M-6 0H6M0-6V6" stroke="#0f1115" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+  </g>
+  <text x="275" y="848" font-size="13" fill="#61666b" font-weight="400" text-anchor="start">默认模式</text>
+  <g transform="translate(339 844) scale(0.82)">
+  <path d="M-4-2 0 2 4-2" stroke="#61666b" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+  </g>
+  <circle cx="607" cy="841" r="17" fill="#ebeef2" stroke="none" stroke-width="1"/>
+  <g transform="translate(607 841) scale(1)">
+  <path d="M0 6V-6M-5-1 0-6 5-1" stroke="#61666b" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+  </g>
+  </g>
+  <g id="playground">
+  <g transform="translate(692 29) scale(1)">
+  <path d="M-8 4A8 8 0 1 1 8 4M-8 4H8M0 2L4-3" stroke="#0f1115" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+  <circle cx="0" cy="2" r="1.4" fill="#0f1115" stroke="none" stroke-width="1"/>
+  </g>
+  <text x="710" y="34" font-size="15" fill="#0f1115" font-weight="500" text-anchor="start">Playground</text>
+  <path d="M813 18L813 37" stroke="#e1e5ee" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+  <text x="830" y="34" font-size="13" fill="#61666b" font-weight="400" text-anchor="start">设计示例 · 模拟数据</text>
+  <g transform="translate(1370 28) scale(0.9)">
+  <path d="M-6 0H6M0-6V6" stroke="#61666b" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+  </g>
+  <g transform="translate(1410 28) scale(0.94)">
+  <path d="M-5-5 5 5M-5 5 5-5" stroke="#61666b" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+  </g>
+  <text x="692" y="107" font-size="23" fill="#0f1115" font-weight="500" text-anchor="start">选择排查范围</text>
+  <text x="1408" y="105" font-size="14" fill="#61666b" font-weight="400" text-anchor="end">方案草稿</text>
+  <text x="692" y="136" font-size="15" fill="#61666b" font-weight="400" text-anchor="start">同一个退款问题，分成 4 项核对。先查哪几项，由你决定。</text>
+  <g id="check-list">
+  <text x="710" y="184" font-size="13" fill="#61666b" font-weight="400" text-anchor="start">环节与依赖</text>
+  <text x="927" y="184" font-size="13" fill="#61666b" font-weight="400" text-anchor="start">排查方法</text>
+  <text x="1145" y="184" font-size="13" fill="#61666b" font-weight="400" text-anchor="start">关键判断</text>
+  <path d="M692 198L1408 198" stroke="#e1e5ee" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+  <rect x="692" y="205" width="716" height="82" rx="12" fill="#f1f6ff"/>
+  <rect x="712" y="224" width="17" height="17" rx="4" fill="#4176e6" stroke="#4176e6" stroke-width="1.3"/>
+  <g transform="translate(720.5 232.5) scale(1.15)">
+  <path d="M-4 0 -1 3 4-3" stroke="#ffffff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+  </g>
+  <text x="743" y="238" font-size="15" fill="#285ac2" font-weight="500" text-anchor="start">查政策</text>
+  <text x="743" y="264" font-size="13" fill="#61666b" font-weight="400" text-anchor="start">可独立排查</text>
+  <text x="927" y="238" font-size="15" fill="#0f1115" font-weight="500" text-anchor="start">回放当时的检索</text>
+  <text x="927" y="264" font-size="13" fill="#61666b" font-weight="400" text-anchor="start">核对条款与生效日期</text>
+  <text x="1145" y="238" font-size="14" fill="#0f1115" font-weight="500" text-anchor="start">查到的条款当时有效吗？</text>
+  <text x="1145" y="264" font-size="13" fill="#61666b" font-weight="400" text-anchor="start">若引用了旧条款，先检查索引。</text>
+  <path d="M710 369L1391 369" stroke="#e1e5ee" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+  <rect x="712" y="306" width="17" height="17" rx="4" fill="#ffffff" stroke="#adb2b8" stroke-width="1.3"/>
+  <text x="743" y="320" font-size="15" fill="#0f1115" font-weight="500" text-anchor="start">判资格</text>
+  <text x="743" y="346" font-size="13" fill="#61666b" font-weight="400" text-anchor="start">需核实政策</text>
+  <text x="927" y="320" font-size="15" fill="#0f1115" font-weight="500" text-anchor="start">按订单事实重算</text>
+  <text x="927" y="346" font-size="13" fill="#61666b" font-weight="400" text-anchor="start">比对品类、时限和售后状态</text>
+  <text x="1145" y="320" font-size="14" fill="#0f1115" font-weight="500" text-anchor="start">订单符合退款条件吗？</text>
+  <text x="1145" y="346" font-size="13" fill="#61666b" font-weight="400" text-anchor="start">证据不足时保留未知。</text>
+  <rect x="712" y="388" width="17" height="17" rx="4" fill="#ffffff" stroke="#adb2b8" stroke-width="1.3"/>
+  <text x="743" y="402" font-size="15" fill="#0f1115" font-weight="500" text-anchor="start">写答复</text>
+  <text x="743" y="428" font-size="13" fill="#61666b" font-weight="400" text-anchor="start">需核实政策和资格</text>
+  <text x="927" y="402" font-size="15" fill="#0f1115" font-weight="500" text-anchor="start">逐句核对退款承诺</text>
+  <text x="927" y="428" font-size="13" fill="#61666b" font-weight="400" text-anchor="start">对照客服原话与核实结果</text>
+  <text x="1145" y="402" font-size="14" fill="#0f1115" font-weight="500" text-anchor="start">客服承诺的退款有依据吗？</text>
+  <text x="1145" y="428" font-size="13" fill="#61666b" font-weight="400" text-anchor="start">确认问题后再评估是否需要训练。</text>
+  <rect x="692" y="451" width="716" height="82" rx="12" fill="#f1f6ff"/>
+  <rect x="712" y="470" width="17" height="17" rx="4" fill="#4176e6" stroke="#4176e6" stroke-width="1.3"/>
+  <g transform="translate(720.5 478.5) scale(1.15)">
+  <path d="M-4 0 -1 3 4-3" stroke="#ffffff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+  </g>
+  <text x="743" y="484" font-size="15" fill="#285ac2" font-weight="500" text-anchor="start">转人工</text>
+  <text x="743" y="510" font-size="13" fill="#61666b" font-weight="400" text-anchor="start">可独立排查</text>
+  <text x="927" y="484" font-size="15" fill="#0f1115" font-weight="500" text-anchor="start">回放转接规则</text>
+  <text x="927" y="510" font-size="13" fill="#61666b" font-weight="400" text-anchor="start">比对触发点与实际转接记录</text>
+  <text x="1145" y="484" font-size="14" fill="#0f1115" font-weight="500" text-anchor="start">该转人工的工单漏在哪一步？</text>
+  <text x="1145" y="510" font-size="13" fill="#61666b" font-weight="400" text-anchor="start">区分规则漏判和转接失败。</text>
+  </g>
+  <g id="deliverables">
+  <text x="692" y="582" font-size="18" fill="#0f1115" font-weight="500" text-anchor="start">两份独立的诊断报告</text>
+  <g transform="translate(1321 576) scale(0.96)">
+  <path d="M-7-4H6M3-7 6-4 3-1M7 4H-6M-3 7-6 4-3 1" stroke="#285ac2" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+  </g>
+  <text x="1408" y="581" font-size="14" fill="#285ac2" font-weight="500" text-anchor="end">可并行排查</text>
+  <rect x="692" y="606" width="348" height="139" rx="16" fill="#ffffff" stroke="#e1e5ee" stroke-width="1"/>
+  <g transform="translate(720 635) scale(1.08)">
+  <rect x="-7" y="-7" width="14" height="14" rx="2.5" fill="none" stroke="#285ac2" stroke-width="1.4"/>
+  <path d="M-7-2H7M-2-2V7M3-2V7" stroke="#285ac2" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+  </g>
+  <text x="741" y="641" font-size="16" fill="#0f1115" font-weight="500" text-anchor="start">政策检索报告</text>
+  <circle cx="719" cy="676" r="2.6" fill="#9aa7b8" stroke="none" stroke-width="1"/>
+  <text x="736" y="681" font-size="14" fill="#61666b" font-weight="400" text-anchor="start">列出查错或漏查的工单</text>
+  <circle cx="719" cy="709" r="2.6" fill="#9aa7b8" stroke="none" stroke-width="1"/>
+  <text x="736" y="714" font-size="14" fill="#61666b" font-weight="400" text-anchor="start">逐条关联检索记录与条款版本</text>
+  <rect x="1060" y="606" width="348" height="139" rx="16" fill="#ffffff" stroke="#e1e5ee" stroke-width="1"/>
+  <g transform="translate(1088 635) scale(1.08)">
+  <rect x="-7" y="-7" width="14" height="14" rx="2.5" fill="none" stroke="#285ac2" stroke-width="1.4"/>
+  <path d="M-7-2H7M-2-2V7M3-2V7" stroke="#285ac2" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+  </g>
+  <text x="1109" y="641" font-size="16" fill="#0f1115" font-weight="500" text-anchor="start">人工转接报告</text>
+  <circle cx="1087" cy="676" r="2.6" fill="#9aa7b8" stroke="none" stroke-width="1"/>
+  <text x="1104" y="681" font-size="14" fill="#61666b" font-weight="400" text-anchor="start">列出该转而未转的工单</text>
+  <circle cx="1087" cy="709" r="2.6" fill="#9aa7b8" stroke="none" stroke-width="1"/>
+  <text x="1104" y="714" font-size="14" fill="#61666b" font-weight="400" text-anchor="start">逐条关联触发规则与转接时间线</text>
+  <text x="692" y="780" font-size="14" fill="#61666b" font-weight="400" text-anchor="start">每份报告都能单独交付，无需等其他环节完成。</text>
+  </g>
+  <path d="M660 819L1440 819" stroke="#e1e5ee" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+  <text x="692" y="865" font-size="14" fill="#61666b" font-weight="400" text-anchor="start">已选 2 项 · 尚未执行 · 不启动训练</text>
+  <rect x="1256" y="842" width="152" height="38" rx="12" fill="#4176e6"/>
+  <text x="1320" y="866" font-size="14" fill="#ffffff" font-weight="500" text-anchor="middle">预览方案</text>
+  <g transform="translate(1385 861) scale(1)">
+  <path d="M-5 0H5M1-4 5 0 1 4" stroke="#ffffff" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+  </g>
+  </g>
+  </g>
+</svg>

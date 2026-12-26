@@ -1,0 +1,220 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="900" viewBox="0 0 1440 900" lang="en" role="img" aria-labelledby="title desc">
+  <title id="title">Investigating refund issues · Task breakdown</title>
+  <desc id="desc">Static design example with simulated data. Check policy retrieval and handoffs in parallel with separate reports. Replies require verified policy and eligibility. Preview only. No training.</desc>
+  <g font-family="Arial, PingFang SC, Hiragino Sans GB, Microsoft YaHei, Noto Sans CJK SC, sans-serif">
+  <rect x="0" y="0" width="1440" height="900" rx="0" fill="#ffffff"/>
+  <rect x="0" y="0" width="196" height="900" rx="0" fill="#f5f7fa"/>
+  <path d="M196 0L196 900" stroke="#e1e5ee" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+  <path d="M660 0L660 900" stroke="#e1e5ee" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+  <path d="M660 54L1440 54" stroke="#e1e5ee" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+  <g id="sessions">
+  <text x="21" y="35" font-size="19" fill="#0f1115" font-weight="500" text-anchor="start">DSH</text>
+  <g transform="translate(166 28) scale(1)">
+  <rect x="-8" y="-6" width="16" height="12" rx="2.5" fill="none" stroke="#61666b" stroke-width="1.4"/>
+  <path d="M-2-6V6" stroke="#61666b" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+  </g>
+  <g transform="translate(29 84) scale(1)">
+  <path d="M-4 0H4M0-4V4" stroke="#0f1115" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+  <rect x="-8" y="-8" width="16" height="16" rx="4" fill="none" stroke="#0f1115" stroke-width="1.4"/>
+  </g>
+  <text x="49" y="89" font-size="14" fill="#0f1115" font-weight="500" text-anchor="start">New session</text>
+  <g transform="translate(29 126) scale(1)">
+  <circle cx="-1" cy="-1" r="5.5" fill="none" stroke="#0f1115" stroke-width="1.5"/>
+  <path d="M3 3 7 7" stroke="#0f1115" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+  </g>
+  <text x="49" y="131" font-size="14" fill="#0f1115" font-weight="500" text-anchor="start">Search</text>
+  <path d="M18 157L178 157" stroke="#e1e5ee" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+  <text x="20" y="188" font-size="13" fill="#61666b" font-weight="400" text-anchor="start">Projects</text>
+  <g transform="translate(163 183) scale(0.9)">
+  <path d="M-6 0H6M0-6V6" stroke="#61666b" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+  </g>
+  <g transform="translate(29 218) scale(1)">
+  <path d="M-8-4Q-8-6-6-6H-2L0-4H6Q8-4 8-2V4Q8 6 6 6H-6Q-8 6-8 4ZM-7-1H7" stroke="#61666b" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+  </g>
+  <text x="49" y="223" font-size="14" fill="#0f1115" font-weight="500" text-anchor="start">Support QA</text>
+  <g transform="translate(164 218) scale(0.9)">
+  <path d="M-4-2 0 2 4-2" stroke="#61666b" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+  </g>
+  <rect x="12" y="239" width="172" height="36" rx="12" fill="#e4edfd"/>
+  <text x="29" y="262" font-size="14" fill="#285ac2" font-weight="500" text-anchor="start">Refund issues</text>
+  <text x="29" y="301" font-size="14" fill="#61666b" font-weight="400" text-anchor="start">Refund extraction</text>
+  <text x="29" y="341" font-size="14" fill="#61666b" font-weight="400" text-anchor="start">Labeling guide</text>
+  <path d="M18 371L178 371" stroke="#e1e5ee" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+  <text x="20" y="404" font-size="13" fill="#61666b" font-weight="400" text-anchor="start">Recent</text>
+  <text x="21" y="441" font-size="14" fill="#0f1115" font-weight="400" text-anchor="start">Return reasons</text>
+  <text x="21" y="481" font-size="14" fill="#0f1115" font-weight="400" text-anchor="start">Duplicate tickets</text>
+  <text x="21" y="521" font-size="14" fill="#0f1115" font-weight="400" text-anchor="start">More examples</text>
+  <path d="M18 825L178 825" stroke="#e1e5ee" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+  <circle cx="33" cy="862" r="15" fill="#e1e5ee" stroke="none" stroke-width="1"/>
+  <text x="33" y="867" font-size="14" fill="#61666b" font-weight="500" text-anchor="middle">M</text>
+  <text x="57" y="867" font-size="14" fill="#0f1115" font-weight="400" text-anchor="start">My workspace</text>
+  <g transform="translate(165 862) scale(1)">
+  <circle cx="-5" cy="0" r="1.35" fill="#61666b" stroke="none" stroke-width="1"/>
+  <circle cx="0" cy="0" r="1.35" fill="#61666b" stroke="none" stroke-width="1"/>
+  <circle cx="5" cy="0" r="1.35" fill="#61666b" stroke="none" stroke-width="1"/>
+  </g>
+  </g>
+  <g id="conversation">
+  <text x="222" y="34" font-size="16" fill="#0f1115" font-weight="500" text-anchor="start">Refund issues</text>
+  <g transform="translate(346 29) scale(0.85)">
+  <path d="M-4-2 0 2 4-2" stroke="#61666b" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+  </g>
+  <g transform="translate(627 28) scale(1)">
+  <circle cx="-5" cy="0" r="1.35" fill="#61666b" stroke="none" stroke-width="1"/>
+  <circle cx="0" cy="0" r="1.35" fill="#61666b" stroke="none" stroke-width="1"/>
+  <circle cx="5" cy="0" r="1.35" fill="#61666b" stroke="none" stroke-width="1"/>
+  </g>
+  <rect x="288" y="88" width="344" height="103" rx="20" fill="#f5f7fa"/>
+  <text x="306" y="120" font-size="15" fill="#0f1115" font-weight="400" text-anchor="start">Support promises refunds too freely and</text>
+  <text x="306" y="145" font-size="15" fill="#0f1115" font-weight="400" text-anchor="start">misses cases that need a human. Can</text>
+  <text x="306" y="170" font-size="15" fill="#0f1115" font-weight="400" text-anchor="start">you find out why first?</text>
+  <text x="225" y="240" font-size="15" fill="#0f1115" font-weight="400" text-anchor="start">I’d check which policy support found, whether</text>
+  <text x="225" y="265" font-size="15" fill="#0f1115" font-weight="400" text-anchor="start">the order qualified and whether the reply promised</text>
+  <text x="225" y="290" font-size="15" fill="#0f1115" font-weight="400" text-anchor="start">more than the policy allowed.</text>
+  <text x="225" y="332" font-size="15" fill="#0f1115" font-weight="400" text-anchor="start">We can check handoffs independently. Should we</text>
+  <text x="225" y="357" font-size="15" fill="#0f1115" font-weight="400" text-anchor="start">check policy retrieval and handoffs in parallel?</text>
+  <g transform="translate(235 393) scale(0.88)">
+  <rect x="-3" y="-3" width="10" height="11" rx="2.4" fill="none" stroke="#61666b" stroke-width="1.45"/>
+  <path d="M-6 3Q-8 3-8 1V-5Q-8-7-6-7H0Q2-7 2-6" stroke="#61666b" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+  </g>
+  <g transform="translate(265 393) scale(0.85)">
+  <circle cx="-5" cy="0" r="1.35" fill="#61666b" stroke="none" stroke-width="1"/>
+  <circle cx="0" cy="0" r="1.35" fill="#61666b" stroke="none" stroke-width="1"/>
+  <circle cx="5" cy="0" r="1.35" fill="#61666b" stroke="none" stroke-width="1"/>
+  </g>
+  <rect x="297" y="427" width="335" height="78" rx="20" fill="#f5f7fa"/>
+  <text x="315" y="459" font-size="15" fill="#0f1115" font-weight="400" text-anchor="start">Yes, check policy retrieval and handoffs.</text>
+  <text x="315" y="484" font-size="15" fill="#0f1115" font-weight="400" text-anchor="start">Give me separate reports. No training.</text>
+  <g transform="translate(234 550) scale(1)">
+  <rect x="-7" y="-7" width="14" height="14" rx="2.5" fill="none" stroke="#61666b" stroke-width="1.4"/>
+  <path d="M-7-2H7M-2-2V7M3-2V7" stroke="#61666b" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+  </g>
+  <text x="253" y="555" font-size="14" fill="#61666b" font-weight="400" text-anchor="start">Drafted a plan · 2 checks selected</text>
+  <g transform="translate(486 550) scale(0.86)">
+  <path d="M-2-4 2 0-2 4" stroke="#61666b" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+  </g>
+  <text x="225" y="598" font-size="15" fill="#0f1115" font-weight="400" text-anchor="start">Each report will link findings to the original tickets.</text>
+  <text x="225" y="623" font-size="15" fill="#0f1115" font-weight="400" text-anchor="start">If the policy is stale, updating the index may be</text>
+  <text x="225" y="648" font-size="15" fill="#0f1115" font-weight="400" text-anchor="start">enough. For missed handoffs, we’ll check the rules</text>
+  <text x="225" y="673" font-size="15" fill="#0f1115" font-weight="400" text-anchor="start">and logs. This plan includes no training.</text>
+  <g transform="translate(235 711) scale(0.88)">
+  <rect x="-3" y="-3" width="10" height="11" rx="2.4" fill="none" stroke="#61666b" stroke-width="1.45"/>
+  <path d="M-6 3Q-8 3-8 1V-5Q-8-7-6-7H0Q2-7 2-6" stroke="#61666b" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+  </g>
+  <g transform="translate(265 711) scale(0.85)">
+  <circle cx="-5" cy="0" r="1.35" fill="#61666b" stroke="none" stroke-width="1"/>
+  <circle cx="0" cy="0" r="1.35" fill="#61666b" stroke="none" stroke-width="1"/>
+  <circle cx="5" cy="0" r="1.35" fill="#61666b" stroke="none" stroke-width="1"/>
+  </g>
+  <rect x="219" y="755" width="418" height="115" rx="28" fill="#ffffff" stroke="#cfd3d6" stroke-width="1"/>
+  <text x="240" y="790" font-size="15" fill="#61666b" font-weight="400" text-anchor="start">Add a requirement or adjust the scope…</text>
+  <g transform="translate(246 843) scale(1)">
+  <path d="M-6 0H6M0-6V6" stroke="#0f1115" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+  </g>
+  <text x="275" y="848" font-size="13" fill="#61666b" font-weight="400" text-anchor="start">Default</text>
+  <g transform="translate(331 844) scale(0.82)">
+  <path d="M-4-2 0 2 4-2" stroke="#61666b" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+  </g>
+  <circle cx="607" cy="841" r="17" fill="#ebeef2" stroke="none" stroke-width="1"/>
+  <g transform="translate(607 841) scale(1)">
+  <path d="M0 6V-6M-5-1 0-6 5-1" stroke="#61666b" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+  </g>
+  </g>
+  <g id="playground">
+  <g transform="translate(692 29) scale(1)">
+  <path d="M-8 4A8 8 0 1 1 8 4M-8 4H8M0 2L4-3" stroke="#0f1115" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+  <circle cx="0" cy="2" r="1.4" fill="#0f1115" stroke="none" stroke-width="1"/>
+  </g>
+  <text x="710" y="34" font-size="15" fill="#0f1115" font-weight="500" text-anchor="start">Playground</text>
+  <path d="M813 18L813 37" stroke="#e1e5ee" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+  <text x="830" y="34" font-size="13" fill="#61666b" font-weight="400" text-anchor="start">Design example · Simulated data</text>
+  <g transform="translate(1370 28) scale(0.9)">
+  <path d="M-6 0H6M0-6V6" stroke="#61666b" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+  </g>
+  <g transform="translate(1410 28) scale(0.94)">
+  <path d="M-5-5 5 5M-5 5 5-5" stroke="#61666b" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+  </g>
+  <text x="692" y="107" font-size="23" fill="#0f1115" font-weight="500" text-anchor="start">Choose what to investigate</text>
+  <text x="1408" y="105" font-size="14" fill="#61666b" font-weight="400" text-anchor="end">Draft plan</text>
+  <text x="692" y="136" font-size="15" fill="#61666b" font-weight="400" text-anchor="start">Split the refund issue into four checks. Choose where to start.</text>
+  <g id="check-list">
+  <text x="710" y="184" font-size="13" fill="#61666b" font-weight="400" text-anchor="start">Check and prerequisites</text>
+  <text x="927" y="184" font-size="13" fill="#61666b" font-weight="400" text-anchor="start">Method</text>
+  <text x="1145" y="184" font-size="13" fill="#61666b" font-weight="400" text-anchor="start">Key question</text>
+  <path d="M692 198L1408 198" stroke="#e1e5ee" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+  <rect x="692" y="205" width="716" height="82" rx="12" fill="#f1f6ff"/>
+  <rect x="712" y="224" width="17" height="17" rx="4" fill="#4176e6" stroke="#4176e6" stroke-width="1.3"/>
+  <g transform="translate(720.5 232.5) scale(1.15)">
+  <path d="M-4 0 -1 3 4-3" stroke="#ffffff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+  </g>
+  <text x="743" y="238" font-size="15" fill="#285ac2" font-weight="500" text-anchor="start">Policy lookup</text>
+  <text x="743" y="264" font-size="13" fill="#61666b" font-weight="400" text-anchor="start">Independent</text>
+  <text x="927" y="238" font-size="15" fill="#0f1115" font-weight="500" text-anchor="start">Replay the lookup</text>
+  <text x="927" y="264" font-size="13" fill="#61666b" font-weight="400" text-anchor="start">Check clauses and dates</text>
+  <text x="1145" y="238" font-size="14" fill="#0f1115" font-weight="500" text-anchor="start">Was the policy valid at the time?</text>
+  <text x="1145" y="264" font-size="13" fill="#61666b" font-weight="400" text-anchor="start">If outdated, check the index first.</text>
+  <path d="M710 369L1391 369" stroke="#e1e5ee" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+  <rect x="712" y="306" width="17" height="17" rx="4" fill="#ffffff" stroke="#adb2b8" stroke-width="1.3"/>
+  <text x="743" y="320" font-size="15" fill="#0f1115" font-weight="500" text-anchor="start">Eligibility</text>
+  <text x="743" y="346" font-size="13" fill="#61666b" font-weight="400" text-anchor="start">Needs verified policy</text>
+  <text x="927" y="320" font-size="15" fill="#0f1115" font-weight="500" text-anchor="start">Recheck the order</text>
+  <text x="927" y="346" font-size="13" fill="#61666b" font-weight="400" text-anchor="start">Check category, timing and status</text>
+  <text x="1145" y="320" font-size="14" fill="#0f1115" font-weight="500" text-anchor="start">Did the order qualify?</text>
+  <text x="1145" y="346" font-size="13" fill="#61666b" font-weight="400" text-anchor="start">Leave it open if evidence is missing.</text>
+  <rect x="712" y="388" width="17" height="17" rx="4" fill="#ffffff" stroke="#adb2b8" stroke-width="1.3"/>
+  <text x="743" y="402" font-size="15" fill="#0f1115" font-weight="500" text-anchor="start">Reply</text>
+  <text x="743" y="428" font-size="13" fill="#61666b" font-weight="400" text-anchor="start">Needs policy and eligibility</text>
+  <text x="927" y="402" font-size="15" fill="#0f1115" font-weight="500" text-anchor="start">Review each promise</text>
+  <text x="927" y="428" font-size="13" fill="#61666b" font-weight="400" text-anchor="start">Check wording against facts</text>
+  <text x="1145" y="402" font-size="14" fill="#0f1115" font-weight="500" text-anchor="start">Did support promise too much?</text>
+  <text x="1145" y="428" font-size="13" fill="#61666b" font-weight="400" text-anchor="start">Train only if the findings justify it.</text>
+  <rect x="692" y="451" width="716" height="82" rx="12" fill="#f1f6ff"/>
+  <rect x="712" y="470" width="17" height="17" rx="4" fill="#4176e6" stroke="#4176e6" stroke-width="1.3"/>
+  <g transform="translate(720.5 478.5) scale(1.15)">
+  <path d="M-4 0 -1 3 4-3" stroke="#ffffff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+  </g>
+  <text x="743" y="484" font-size="15" fill="#285ac2" font-weight="500" text-anchor="start">Handoff</text>
+  <text x="743" y="510" font-size="13" fill="#61666b" font-weight="400" text-anchor="start">Independent</text>
+  <text x="927" y="484" font-size="15" fill="#0f1115" font-weight="500" text-anchor="start">Replay handoff rules</text>
+  <text x="927" y="510" font-size="13" fill="#61666b" font-weight="400" text-anchor="start">Compare triggers with the logs</text>
+  <text x="1145" y="484" font-size="14" fill="#0f1115" font-weight="500" text-anchor="start">Where was the handoff missed?</text>
+  <text x="1145" y="510" font-size="13" fill="#61666b" font-weight="400" text-anchor="start">Check for missed triggers or errors.</text>
+  </g>
+  <g id="deliverables">
+  <text x="692" y="582" font-size="18" fill="#0f1115" font-weight="500" text-anchor="start">Two separate diagnostic reports</text>
+  <g transform="translate(1302 576) scale(0.96)">
+  <path d="M-7-4H6M3-7 6-4 3-1M7 4H-6M-3 7-6 4-3 1" stroke="#285ac2" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+  </g>
+  <text x="1408" y="581" font-size="14" fill="#285ac2" font-weight="500" text-anchor="end">Run in parallel</text>
+  <rect x="692" y="606" width="348" height="139" rx="16" fill="#ffffff" stroke="#e1e5ee" stroke-width="1"/>
+  <g transform="translate(720 635) scale(1.08)">
+  <rect x="-7" y="-7" width="14" height="14" rx="2.5" fill="none" stroke="#285ac2" stroke-width="1.4"/>
+  <path d="M-7-2H7M-2-2V7M3-2V7" stroke="#285ac2" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+  </g>
+  <text x="741" y="641" font-size="16" fill="#0f1115" font-weight="500" text-anchor="start">Policy retrieval report</text>
+  <circle cx="719" cy="676" r="2.6" fill="#9aa7b8" stroke="none" stroke-width="1"/>
+  <text x="736" y="681" font-size="14" fill="#61666b" font-weight="400" text-anchor="start">List tickets with wrong or missing policies</text>
+  <circle cx="719" cy="709" r="2.6" fill="#9aa7b8" stroke="none" stroke-width="1"/>
+  <text x="736" y="714" font-size="14" fill="#61666b" font-weight="400" text-anchor="start">Link each lookup to its policy version</text>
+  <rect x="1060" y="606" width="348" height="139" rx="16" fill="#ffffff" stroke="#e1e5ee" stroke-width="1"/>
+  <g transform="translate(1088 635) scale(1.08)">
+  <rect x="-7" y="-7" width="14" height="14" rx="2.5" fill="none" stroke="#285ac2" stroke-width="1.4"/>
+  <path d="M-7-2H7M-2-2V7M3-2V7" stroke="#285ac2" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+  </g>
+  <text x="1109" y="641" font-size="16" fill="#0f1115" font-weight="500" text-anchor="start">Handoff report</text>
+  <circle cx="1087" cy="676" r="2.6" fill="#9aa7b8" stroke="none" stroke-width="1"/>
+  <text x="1104" y="681" font-size="14" fill="#61666b" font-weight="400" text-anchor="start">List tickets with missed handoffs</text>
+  <circle cx="1087" cy="709" r="2.6" fill="#9aa7b8" stroke="none" stroke-width="1"/>
+  <text x="1104" y="714" font-size="14" fill="#61666b" font-weight="400" text-anchor="start">Link each rule to the handoff timeline</text>
+  <text x="692" y="780" font-size="14" fill="#61666b" font-weight="400" text-anchor="start">Each report can be delivered as soon as it is ready.</text>
+  </g>
+  <path d="M660 819L1440 819" stroke="#e1e5ee" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+  <text x="692" y="865" font-size="14" fill="#61666b" font-weight="400" text-anchor="start">2 selected · No checks run · No training</text>
+  <rect x="1256" y="842" width="152" height="38" rx="12" fill="#4176e6"/>
+  <text x="1320" y="866" font-size="14" fill="#ffffff" font-weight="500" text-anchor="middle">Preview plan</text>
+  <g transform="translate(1385 861) scale(1)">
+  <path d="M-5 0H5M1-4 5 0 1 4" stroke="#ffffff" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+  </g>
+  </g>
+  </g>
+</svg>

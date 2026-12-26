@@ -1,0 +1,49 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write eidolon/docs/references/monostate/README.md
+/monostate-playground-screenshot-index:
+  en: f1eaf39fbfb39102
+  zh: 70e395e9be953acf
+/monostate-playground-screenshot-index/summary:
+  en: 6f98bd33cac0bae8
+  zh: 25339687fe0d7565
+/monostate-playground-screenshot-index/table-of-contents:
+  en: 8ac87694ab1fe5f4
+  zh: db3cf146a6664a8b
+/monostate-playground-screenshot-index/screenshot-notes:
+  en: 0aa7ac7375235e26
+  zh: 0ce18a4e2065c031
+/monostate-playground-screenshot-index/comparisons:
+  en: 98db0e8bcea74707
+  zh: 151ab763133a111d
+/monostate-playground-screenshot-index/monostate-website-examples:
+  en: d1969d49f65b3eca
+  zh: 223f2d6d6a8a94f9
+/monostate-playground-screenshot-index/monostate-website-examples/s1-choose-an-outcome:
+  en: 725545c1c91b46d0
+  zh: a6e06023d11e2b07
+/monostate-playground-screenshot-index/monostate-website-examples/s2-check-a-data-transformation:
+  en: 361d36177ae290f1
+  zh: 5ed519adc219dc42
+/monostate-playground-screenshot-index/monostate-website-examples/s3-start-with-a-description:
+  en: 51178094f8ca2edf
+  zh: 90473c21faac066c
+/monostate-playground-screenshot-index/monostate-website-examples/s4-handle-uncertain-predictions:
+  en: 695a33f116e35d9b
+  zh: b781b17103a3cfea
+/monostate-playground-screenshot-index/aitraining-examples:
+  en: 1bb9a08d9dc68c46
+  zh: 2fde3834cbba825e
+/monostate-playground-screenshot-index/aitraining-examples/a1-choose-a-training-task:
+  en: 763c7c99064920b9
+  zh: 612ba630d659ca7d
+/monostate-playground-screenshot-index/aitraining-examples/a2-read-a-completed-run:
+  en: 874f2d318a8d8f0f
+  zh: dd4345759d72d53b
+/monostate-playground-screenshot-index/aitraining-examples/a3-try-a-model:
+  en: 49835ec725109181
+  zh: 54358904a51ede75
+/monostate-playground-screenshot-index/sources-and-limits:
+  en: 989a013e7a9ec2ed
+  zh: d4adfb48d0bc88ae

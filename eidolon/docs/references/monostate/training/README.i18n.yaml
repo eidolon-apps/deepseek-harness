@@ -1,0 +1,34 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write eidolon/docs/references/monostate/training/README.md
+/how-monostate-turns-a-request-into-training-tasks:
+  en: 16bdf3fb3b7c6782
+  zh: 04fc234794c0475d
+/how-monostate-turns-a-request-into-training-tasks/summary:
+  en: 1ad3d551c5b53e6e
+  zh: f7e1a756fb6069aa
+/how-monostate-turns-a-request-into-training-tasks/table-of-contents:
+  en: 2a9b5cb8c64131b9
+  zh: 76dd96c96afe1e9a
+/how-monostate-turns-a-request-into-training-tasks/what-visitors-can-do:
+  en: 3a88c56d9cdfe5cb
+  zh: 1f1651ce08b5a7f9
+/how-monostate-turns-a-request-into-training-tasks/five-scenarios:
+  en: 135e21288e07a2ba
+  zh: 2a64531046418aa9
+/how-monostate-turns-a-request-into-training-tasks/five-scenarios/three-moments-in-the-support-demo:
+  en: bac60bc7b1a4eb80
+  zh: 4fb24a089cec0738
+/how-monostate-turns-a-request-into-training-tasks/catalog-and-planned-items:
+  en: 68c813a064da1c51
+  zh: 9ae075032446ab82
+/how-monostate-turns-a-request-into-training-tasks/how-data-affects-the-choice:
+  en: fb00180cf5036563
+  zh: 05c35de7e1d16ac4
+/how-monostate-turns-a-request-into-training-tasks/how-to-read-the-numbers:
+  en: 8e9ccb4c527b26b8
+  zh: c2c6635440963213
+/how-monostate-turns-a-request-into-training-tasks/design-choices-for-eidolon:
+  en: e17283f0d0d3e9af
+  zh: 78bc41b16400a4b8
