@@ -38,6 +38,7 @@ const project = z.strictObject({
   workspaceId: identity<WorkspaceId>(), revision: positive, headCommitId: commitId,
   linkedSessionIds: z.array(sessionId).refine(ids => new Set(ids).size === ids.length),
   creationId: z.string().min(1), creationDigest: digest,
+  legacy: z.strictObject({ uuid: z.uuid(), sourceId: digest, digest }).optional(),
 })
 const change = z.discriminatedUnion('table', [
   z.strictObject({ table: z.literal('plan_versions'), id: planId }),
@@ -49,6 +50,10 @@ const change = z.discriminatedUnion('table', [
 const commit = z.strictObject({
   ...owner, parentCommitId: commitId.nullable(), name: title, archived: z.boolean(), created: at,
   sessionId: sessionId.nullable(), operationId: z.string().min(1), digest, changes: z.array(change),
+  reference: z.strictObject({
+    sourceId: owner.projectId, sourceCommit: commitId, assetVersionId: assetId,
+    sourceDigest: digest, purpose: z.enum(['compare', 'review']),
+  }).optional(),
 })
 const plan = z.strictObject({
   ...owner, at, revision: positive, goal, changed: z.array(taskId), selected: z.array(taskId),
@@ -73,6 +78,8 @@ const event = z.strictObject({
 const asset = z.discriminatedUnion('kind', [
   z.strictObject({ ...owner, kind: z.literal('baseline'), decision: facts('baseline') }),
   z.strictObject({ ...owner, kind: z.literal('standard'), taskVersionId: taskId, decision: facts('standard') }),
+  z.strictObject({ ...owner, kind: z.literal('review'), taskVersionId: taskId, decision: facts('review') }),
+  z.strictObject({ ...owner, kind: z.literal('evaluation'), runId, decision: facts('evaluation') }),
   z.strictObject({ ...owner, kind: z.literal('model'), runId, volume: z.string(), path: z.string() }),
   z.strictObject({ ...owner, kind: z.literal('report'), runId, digest }),
 ])

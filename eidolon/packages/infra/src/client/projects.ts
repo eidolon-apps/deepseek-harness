@@ -5,7 +5,7 @@ import type { ResourceOpenContext, ResourceProvider } from '@deepseek-ai/dsh-cli
 import type {} from '@deepseek-ai/dsh-client-ui-workspace/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
-import type { PlaygroundHistory, PlaygroundManagement, PlaygroundProject, PlaygroundProjects } from '../shared/training.ts'
+import type { LegacyPreview, LegacySelection, PlaygroundHistory, PlaygroundManagement, PlaygroundProject, PlaygroundProjects } from '../shared/training.ts'
 import { currentBinding } from './feedback.ts'
 import { isProjectId } from '../shared/project-target.ts'
 
@@ -124,6 +124,7 @@ export function currentDirectory(ctx: Context, sessionId: SessionId): WorkspaceD
 
 /** Only confirmed changes and explicit Session navigation leave the project browser. */
 export interface ProjectActions {
+  legacyProject(input: LegacySelection, signal: AbortSignal): Promise<LegacyPreview>
   manageProject(input: PlaygroundManagement, signal: AbortSignal): Promise<PlaygroundProjects>
   openSession(session: SessionId, project: PlaygroundProject): void
   startSession(project: PlaygroundProject, signal: AbortSignal): Promise<'opened' | 'sessionFailed' | 'linkFailed'>
@@ -141,11 +142,23 @@ export function projectsFor(ctx: Context, sessionId: SessionId, directory: Proje
   const refreshProjects = () => { directory.refresh(sessionId) }
   return {
     refreshProjects,
+    async legacyProject(input, signal) {
+      if (input.sessionId !== sessionId || current()?.workspaceId !== input.workspaceId || signal.aborted) return { state: 'mismatch' }
+      try {
+        const frame = await ctx.remote.eidolonTraining.legacyProject(input, signal)
+        if (signal.aborted || current()?.workspaceId !== input.workspaceId) return { state: 'mismatch' }
+        if (frame.ok) return frame.value
+        if (frame.error.code === 'remote-access/denied') return { state: 'forbidden' }
+      } catch (_releasedRemote) {
+        // The user can reopen this read-only inventory on the active connection.
+      }
+      return { state: 'unavailable' }
+    },
     async manageProject(input, signal) {
       const workspace = input.workspaceId
       const before = current()
       if (input.sessionId !== sessionId || !before || before.workspaceId !== workspace || signal.aborted) return { state: 'mismatch' }
-      if (input.action !== 'create' && !before.projects.some(entry => entry.projectId === input.projectId
+      if (input.action !== 'create' && input.action !== 'import' && !before.projects.some(entry => entry.projectId === input.projectId
         && entry.revision === input.revision && !entry.archived)) return { state: 'conflict' }
       try {
         const frame = await ctx.remote.eidolonTraining.manageProject(input, signal)

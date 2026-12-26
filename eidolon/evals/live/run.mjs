@@ -6,6 +6,8 @@
  *   DSH_HOME="$EIDOLON_LIVE_SDK" pnpm dsh plugin --profile sdk add "<absolute path to the plugin tgz>"
  *   node eidolon/evals/live/run.mjs --reports --compute
  *   node eidolon/evals/live/run.mjs --projects --reports --compute
+ *   node eidolon/evals/live/run.mjs --projects --gpu --compute
+ *   node eidolon/evals/live/run.mjs --projects --resume "<stopped synthetic SDK home>" --compute
  *   node eidolon/evals/live/run.mjs --lose-receipt --reload --compute
  *   node eidolon/evals/live/run.mjs --cancel --compute
  *
@@ -17,6 +19,11 @@
  * Classifier training and acceptance allow five minutes. --lose-receipt sets aside the test's own call file
  * after shutdown and checks recovery via the volume. --reload requests a separate 120 s CPU inference check.
  * --cancel tests train_stop and Job cancellation on separate active two-minute CPU runs.
+ * --gpu uses a CPU teacher, explicitly reviews synthetic examples, trains a small rank-three GPU adapter,
+ * then reloads the weights and scores a sealed challenge in separate CPU functions. No model is deployed.
+ * --resume copies a stopped synthetic SDK home under the new SDK installation and reuses the original working
+ * directory for read-only access to the dataset. Only resume your own test after its Host exits. Reconcile the
+ * existing GPU receipt via train_status, then run the separate CPU verification. No new training is authorized.
  * Expect only stopped apps with zero tasks. Synthetic projects, private orders and volumes remain for inspection.
  */
 import assert from 'node:assert/strict'
@@ -25,8 +32,9 @@ import { createHash, randomUUID } from 'node:crypto'
 import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
-import { parseArgs } from 'node:util'
+import { isDeepStrictEqual, parseArgs } from 'node:util'
 import { DeepSeekHarness } from '../../../packages/sdk/client/lib/index.js'
+import * as gpu from './gpu/scenario.mjs'
 
 const need = name => {
   assert(process.env[name], `Set ${name}`)
@@ -35,10 +43,17 @@ const need = name => {
 const { values: flags } = parseArgs({
   options: {
     projects: { type: 'boolean' }, compute: { type: 'boolean' }, reports: { type: 'boolean' }, cancel: { type: 'boolean' },
-    'lose-receipt': { type: 'boolean' }, reload: { type: 'boolean' },
+    'lose-receipt': { type: 'boolean' }, reload: { type: 'boolean' }, gpu: { type: 'boolean' }, resume: { type: 'string' },
   },
 })
 assert(!(flags.cancel && flags.reports), 'Choose one scenario')
+const prior = flags.resume === undefined ? undefined : realpathSync(flags.resume)
+if (prior) assert(!flags.gpu && /[/\\]live-[a-zA-Z0-9]{6}$/u.test(prior), 'Choose only --resume with a stopped live test home')
+const student = flags.gpu || Boolean(prior)
+if (student) {
+  assert(flags.compute && flags.projects, 'The GPU case requires --projects --compute')
+  assert(!(flags.reports || flags.cancel || flags.reload || flags['lose-receipt']), 'The GPU case includes its own reload')
+}
 assert(!(flags.cancel || flags.reports) || !(flags.reload || flags['lose-receipt']), 'Choose a classifier or a report scenario')
 const source = need('EIDOLON_LIVE_SDK')
 const connected = need('EIDOLON_LIVE_INFRA')
@@ -65,7 +80,7 @@ const plugin = join(profile, 'node_modules/@eidolon-apps/dsh-infra')
 console.log('Isolated SDK home', root)
 env.EIDOLON_LIVE_STEP = join(root, 'step.json')
 if (flags.projects) env.EIDOLON_LIVE_PROJECTS = '1'
-const project = join(root, 'project')
+const project = join(prior ?? root, 'project')
 const orders = join(root, 'orders')
 const patch = join(root, 'patch.yml')
 const isolated = join(root, 'infra')
@@ -73,7 +88,22 @@ const python = join(plugin, 'python')
 const wheel = readdirSync(join(python, 'dist')).find(file => file.endsWith('.whl'))
 const hash = digest(Buffer.concat([readFileSync(join(python, 'dist', wheel)), readFileSync(join(python, 'requirements.lock'))]))
 assert(hash === readFileSync(join(connected, 'cli/installed'), 'utf8'), 'The connected CLI must match the packaged plugin')
-mkdirSync(project)
+let playground
+if (prior) {
+  const { playground: saved, resume } = data(join(prior, 'step.json'))
+  const { sessions, workspaceId, a, b } = saved ?? resume
+  assert.equal(sessions.length, 3)
+  for (const id of sessions) assert.match(id, /^session-[a-f0-9]{32}$/u)
+  for (const id of [workspaceId, a, b]) assert.match(id, /^[a-f0-9-]{36}$/u)
+  assert(isDeepStrictEqual(site, data(join(prior, 'infra/site.json'))), 'Wrong connected site')
+  playground = { sessions, workspaceId, a, b }
+  for (const item of ['data/eidolon/projects.sqlite', 'sessions', 'storages', 'orders', 'holdout.json']) {
+    cpSync(join(prior, item), join(root, item), { recursive: true, filter: path => {
+      assert.equal(path, realpathSync(path), 'Expected an isolated test directory without symlinks')
+      return true
+    } })
+  }
+} else mkdirSync(project)
 mkdirSync(join(isolated, 'cli/bin'), { recursive: true })
 copyFileSync(join(connected, 'cli/installed'), join(isolated, 'cli/installed'))
 symlinkSync(cli, join(isolated, 'cli/bin/eidolon'))
@@ -84,7 +114,6 @@ writeFileSync(patch, [
   '- insert:', '    - id: eidolon-live-adapter', '      name: ' + JSON.stringify(join(import.meta.dirname, 'adapter.mjs')), '',
 ].join('\n'), { mode: 0o600 })
 
-let playground
 let inspect
 function step(value) {
   writeFileSync(env.EIDOLON_LIVE_STEP, JSON.stringify(value), { mode: 0o600 })
@@ -135,12 +164,18 @@ async function host(test) {
   try {
     harness.client.start()
     harness.client.onRequest(async (method, params) => {
+      assert(!prior, 'Never grant approval during recovery')
       assert.equal(method, 'approval/request')
       assert(permission && params.toolName === permission.tool)
       const reason = params.reason ?? ''
-      const required = flags.reports
+      let required = flags.reports
         ? ['refunds.csv', permission.args.id, '2 CPU', '4096 MiB', '120 s', 'No training', account.workspace]
         : ['200 rows of tickets.csv', 'CPU only', flags.cancel ? '2 minutes' : '5 minutes', account.workspace]
+      if (student) {
+        required = permission.tool === 'train_review'
+          ? ['Allow student use', proposal.teacher.model, 'v1', 'support ticket', 'Training needs separate approval']
+          : ['12000 rows of tickets.csv', '1 GPU', '8 GiB', '5 minutes', 'rank-three', account.workspace]
+      }
       if (flags.projects) required.push(playground.a)
       assert(required.every(value => reason.includes(value)), 'The approval differs from the requested synthetic test')
       permission = undefined
@@ -149,6 +184,7 @@ async function host(test) {
     })
     const session = flags.projects ? await projectSession(harness) : harness.session()
     await test(async (tool, args = {}, approve = false) => {
+      if (prior) assert(!approve && ['train_status', 'train_verify'].includes(tool), 'Recovery cannot submit work')
       permission = approve ? { tool, args } : undefined
       const id = randomUUID()
       let prompt = id
@@ -157,7 +193,7 @@ async function host(test) {
         args = { ...args, projectId: playground.a, projectRevision: revision }
         prompt += ` projectId=${playground.a} projectRevision=${revision}`
       }
-      step({ tool, args, id, prompt })
+      step({ tool, args, id, prompt, resume: playground })
       const result = await session.run(prompt)
       const calls = result.events.filter(e => e.type === 'tool/call')
       const answer = result.events.find(e => e.type === 'tool/result')?.data.message
@@ -183,8 +219,11 @@ async function waitFor(task, read, seconds = 300) {
   throw new Error('Timeout waiting for ' + task)
 }
 
-const rows = Array.from({ length: 200 }, (_, i) => i % 2 === 0 ? `printer jam ticket ${i},hardware` : `password reset request ${i},account`)
-writeFileSync(join(project, 'tickets.csv'), ['text,label', ...rows, ''].join('\n'))
+const proposal = flags.gpu ? gpu.prepare({ root, project, plugin, eidolon }) : undefined
+if (!student) {
+  const rows = Array.from({ length: 200 }, (_, i) => i % 2 === 0 ? `printer jam ticket ${i},hardware` : `password reset request ${i},account`)
+  writeFileSync(join(project, 'tickets.csv'), ['text,label', ...rows, ''].join('\n'))
+}
 const record = () => readFileSync(join(project, '.eidolon/project.jsonl'), 'utf8').trim().split('\n').map(JSON.parse)
 const orderFile = (id, suffix) => join(orders, flags.projects ? playground.a : record()[0].id, id + suffix)
 
@@ -195,16 +234,46 @@ async function finalRun(id) {
 }
 
 let original
-if (!flags.reports) await host(async call => {
+if (prior) {
+  const order = data(orderFile('run-1', '.json'))
+  const identity = JSON.parse(eidolon(['python', join(plugin, 'train/identity.py')]))
+  assert(isDeepStrictEqual(order.identity, identity), 'Reconnect to the workspace that submitted this order')
+  assert.equal(order.run, 'run-1')
+  assert.equal(order.gpus, 1)
+  assert.equal(order.volume, 'eidolon-train-' + playground.a)
+  assert.equal(order.artifact, 'weights.json')
+  for (const file of ['fields.py', 'predict.py', 'requirements.txt', 'train.py']) {
+    assert(order.code[file] === readFileSync(join(import.meta.dirname, 'gpu/student', file), 'utf8'), 'Unexpected student code')
+  }
+  assert(!existsSync(orderFile('run-1', '.verification.json')), 'An independent report already exists')
+  assert.match(data(orderFile('run-1', '.result.json')).weights, /^[a-f0-9]{64}$/u)
+  released('run-1')
+  const release = data(orderFile('run-1', '.release.json'))
+  assert(release.app === readFileSync(orderFile('run-1', '.app'), 'utf8'))
+  assert.deepEqual(release.inputs, ['SUCCESS'])
+  original = release.call
+} else if (!flags.reports) await host(async call => {
   const columns = { input: ['text'], answer: 'label' }
   await call('train_inspect', { file: 'tickets.csv', ...columns })
   const brief = await call('train_brief', {
-    goal: 'Route synthetic tickets', data: 'tickets.csv', ...columns, main: { metric: 'wrong' },
-    limits: [{ metric: 'wrong', max: 15, chosen_by: 'agent' }], minutes: 5,
-    method: { summary: 'Synthetic ticket routing', template: 'text-classify-small', gpus: 0 },
+    ...proposal ?? {
+      goal: 'Route synthetic tickets',
+      method: { summary: 'Synthetic ticket routing', template: 'text-classify-small', gpus: 0 },
+    },
+    data: 'tickets.csv', ...columns, main: { metric: 'wrong' },
+    limits: [{ metric: 'wrong', max: student ? 5 : 15, chosen_by: 'agent' }], minutes: 5,
   })
-  assert.deepEqual(brief.open, [])
-  const baseline = await call('train_baseline', { kind: 'constant', answer: 'hardware' })
+  if (student) {
+    assert.equal(brief.open.length, 1)
+    assert.match(brief.open[0], /train_review/u)
+    const review = await call('train_review', {
+      version: brief.version, decision: 'accept', reason: 'Scripted review of synthetic examples for an isolated GPU test.',
+    }, true)
+    assert.equal(review.trainingStarted, false)
+    assert.equal(review.decision, 'accept')
+    assert.equal((await inspect()).snapshot.runs.length, 0)
+  } else assert.deepEqual(brief.open, [])
+  const baseline = await call('train_baseline', student ? { kind: 'column', column: 'current' } : { kind: 'constant', answer: 'hardware' })
   console.log('Self-test baseline', baseline.main)
   if (!flags.compute) return
   if (flags.cancel) {
@@ -228,7 +297,7 @@ if (!flags.reports) await host(async call => {
     return
   }
   const { run } = await call('train_run', { version: 1 }, true)
-  await waitFor('submission', () => existsSync(orderFile(run, '.call')) || finalRun(run))
+  await waitFor('submission', () => existsSync(orderFile(run, '.call')) || finalRun(run), student ? 1800 : 300)
   assert(existsSync(orderFile(run, '.call')), 'No remote receipt')
   original = readFileSync(orderFile(run, '.call'), 'utf8')
   console.log('Call received', digest(original).slice(0, 10))
@@ -243,24 +312,42 @@ if (original) await host(async call => {
     if (existsSync(orderFile('run-1', '.call'))) return true
     await sleep(3500)
   })
-  const end = await waitFor('training', () => finalRun('run-1'))
+  const end = await waitFor('training', () => finalRun('run-1'), student ? 2400 : 300)
   assert.equal(end.status, 'done')
   assert(original === readFileSync(orderFile('run-1', '.call'), 'utf8'))
   if (flags.projects) {
     const { snapshot, history } = await inspect()
     assert.equal(snapshot.runs.length, 1)
-    assert.equal(history.length, 6, 'Expected project, brief, baseline, order, site acknowledgement and result')
+    assert.equal(history.length, student ? 7 : 6, 'Expected project, brief, optional review, baseline, order, site acknowledgement and result')
   } else {
     assert.equal(record().filter(e => e.kind === 'run').length, 1)
     assert.equal(record().filter(e => e.kind === 'submitted').length, 1)
   }
   released('run-1')
   const { detail } = await call('train_status')
-  assert(detail.acceptance.main.of > 0 && detail.acceptance.main.errors === 0)
+  assert(detail.acceptance.main.of > 0)
+  if (!student) assert.equal(detail.acceptance.main.errors, 0)
   assert.equal(detail.acceptance.main.of, detail.baseline_on_acceptance.main.of)
   console.log('Acceptance', detail.acceptance.main, detail.baseline_on_acceptance.main)
-  await call('train_errors')
+  if (!prior) await call('train_errors')
 })
+if (student) {
+  const scores = gpu.verify({ root, order: orderFile('run-1', '.json'), plugin, eidolon })
+  await host(async call => {
+    await call('train_verify', { run: 'run-1' })
+    const { snapshot, history } = await inspect()
+    assert.equal(history.length, 8)
+    const { review, evaluation } = snapshot.learning
+    assert.equal(review.decision, 'accept')
+    assert.equal(evaluation.rows, scores.candidate.inputs)
+    for (const name of ['baseline', 'candidate']) {
+      assert.equal(evaluation.whole[name], scores[name].whole_errors)
+      assert.equal(evaluation.critical[name], scores[name].unsupported_paid)
+    }
+    if (scores.candidate.unsupported_paid > 0) assert.equal(evaluation.verdict, 'blocked')
+    console.log('Saved independent evaluation', evaluation.verdict, evaluation.critical)
+  })
+}
 if (original && flags.reload) {
   const result = JSON.parse(eidolon(['python', join(import.meta.dirname, 'reload.py'), orderFile('run-1', '.json'), join(plugin, 'train')]))
   assert.deepEqual(result.answers, ['hardware', 'account'])

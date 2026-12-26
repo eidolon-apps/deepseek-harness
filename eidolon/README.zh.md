@@ -12,7 +12,7 @@
 | --- | --- |
 | [`packages/infra`](packages/infra/README.zh.md) | 连接 Eidolon Infra 账号、为 agent 提供 `eidolon` 命令，并通过对话训练模型的 DSH 插件 |
 | [`evals/dialogue`](evals/dialogue/README.zh.md) | 由真实模型与模拟用户进行的对话，用来检查 agent 如何引导一次训练 |
-| [离线回放](evals/replay/run.mjs) | 构建 DSH 并在独立 SDK home 中安装插件后，将 `EIDOLON_LIVE_SDK` 指向该目录。从仓库根目录运行 `node eidolon/evals/replay/run.mjs` 检查旧会话、拒绝与重开。再运行 `node eidolon/evals/replay/projects.mjs` 检查三个会话与两个项目的关联、有效写入、过期修订和重启。两组均无需账号凭据 |
+| [离线回放](evals/replay/run.mjs) | 构建 DSH 并在独立 SDK home 中安装插件后，将 `EIDOLON_LIVE_SDK` 指向该目录。从仓库根目录运行 `node eidolon/evals/replay/run.mjs --legacy` 检查旧会话、导入、引用和冲突。运行 `node eidolon/evals/replay/projects.mjs` 检查关联、目标与重启。另加 `--teacher` 回放教师示范审核和拒绝训练。均无需账号凭据 |
 | [站点联调](evals/live/run.mjs) | 脚本化模型用合成记录驱动 DSH SDK profile 和单次审批。显式开启计算后，在已连接的开发站点运行 |
 
 ## 开发
@@ -60,6 +60,8 @@ DSH 只有在根目录执行过 `pnpm install` 和 `pnpm run build` 之后才能
 - 加 `--projects` 时，脚本通过 DSH 的工作区和 Remote 接口在三个会话与两个项目间建立四条关联。核对项目 A 的历史与回执，确认项目 B 未变化，且工作目录没有新增旧版记录。省略该选项会验证原有目录模式。
 - 不加 `--compute` 时，脚本检查账号并准备任务。加上 `--reports --compute` 后，脚本用同一批记录提交两项报告，重连后分别核对结果和资源释放。
 - `--compute --lose-receipt` 训练一个分类器，检查原调用能否找回。再加 `--reload` 可在独立容器中只读加载模型，预测两条新输入。`--compute --cancel` 分别通过训练工具和 DSH 后台任务取消两次训练。脚本每次运行新建一个测试项目，停止作业后会保留文件。
+- `--projects --gpu --compute` 执行[双字段抽取实验](evals/live/gpu/scenario.mjs)。脚本在站点用合成示范训练分类教师，生成候选标签。测试适配器分别确认标注用途和单卡学生训练。训练小型低秩适配器后，独立的 CPU 函数只读重载并复现原预测。评分函数另在封存工单上检查整条及字段错误、关键误报。核对项目记录、站点状态和活动任务数。这个实验验证工程流程，自动确认不能用作人工审核证明。
+- 训练已有成功和释放回执而项目还没收齐结果时，停止该次测试的 SDK Host。用 `--projects --resume <旧测试目录> --compute` 在新副本中核对原订单和会话，继续原运行的查询与独立复测。只对自己创建的隔离测试目录使用。恢复会读取原目录的材料并使用远端 CPU，不重新提交 GPU 训练。
 
 ## 合并 DSH 新版本
 

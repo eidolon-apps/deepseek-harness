@@ -48,7 +48,11 @@ export function toolProject<T extends Project | undefined>(
   const { projectId, projectRevision } = (exec.arguments ?? {}) as { projectId?: string; projectRevision?: number }
   const agent = exec.agent
   if (!agent) stale()
-  if (projectId === undefined && projectRevision === undefined && !usesPlayground(ctx, agent)) return legacy()
+  if (projectId === undefined && projectRevision === undefined && !usesPlayground(ctx, agent)) {
+    const local = legacy()
+    if (local && ctx.get('eidolonProjects')?.legacyFrozen(local.id)) stale()
+    return local
+  }
   if (!projectId || !isProjectId(projectId) || !Number.isSafeInteger(projectRevision) || !agent.session?.id) stale()
   const sessionId = agent.session.id
   const owner = ctx.get('workspaceRegistry')?.resolveBySession(sessionId)

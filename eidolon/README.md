@@ -12,7 +12,7 @@ The fork keeps its plugins and evaluations in this folder to simplify upstream u
 | --- | --- |
 | [`packages/infra`](packages/infra/README.md) | DSH plugins that connect an Eidolon Infra account, give the agent the `eidolon` command, and train models by conversation |
 | [`evals/dialogue`](evals/dialogue/README.md) | Conversations that a real model plays with a simulated user, to check how the agent leads a training |
-| [Offline replay](evals/replay/run.mjs) | Build DSH, install the plugin in an isolated SDK home and set `EIDOLON_LIVE_SDK` to it. From the repository root, run `node eidolon/evals/replay/run.mjs` for a legacy session, rejection and reopening. Run `node eidolon/evals/replay/projects.mjs` for three sessions and two projects, an accepted write, a stale revision and restart. Neither needs credentials. |
+| [Offline replay](evals/replay/run.mjs) | Build DSH, install the plugin in a separate SDK home and set `EIDOLON_LIVE_SDK` to it. Run `node eidolon/evals/replay/run.mjs --legacy` from the root to test older sessions, import, references and conflicts. Run `node eidolon/evals/replay/projects.mjs` for links, targets and restart. Add `--teacher` to replay label review and training refusal. These checks need no account credentials. |
 | [Live checks](evals/live/run.mjs) | A scripted model drives the DSH SDK profile and one-time approvals with synthetic records. The opt-in compute checks use a connected development site |
 
 ## Develop
@@ -60,6 +60,8 @@ Install the packed plugin in a separate `sdk` profile. Set `EIDOLON_LIVE_SDK` to
 - With `--projects`, the script creates four links between three sessions and two projects through DSH workspace and Remote services. It checks history and receipts in A, verifies B is unchanged and checks that no legacy record appeared in the directory. Omit this flag for directory mode.
 - Without `--compute`, the script checks the account and prepares a task. Adding `--reports --compute` submits two reports on the same records, reconnects and checks each result and release.
 - `--compute --lose-receipt` trains a classifier and tests recovery of its original call. Add `--reload` to load the model in a separate read-only container and predict two new inputs. `--compute --cancel` requests two training runs to test cancellation through the tool and the DSH job. Each invocation creates a separate test project. Stopping a job retains its files.
+- `--projects --gpu --compute` runs a [two-field extraction experiment](evals/live/gpu/scenario.mjs). A site classifier learns from synthetic demonstrations and proposes labels. The test adapter confirms label use and single-GPU training separately. A CPU function reloads the small low-rank adapter read-only and reproduces original predictions. A separate scorer checks records, fields and critical false positives on held-out tickets. Check project history, site status and active tasks. This exercises the workflow. Automated approvals do not establish human review.
+- If training has success and release receipts but the project is missing results, stop that test's SDK Host. Use `--projects --resume <prior-test-home> --compute` to check the original order and sessions in a fresh copy and resume status checks and verification. Use only isolated test homes you created. Recovery reads the original materials and uses remote CPU resources without resubmitting GPU training.
 
 ## Merge a new DSH version
 

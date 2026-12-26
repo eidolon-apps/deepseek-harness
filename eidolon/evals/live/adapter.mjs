@@ -17,7 +17,7 @@ class Adapter extends LlmAdapter {
     const pending = messages.slice(messages.findLastIndex(message => message.role === 'assistant') + 1)
     const matches = pending.some(message => message.role === 'user' && message.content.some(block => block.type === 'text' && block.text === (prompt ?? id)))
     if (matches && tool) {
-      if (!/^(train_(inspect|brief|baseline|run|status|errors|stop|plan|report)|job_kill)$/u.test(tool)) throw new Error('Unexpected tool')
+      if (!/^(train_(inspect|brief|baseline|run|status|errors|stop|plan|report|review|verify)|job_kill)$/u.test(tool)) throw new Error('Unexpected tool')
       const input = JSON.stringify(args)
       yield { type: 'block-start', index: 0, blockType: 'tool-call' }
       yield { type: 'tool-call-delta', index: 0, id, name: tool, argumentsDelta: input }

@@ -9,11 +9,12 @@ import type {} from '@deepseek-ai/dsh-workspace'
 import type { Workspace, WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
 import { z } from 'zod'
 import type {
-  PlaygroundFailure, PlaygroundHistory, PlaygroundManagement, PlaygroundProjectId, PlaygroundProjects, PlaygroundSelection,
+  LegacyPreview, LegacySelection, PlaygroundFailure, PlaygroundHistory, PlaygroundManagement, PlaygroundProjectId, PlaygroundProjects, PlaygroundSelection,
 } from '../shared/training.ts'
 import { isProjectId } from '../shared/project-target.ts'
 import type { ProjectSnapshot } from './projects/index.ts'
 import { Project } from './record.ts'
+import { inspectLegacy } from './legacy.ts'
 
 /** A live project service is required for every Playground access. */
 export function projectStore(ctx: Context): Context['eidolonProjects'] {
@@ -71,30 +72,64 @@ function selected(ctx: Context, owner: Workspace, id: PlaygroundProjectId, commi
   return value
 }
 
+/** Owner-initiated inventory, derived only from the current Session's local folder. */
+export async function legacyProject(ctx: Context, input: LegacySelection, signal: AbortSignal, maxViewBytes: number): Promise<LegacyPreview> {
+  try {
+    const { sessionId, workspaceId } = input
+    const owner = await verified(ctx, sessionId, signal)
+    if (owner.id !== workspaceId) return { state: 'mismatch' }
+    const result = await inspectLegacy(ctx, sessionId, owner.id, projectStore(ctx), maxViewBytes, signal)
+    workspace(ctx, sessionId, signal, owner.id)
+    return result?.summary ?? { state: 'missing' }
+  } catch (error) {
+    if (error instanceof HarnessError && (error.code === 'RECORD_DAMAGED' || error.code === 'PROJECT_DAMAGED')) return { state: 'damaged' }
+    return failure(error)
+  }
+}
+
 /** Owner-only Workspace directory and optional explicit management command for the current Session. */
 export async function directoryFor(
-  ctx: Context, sessionId: SessionId, signal: AbortSignal, command?: PlaygroundManagement,
+  ctx: Context, sessionId: SessionId, signal: AbortSignal, mutation?: { command: PlaygroundManagement; maxViewBytes: number },
 ): Promise<PlaygroundProjects> {
   try {
+    const command = mutation?.command
     const owner = await verified(ctx, sessionId, signal, command !== undefined)
     if (command && command.workspaceId !== owner.id) return { state: 'mismatch' }
     const store = projectStore(ctx)
     const checkAccess = () => {
       workspace(ctx, sessionId, signal, owner.id, true)
-      projectStore(ctx)
+      if (projectStore(ctx) !== store) throw new AccessFailure('unavailable')
     }
     let acted: PlaygroundProjectId | undefined
-    if (command?.action === 'create') {
+    if (command?.action === 'create' || command?.action === 'import') {
       const name = command.title.trim()
-      if (!name || name.length > 160 || /[\p{Cc}\p{Cf}]/u.test(name) || !z.uuid().safeParse(command.operationId).success) {
-        return { state: 'mismatch' }
+      if (!name || name.length > 160 || /[\p{Cc}\p{Cf}]/u.test(name)) return { state: 'mismatch' }
+      if (command.action === 'create') {
+        if (!z.uuid().safeParse(command.operationId).success) return { state: 'mismatch' }
+        acted = (await store.create({ workspaceId: owner.id, sessionId, name, operationId: command.operationId, checkAccess })).projectId
+      } else {
+        if (!mutation || command.mode !== 'decisions') return { state: 'mismatch' }
+        const candidate = await inspectLegacy(ctx, sessionId, owner.id, store, mutation.maxViewBytes, signal)
+        checkAccess()
+        if (!candidate || candidate.summary.block || candidate.source.sourceId !== command.source.sourceId
+          || candidate.source.digest !== command.source.digest) return { state: 'conflict' }
+        acted = (await store.importLegacy({
+          workspaceId: owner.id, sessionId, name, source: candidate.source, entries: candidate.entries,
+          checkAccess: () => { checkAccess(); candidate.recheck() },
+        })).projectId
       }
-      acted = (await store.create({ workspaceId: owner.id, sessionId, name, operationId: command.operationId, checkAccess })).projectId
     } else if (command) {
       const { projectId, revision } = command
       if (!Number.isSafeInteger(revision) || revision <= 0) return { state: 'mismatch' }
       if (selected(ctx, owner, projectId).archived) return { state: 'archived' }
-      acted = (await store.link({ projectId, revision, sessionId, linked: command.action === 'link', checkAccess })).projectId
+      const target = { projectId, revision, sessionId, checkAccess }
+      if (command.action === 'reference') {
+        const { reference, sourceRevision } = command
+        if (!Number.isSafeInteger(sourceRevision) || sourceRevision <= 0 || !z.uuid().safeParse(reference.sourceCommit).success
+          || reference.sourceId === projectId) return { state: 'mismatch' }
+        selected(ctx, owner, reference.sourceId, reference.sourceCommit)
+        acted = (await store.cite({ ...target, reference, sourceRevision })).projectId
+      } else acted = (await store.link({ ...target, linked: command.action === 'link' })).projectId
     }
     const current = workspace(ctx, sessionId, signal, owner.id, command !== undefined)
     const projects = store.list(current.id).map(row => ({
@@ -114,7 +149,7 @@ export async function projectHistory(ctx: Context, input: PlaygroundSelection, s
   try {
     const owner = await verified(ctx, input.sessionId, signal)
     selected(ctx, owner, input.projectId)
-    const versions = projectStore(ctx).history(input.projectId).map(({ name, ...fields }) => ({ ...fields, title: name }))
+    const versions = projectStore(ctx).history(input.projectId, input.sessionId).map(({ name, ...fields }) => ({ ...fields, title: name }))
     return { state: 'ready', versions }
   } catch (error) { return failure(error) }
 }

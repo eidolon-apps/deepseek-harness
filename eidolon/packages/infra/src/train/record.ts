@@ -8,6 +8,7 @@ import type { EidolonTrainingProjectId, PlaygroundProjectId } from '../shared/tr
 import { baselineSchema, type Baseline } from './baseline.ts'
 import { briefSchema, type Brief } from './brief.ts'
 import { TrainingError } from './error.ts'
+import { evaluationSchema, reviewSchema } from './learning.ts'
 import { authorization, workEntries, workHistory, type WorkHistory } from './plan.ts'
 
 const at = z.iso.datetime()
@@ -28,7 +29,12 @@ const result = z.object({
   /** Rows under this confidence go to a person. */
   hand_over_below: z.number().optional(),
   /** Volume and folder that hold the model on Eidolon Infra. */
-  model: z.object({ volume: z.string(), path: z.string() }),
+  model: z.object({
+    volume: z.string(), path: z.string(),
+    verification: z.strictObject({
+      weights: z.string().regex(/^[a-f0-9]{64}$/u), predictions: z.string().regex(/^[a-f0-9]{64}$/u),
+    }).optional(),
+  }),
 })
 /** Scores and location of a trained model. */
 export type RunResult = z.infer<typeof result>
@@ -36,7 +42,7 @@ export type RunResult = z.infer<typeof result>
 /** Persisted decisions and evidence accepted by both storage formats. */
 export const entry = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('project'), at, id: z.uuid() }),
-  ...workEntries,
+  ...workEntries, reviewSchema, evaluationSchema,
   z.object({ kind: z.literal('brief'), at, brief: briefSchema }),
   z.object({ kind: z.literal('baseline'), at, baseline: baselineSchema }),
   // Written before the submission, so that a crash in between never leads to a second one.
@@ -125,7 +131,7 @@ export class Project {
 
   private constructor(
     private readonly directory: string | undefined, readonly id: string, private readonly entries: Entry[],
-    private readonly binding?: ProjectBinding,
+    private readonly binding?: ProjectBinding, private readonly fingerprint?: string,
   ) { this.revision = binding?.revision }
 
   /**
@@ -205,7 +211,16 @@ export class Project {
     const [first] = entries
     if (first?.kind !== 'project') throw new TrainingError(`${path} does not start with the project's id`, 'RECORD_DAMAGED')
     if (options?.localOnly) checkHistory(entries)
-    return new Project(folder, first.id, entries)
+    return new Project(folder, first.id, entries, undefined, options?.localOnly ? createHash('sha256').update(text).digest('hex') : undefined)
+  }
+
+  /** @returns the exact directory identity and decisions read under the local file policy. */
+  legacyRecord() {
+    if (this.binding || !this.fingerprint) throw new TrainingError('Check the original local record first.', 'RECORD_DAMAGED')
+    return {
+      source: { uuid: this.id, sourceId: this.viewId, digest: this.fingerprint },
+      entries: this.entries.slice(1),
+    }
   }
 
   /**
@@ -237,6 +252,16 @@ export class Project {
 
   /** Every version, oldest first. */
   get briefs(): Brief[] { return this.entries.flatMap(item => item.kind === 'brief' ? [item.brief] : []) }
+
+  /** @returns the latest explicit decision for this exact version. */
+  review(version: number): Extract<Entry, { kind: 'review' }> | undefined {
+    return this.entries.findLast((row): row is Extract<Entry, { kind: 'review' }> => row.kind === 'review' && row.version === version)
+  }
+
+  /** @returns the independent result attached to this run, if supplied and checked. */
+  evaluation(run: string): Extract<Entry, { kind: 'evaluation' }> | undefined {
+    return this.entries.find((row): row is Extract<Entry, { kind: 'evaluation' }> => row.kind === 'evaluation' && row.run === run)
+  }
 
   /** The newest version. */
   get brief(): Brief | undefined { return this.briefs.at(-1) }
@@ -307,13 +332,31 @@ export function checkHistory(entries: readonly Entry[]): void {
   let latest = 0
   const runs = new Set<string>()
   const ended = new Set<string>()
+  const briefs = new Map<number, Brief>()
+  const accepted = new Set<number>()
+  const completed = new Map<string, number>()
+  const versions = new Map<string, number>()
+  const verified = new Set<string>()
   for (const [index, item] of entries.entries()) {
     if (isWork(item)) continue
-    if (item.kind === 'brief' && item.brief.version === latest + 1) latest++
-    else if (item.kind === 'run' && /^run-[1-9]\d*$/u.test(item.id) && !runs.has(item.id)
-      && Number.isSafeInteger(item.version) && item.version >= 1 && item.version <= latest) runs.add(item.id)
-    else if (item.kind === 'end' && runs.has(item.id) && !ended.has(item.id) && (item.status === 'done') === !!item.result) ended.add(item.id)
-    else if (item.kind !== 'baseline' && item.kind !== 'submitted' && index !== 0) {
+    if (item.kind === 'brief' && item.brief.version === latest + 1) {
+      briefs.set(++latest, item.brief)
+    } else if (item.kind === 'review' && item.version === latest && briefs.get(latest)?.draft.teacher
+      && item.trainDigest === briefs.get(latest)?.facts.digests.train) {
+      if (item.decision === 'accept') accepted.add(item.version)
+      else accepted.delete(item.version)
+    } else if (item.kind === 'run' && /^run-[1-9]\d*$/u.test(item.id) && !runs.has(item.id)
+      && Number.isSafeInteger(item.version) && item.version >= 1 && item.version <= latest
+      && (!briefs.get(item.version)?.draft.teacher || accepted.has(item.version))) {
+      runs.add(item.id)
+      versions.set(item.id, item.version)
+    } else if (item.kind === 'end' && runs.has(item.id) && !ended.has(item.id) && (item.status === 'done') === !!item.result) {
+      ended.add(item.id)
+      if (item.result) completed.set(item.id, versions.get(item.id)!)
+    } else if (item.kind === 'evaluation' && completed.get(item.run) === item.version && !verified.has(item.run)
+      && briefs.get(item.version)?.draft.teacher?.gate && item.matched === briefs.get(item.version)?.facts.test) {
+      verified.add(item.run)
+    } else if (item.kind !== 'baseline' && item.kind !== 'submitted' && index !== 0) {
       throw new TrainingError('Ambiguous training history', 'RECORD_DAMAGED')
     }
   }

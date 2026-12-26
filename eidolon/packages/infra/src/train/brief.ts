@@ -5,6 +5,7 @@
 
 import { z } from 'zod'
 import { TrainingError } from './error.ts'
+import { teacherSchema } from './learning.ts'
 
 const text = (max: number) => z.string().trim().min(1).max(max)
 const column = text(120)
@@ -43,6 +44,7 @@ export type Filter = z.infer<typeof filter>
 export const draftSchema = z.strictObject({
   /** The user's own words. */
   goal: text(1000),
+  teacher: teacherSchema.optional(),
   data: z.strictObject({
     /** Path of the table, relative to the project folder when it is inside. */
     file: text(1000),
@@ -126,6 +128,7 @@ export function fields(draft: Draft): Record<string, unknown> {
   const { data, standard, method } = draft
   const all: Record<string, unknown> = {
     goal: draft.goal,
+    teacher: draft.teacher,
     'data.file': data.file,
     'data.input': data.input,
     'data.answer': data.answer,
@@ -164,6 +167,7 @@ export function changes(before: Draft, after: Draft): Change[] {
 /** The changes one tool call asks for; what is absent stays as it was. */
 export interface Amendment {
   goal?: string
+  teacher?: z.infer<typeof teacherSchema>
   data?: string
   input?: string[]
   answer?: string
@@ -212,6 +216,7 @@ export function amend(base: Draft | undefined, change: Amendment): Draft {
   const minutes = change.minutes ?? base?.minutes
   const parsed = draftSchema.safeParse({
     goal: change.goal ?? base?.goal,
+    ...change.teacher || base?.teacher ? { teacher: change.teacher ?? base?.teacher } : {},
     data: {
       file: change.data ?? base?.data.file, input: change.input ?? base?.data.input, answer: change.answer ?? base?.data.answer,
       filters: change.filters ?? base?.data.filters ?? [],
@@ -249,7 +254,8 @@ export function amend(base: Draft | undefined, change: Amendment): Draft {
  * @returns the brief to record.
  */
 export function revise(latest: Brief | undefined, from: Brief | undefined, draft: Draft, facts: Facts): Brief {
-  const moved = latest === undefined || changes(latest.draft, draft).some(({ field }) => field.startsWith('standard.'))
+  const moved = latest === undefined || JSON.stringify(latest.draft.teacher?.gate) !== JSON.stringify(draft.teacher?.gate)
+    || latest.draft.teacher?.holdoutDigest !== draft.teacher?.holdoutDigest || changes(latest.draft, draft).some(({ field }) => field.startsWith('standard.'))
   return {
     version: (latest?.version ?? 0) + 1,
     ...from === undefined ? {} : { basedOn: from.version },

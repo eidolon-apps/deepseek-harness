@@ -18,7 +18,10 @@ declare module '@deepseek-ai/dsh-client-ui-conversation/client' {
   }
 }
 
-const TOOLS = new Set(['train_inspect', 'train_brief', 'train_run', 'train_status', 'train_errors', 'train_stop', 'train_baseline', 'train_plan', 'train_report'])
+const TOOLS = new Set([
+  'train_inspect', 'train_brief', 'train_run', 'train_status', 'train_errors', 'train_stop',
+  'train_baseline', 'train_plan', 'train_report', 'train_review', 'train_verify',
+])
 interface Turn {
   readonly turn: number
   readonly pending: ReadonlyMap<string, string>

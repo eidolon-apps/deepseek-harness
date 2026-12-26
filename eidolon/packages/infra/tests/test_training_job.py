@@ -1,6 +1,7 @@
 """Exercise the two container steps locally using only synthetic inputs and the standard library."""
 
 import contextlib
+import hashlib
 import io
 import json
 import os
@@ -23,6 +24,7 @@ assert json.loads((files / "train.jsonl").read_text()) == {"id": 1, "input": "pi
 assert json.loads((files / "dev.jsonl").read_text()) == {"id": 2, "input": "check"}
 assert json.loads(Path("../args.json").read_text())["classes"] == ["A"]
 Path("../outputs/model").mkdir()
+Path("../outputs/model/weights.bin").write_bytes(b"test student")
 Path("../outputs/dev.jsonl").write_text(json.dumps({"id": 2, "output": "A"}))
 print("training progress")
 """
@@ -42,7 +44,7 @@ SECRET = "acceptance-input-c859"
 
 
 class TrainingJob(unittest.TestCase):
-    def check_prediction(self, suffix):
+    def check_prediction(self, suffix, artifact=None):
         order = {
             "train": [{"id": 1, "input": "pick", "answer": "A"}],
             "dev": [{"id": 2, "input": "check"}],
@@ -51,6 +53,9 @@ class TrainingJob(unittest.TestCase):
             "code": {"train.py": TRAIN, "predict.py": PREDICT + suffix},
             "seconds": 30,
         }
+        if artifact is not None:
+            order["artifact"] = artifact
+        order = {key: order[key] for key in job.ORDER_FIELDS if key in order}
         with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, {}, clear=True):
             out = Path(folder) / "out"
             states = []
@@ -75,6 +80,13 @@ class TrainingJob(unittest.TestCase):
         )
         self.assertEqual(result["dev"], [{"id": 2, "output": "A"}])
         self.assertEqual(result["test"], [{"id": 3, "output": "B"}])
+
+    def test_deployed_student_receipt_identifies_only_the_selected_artifact(self):
+        predict = 'Path("../outputs/predictions.jsonl").write_text(json.dumps({"id": 3, "output": "B"}))'
+        self.assertNotIn("weights", self.check_prediction(predict))
+        self.assertEqual(self.check_prediction(predict, "weights.bin")["weights"], hashlib.sha256(b"test student").hexdigest())
+        self.assertEqual(self.check_prediction(predict, "../code/train.py")["error"], "output")
+        self.assertEqual(self.check_prediction(predict, "missing.bin")["error"], "output")
 
     def test_process_error(self):
         result = self.check_prediction('raise RuntimeError(row["input"])')

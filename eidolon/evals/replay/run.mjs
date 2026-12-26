@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { existsSync, mkdtempDisposableSync, readFileSync, readdirSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
-import { profileFor } from './profile.mjs'
+import { profileFor, recordedTurns } from './profile.mjs'
 import { DeepSeekHarness } from '../../../packages/sdk/client/lib/index.js'
 import {
   assertPersistedSessionVersion, assertSessionFixtureVersion, latestPersistedSessionPaths, normalizeSessionSnapshots,
@@ -17,11 +17,8 @@ const fixture = join(import.meta.dirname, name)
 const expected = read(fixture)
 assertSessionFixtureVersion(name, expected)
 const recording = process.argv.includes('--record')
-const recorded = rows(expected)
-const prompts = recorded.filter(row => row.type === 'user/message' && row.data.source.kind === 'user')
-const tools = recorded.filter(row => row.type === 'tool/call')
-assert.equal(prompts.length, 4)
-assert.equal(tools.length, prompts.length)
+const turns = recordedTurns(expected)
+assert.equal(turns.length, 4)
 using sandbox = mkdtempDisposableSync(join(tmpdir(), 'eidolon-replay-'))
 const home = realpathSync(sandbox.path)
 const { options, step, calls, cwd } = profileFor(home, fixture, recording)
@@ -38,13 +35,10 @@ const approvals = []
     return { outcome: 'rejected' }
   })
   const session = harness.session(id)
-  for (const [index, prompt] of prompts.entries()) {
+  for (const [index, turn] of turns.entries()) {
     if (index === 2) writeFileSync(join(cwd, 'refunds.csv'), table)
-    if (recording) {
-      const { name, arguments: args } = tools[index].data
-      writeFileSync(step, JSON.stringify({ id: prompt.data.content[0].text, tool: name, args: JSON.parse(args) }))
-    }
-    const result = await session.run(prompt.data.content)
+    if (recording) writeFileSync(step, JSON.stringify(turn))
+    const result = await session.run(turn.prompt)
     assert.equal(result.finalResponse, 'OK')
   }
 }
@@ -96,3 +90,10 @@ if (recording) {
   assert.deepEqual(snapshot(actual, cwd), snapshot(expected, '{{cwd}}'))
 }
 console.log(recording ? 'Recorded' : 'Replayed', 'four turns and reopened the session. One standard saved, one report rejected, no compute requested.')
+
+if (process.argv.includes('--legacy')) {
+  const { checkImport } = await import('./legacy.mjs')
+  await checkImport(options, id, step, record, before)
+  assert.equal(read(calls), 'identity.py\n')
+  assert(!existsSync(join(home, 'eidolon-train')))
+}

@@ -1,6 +1,6 @@
 /** Replay the training tools and their logged results with distinct training, self-test and acceptance values. */
 
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -414,8 +414,8 @@ describe('DSH approval cards', () => {
   })
 })
 
-it('pins brief updates and their evaluation baseline to a linked Playground project', async () => {
-  const { call, agent, session } = await registry()
+async function linked() {
+  const { call, agent, session, logs } = await registry()
   const { registry: owners, store, workspaceId } = await projectHost(ctx, root)
   const sessionId = agent.id
   owners.owners.set(sessionId, workspaceId)
@@ -430,6 +430,11 @@ it('pins brief updates and their evaluation baseline to a linked Playground proj
     prompt = projectReference({ projectId, revision: projectRevision })
     return { projectId, projectRevision }
   }
+  return { call, agent, logs, revise, projectId, store }
+}
+
+it('pins brief updates and their evaluation baseline to a linked Playground project', async () => {
+  const { call, revise, projectId, store } = await linked()
   expect((await call('train_brief', { ...change, ...revise(1) })).error).toBeUndefined()
   const previous = store.get(projectId)!
   expect((await call('train_brief', { goal: 'Revised goal', ...revise(2) })).error).toBeUndefined()
@@ -437,4 +442,102 @@ it('pins brief updates and their evaluation baseline to a linked Playground proj
   expect(store.get(projectId, previous.commitId)?.entries).toHaveLength(1)
   expect(store.get(projectId)?.entries.map(entry => entry.kind)).toEqual(['brief', 'brief', 'baseline'])
   expect(existsSync(join(folder, '.eidolon'))).toBe(false)
+})
+
+const teacher = { model: 'teacher/v1', instruction: 'Label requests', sourceDigest: 'a'.repeat(64), callDigest: 'b'.repeat(64) }
+
+it('authorizes only the reviewed teacher version and shows only training examples on the approval card', async () => {
+  const { call, revise, projectId, store } = await linked()
+  registerApproval(ctx, runs, () => folder)
+  const ask = vi.fn(async (_request: { reason: string }) => 'allowed-once')
+  ctx.provide('approval', { request: ask })
+  expect((await call('train_brief', { ...change, teacher, ...revise(1) })).error).toBeUndefined()
+  const train = (revision: number, version = 1) => call('train_run', { ...revise(revision), version })
+  expect((await train(2)).error?.info).toMatchObject({ code: 'BRIEF_NOT_READY' })
+  expect(ask).not.toHaveBeenCalled()
+  const review = (revision: number, decision: string) =>
+    call('train_review', { version: 1, decision, reason: 'Audit first', ...revise(revision) })
+  expect((await review(2, 'reject')).error).toBeUndefined()
+  expect((await train(3)).error?.info).toMatchObject({ code: 'BRIEF_NOT_READY' })
+  expect((await review(3, 'accept')).error).toBeUndefined()
+  const reasons = ask.mock.calls.map(([entry]) => entry.reason).join(' ')
+  expect(reasons).toContain('request-')
+  for (const value of [DEV, TEST, TEST_INPUT]) expect(reasons).not.toContain(value)
+  expect((await call('train_brief', { minutes: 6, ...revise(4) })).error).toBeUndefined()
+  expect((await train(5, 2)).error?.info).toMatchObject({ code: 'BRIEF_NOT_READY' })
+  expect(store.get(projectId)?.entries.map(item => item.kind)).toEqual(['brief', 'review', 'review', 'brief'])
+  expect(infra.commands).toEqual([])
+})
+
+it('leaves a declined approval and a changed teacher batch unreviewed', async () => {
+  const { call, revise, projectId, store } = await linked()
+  ctx.provide('approval', { request: vi.fn().mockResolvedValueOnce('rejected').mockImplementationOnce(async () => {
+    writeFileSync(join(folder, file), dataset(true))
+    return 'allowed-once'
+  }) })
+  expect((await call('train_brief', { ...change, teacher, ...revise(1) })).error).toBeUndefined()
+  const review = () => call('train_review', { version: 1, decision: 'accept', reason: 'Ready', ...revise(2) })
+  expect((await review()).error?.info).toMatchObject({ code: 'APPROVAL_REJECTED' })
+  expect((await review()).error).toBeDefined()
+  expect(store.get(projectId)?.entries.map(item => item.kind)).toEqual(['brief'])
+})
+
+it('pins independent evaluation to the original run and blocks a critical false positive despite fewer errors', async () => {
+  const weights = 'f'.repeat(64)
+  const python = infra.python.bind(infra)
+  vi.spyOn(infra, 'python').mockImplementation(async (args, options) => {
+    const finished = await python(args, options)
+    if (args[1] === 'start') {
+      const path = args[2]!.slice(0, -5)
+      const result = JSON.parse(readFileSync(path + '.result.json', 'utf8'))
+      writeFileSync(path + '.result.json', JSON.stringify({ ...result, weights }))
+      writeFileSync(path + '.release.json', JSON.stringify({ app: 'test', call: 'fc-scripted', state: 'STOPPED', tasks: 0 }))
+    }
+    return finished
+  })
+  runs = new Runs(infra, jobs, { home, maxViewBytes: 65536, cpuCores: 2, cpuMemoryMiB: 4096, gpuCores: 4, gpuMemoryMiB: 24576 })
+  const { call, revise, projectId, store, logs } = await linked()
+  registerApproval(ctx, runs, () => folder)
+  ctx.provide('approval', { request: vi.fn(async () => 'allowed-once') })
+  const sha = (text: string) => createHash('sha256').update(text).digest('hex')
+  const fields = ['route', 'state']
+  const queries = ['sealed-one', 'sealed-two', 'sealed-three']
+  const expected = [['A', 'hold'], ['B', 'send'], ['A', 'hold']]
+  const baseline = [['B', 'hold'], ['B', 'hold'], ['B', 'hold']]
+  const candidate = [['A', 'send'], ['B', 'send'], ['A', 'hold']]
+  const gate = { field: 'state', falsePositive: 'send', maxErrors: 0 }
+  const frozen = { ...teacher, gate, holdoutDigest: sha(JSON.stringify([fields, queries, expected, baseline])) }
+  expect((await call('train_brief', { ...change, teacher: frozen, ...revise(1) })).error?.info).toMatchObject({ code: 'BRIEF_INVALID' })
+  expect(store.get(projectId)?.revision).toBe(1)
+  const metadata = { ...frozen, artifact: 'weights.bin' }
+  expect((await call('train_brief', { ...change, teacher: metadata, ...revise(1) })).error).toBeUndefined()
+  expect((await call('train_review', { ...revise(2), decision: 'accept', version: 1, reason: 'Approved inputs' })).error).toBeUndefined()
+  expect((await call('train_run', { ...revise(3), version: 1 })).error).toBeUndefined()
+  expect(await jobs.outcomes[0]).toMatchObject({ status: 'completed' })
+  expect(store.get(projectId)?.entries.at(-1)).toMatchObject({ kind: 'end', status: 'done', result: { model: { verification: { weights } } } })
+  const base = join(home, projectId, 'run-1')
+  const orderDigest = sha(readFileSync(base + '.json', 'utf8'))
+  const matched = JSON.parse(readFileSync(base + '.result.json', 'utf8')).test
+  const verification = { fields, queries, expected, baseline, candidate, gate, orderDigest }
+  const report = {
+    weights, inference: 'd'.repeat(64), scoring: 'e'.repeat(64), state: 'STOPPED', tasks: 0,
+    dsh_test_matched: matched.length, matched, verification,
+  }
+  const verify = async (change: object) => {
+    writeFileSync(base + '.verification.json', JSON.stringify({ ...report, ...change }))
+    return call('train_verify', { ...revise(store.get(projectId)!.revision), run: 'run-1' })
+  }
+  for (const alteration of [
+    { weights: '0'.repeat(64) }, { tasks: 1 }, { matched: [] }, { matched: [{ ...matched[0], id: 1234 }, ...matched.slice(1)] },
+    { verification: { ...verification, orderDigest: '7'.repeat(64) } }, { verification: { ...verification, expected: candidate } },
+    { verification: { ...verification, gate: { ...gate, maxErrors: 1 } } }, { verification: { ...verification, candidate: [] } },
+  ]) expect((await verify(alteration)).error?.info).toMatchObject({ code: 'RECORD_DAMAGED' })
+  expect((await verify({})).error).toBeUndefined()
+  const evaluation = store.get(projectId)?.entries.at(-1)
+  expect(evaluation).toMatchObject({
+    kind: 'evaluation', verdict: 'blocked', rows: 3, whole: { baseline: 3, candidate: 1 },
+    critical: { baseline: 0, candidate: 1, eligible: 2 },
+  })
+  expect(JSON.stringify([logs, evaluation])).not.toContain('sealed-')
+  expect((await verify({})).error?.info).toMatchObject({ code: 'BRIEF_OUTDATED' })
 })

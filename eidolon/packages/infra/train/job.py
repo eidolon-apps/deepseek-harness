@@ -4,6 +4,7 @@ The acceptance rows reach the container as an argument and are written to disk o
 training code cannot read them. They carry no answers.
 """
 
+import hashlib
 import json
 import os
 import shutil
@@ -19,6 +20,8 @@ RESULTS = "/results"
 CACHE = "/cache"
 SAVE_EVERY = 15
 TAIL_LINES = 40
+#: The launcher sends this subset of the approved order to the worker.
+ORDER_FIELDS = ("run", "volume", "seconds", "code", "args", "train", "dev", "test", "artifact")
 
 
 class Failed(Exception):
@@ -113,7 +116,18 @@ def _work(order, job, out, state):
     state.save("saving")
     shutil.copytree(outputs / "model", out / "model", dirs_exist_ok=True)
     shutil.copytree(code, out / "code", dirs_exist_ok=True)
-    return {"dev": dev, "test": test}
+    result = {"dev": dev, "test": test}
+    if "artifact" in order:
+        name = order["artifact"]
+        file = out / "model" / name
+        if name != Path(name).name or not file.is_file() or file.is_symlink():
+            raise Failed("output", "Missing student artifact")
+        digest = hashlib.sha256()
+        with file.open("rb") as stream:
+            for block in iter(lambda: stream.read(1024 * 1024), b""):
+                digest.update(block)
+        result["weights"] = digest.hexdigest()
+    return result
 
 
 def _step(stage, entry, job, out, state):

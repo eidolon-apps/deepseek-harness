@@ -7,6 +7,7 @@ import { RUN_TOOL } from './approval.ts'
 import { baselineSchema } from './baseline.ts'
 import { MARKABLE, METRICS } from './brief.ts'
 import { TrainingError } from './error.ts'
+import { registerTeaching, teacherParameter } from './teaching.ts'
 import { errors, inspectTable, measureBaseline, status, TEMPLATES, writeBrief, type BriefChange } from './operations.ts'
 import { json, located, locatedOutput } from './output.ts'
 import { projectParameters, toolProject } from './project-target.ts'
@@ -55,6 +56,8 @@ export function registerTools(ctx: Context, runs: Runs, folderOf: (agent: Agent)
   }
   const follower = (exec: ToolExecution): Follower => ({ owner: agentOf(exec).id, toolCall: { callId: exec.callId, rootCallId: exec.rootCallId } })
 
+  registerTeaching(ctx, runs, read)
+
   ctx.tools.register(defineTool({
     name: 'train_inspect',
     description: 'Check a table for columns, missing values, personal information and instructions. With input and answer, count repeated inputs and conflicting answers. A source report contains only column names and statistics. When the table matches the latest brief, the report covers only training rows and can include values, examples and monthly label shares. Use this tool to inspect the data. Never read the source rows another way.',
@@ -82,6 +85,7 @@ export function registerTools(ctx: Context, runs: Runs, folderOf: (agent: Agent)
     parameters: {
       ...projectParameters,
       goal: { type: 'string', description: 'What the user wants, in their own words.' },
+      teacher: teacherParameter,
       data: { type: 'string', description: 'The table file.' },
       input: { type: 'array', items: { type: 'string' }, description: 'Columns the model reads.' },
       answer: { type: 'string', description: 'Column with the right answer.' },

@@ -141,6 +141,7 @@ function history() {
 it('keeps the CLI training tools available without Remote services', async () => {
   const { register } = await loadTraining()
   expect(register.mock.calls.map(([tool]) => tool.name)).toEqual([
+    'train_review', 'train_verify',
     'train_inspect', 'train_brief', 'train_baseline', 'train_run', 'train_status', 'train_errors', 'train_stop', 'train_plan', 'train_report',
   ])
   expect(ctx.get('eidolonTraining')).toBeUndefined()
@@ -174,7 +175,7 @@ it('opens a plan without a classifier and binds it to the Session directory with
 it('declares the Session resource and refuses unbound, shared, or denied calls before looking up a Session', async () => {
   const { caller, get, stat, allows, owner, read } = await host()
   const markers = [...remoteMethods(ctx.eidolonTraining)]
-  expect(markers.map(marker => marker.method).sort()).toEqual(['followProjects', 'history', 'manageProject', 'projects', 'selfTestErrors', 'snapshot'])
+  expect(markers.map(marker => marker.method).sort()).toEqual(['followProjects', 'history', 'legacyProject', 'manageProject', 'projects', 'selfTestErrors', 'snapshot'])
   for (const marker of markers) expect(marker.resources?.session?.({ sessionId })).toBe(sessionId)
   const guest = ctx.connection.createPeer({ principal: { kind: 'training-viewer' } })
   expect(await ctx.eidolonTraining.snapshot({ sessionId }, owner.signal)).toEqual({ state: 'forbidden' })
@@ -581,4 +582,98 @@ it('preserves an explicit C1 link in a Workspace without claiming the directory 
   expect(await caller().snapshot({ sessionId }, owner.signal)).toEqual({ state: 'empty' })
   expect(await caller().snapshot({ sessionId, projectId }, owner.signal)).toMatchObject({ state: 'ready', project: { id: projectId } })
   expect(store.list(workspaceId)).toEqual([])
+})
+
+it('requires an exact reviewed directory, retains the original, and imports decisions only once across competing confirmations', async () => {
+  const { caller, owner, projection, allows, start } = await host()
+  const { registry, workspaceId, store, other } = await projectHost(ctx, folder)
+  registry.owners.set(sessionId, workspaceId)
+  const scope = { sessionId, workspaceId }
+  const { signal } = owner
+  const remote = caller()
+  expect(await remote.legacyProject(scope, signal)).toEqual({ state: 'missing' })
+  history()
+  expect(await remote.legacyProject(scope, signal)).toMatchObject({ state: 'ready', block: 'pending' })
+  const sourceProject = Project.read(folder)!
+  sourceProject.append({ kind: 'end', id: 'run-4', status: 'stopped' })
+  const recordBefore = readFileSync(record)
+  const inventory = await remote.legacyProject(scope, signal)
+  if (inventory.state !== 'ready') throw new Error('expected the local record')
+  expect(inventory).toMatchObject({ briefs: 2, plans: 0, records: 3 })
+  expect(inventory.executions).toHaveLength(4)
+  expect(JSON.stringify(inventory)).not.toContain('private')
+  const request = { ...scope, action: 'import' as const, title: 'Review', source: inventory.source, mode: 'decisions' as const }
+  expect(await remote.manageProject({ ...request, workspaceId: other }, signal)).toEqual({ state: 'mismatch' })
+  expect(await remote.manageProject({ ...request, source: { ...request.source, digest: '0'.repeat(64) } }, signal))
+    .toEqual({ state: 'conflict' })
+  expect(store.list(workspaceId)).toHaveLength(0)
+  const [first, repeated] = await Promise.all([remote.manageProject(request, signal), remote.manageProject(request, signal)])
+  if (first.state !== 'ready' || !first.projectId) throw new Error('missing imported decisions')
+  expect(first).toEqual(repeated)
+  expect(store.list(workspaceId)).toHaveLength(1)
+  expect(readFileSync(record)).toEqual(recordBefore)
+  expect(store.legacyFrozen(sourceProject.id)).toBe(true)
+  const projectId = first.projectId
+  const historyVersions = store.history(projectId)
+  expect(historyVersions.map(row => row.kind)).toEqual(['brief', 'baseline', 'brief', 'imported'])
+  expect(await remote.snapshot({ sessionId, projectId }, signal)).toMatchObject({ state: 'ready', project: { version: 2 }, runs: [] })
+  expect(await remote.snapshot({ sessionId, projectId, commitId: historyVersions[2]!.commitId }, signal))
+    .toMatchObject({ state: 'ready', project: { version: 1 } })
+  expect(await remote.snapshot({ sessionId, projectId: sourceProject.viewId }, signal)).toMatchObject({ state: 'ready', runs: expect.any(Array) })
+  expect(await remote.legacyProject(scope, signal)).toMatchObject({ state: 'ready', imported: projectId })
+  const copy = join(folder, 'copy')
+  cpSync(join(folder, RECORD_FOLDER), join(copy, RECORD_FOLDER), { recursive: true })
+  projection.values.workingDirectory = copy
+  expect(await remote.legacyProject(scope, signal)).toMatchObject({ state: 'ready', block: 'diverged' })
+  expect(await remote.manageProject(request, signal)).toEqual({ state: 'conflict' })
+  projection.values.workingDirectory = folder
+  sourceProject.append({ kind: 'brief', brief: brief(3) })
+  expect(await remote.legacyProject(scope, signal)).toMatchObject({ block: 'diverged' })
+  expect(await remote.manageProject(request, signal)).toEqual({ state: 'conflict' })
+  allows.mockReturnValue(false)
+  expect(await remote.legacyProject(scope, signal)).toEqual({ state: 'forbidden' })
+  expect(start).not.toHaveBeenCalled()
+})
+
+it('pins a published standard for an explicit purpose and hides its source after unlinking', async () => {
+  const { caller, owner, start, python } = await host()
+  const { registry, workspaceId, store } = await projectHost(ctx, folder)
+  registry.owners.set(sessionId, workspaceId)
+  const scope = { sessionId, workspaceId }
+  const { signal } = owner
+  const remote = caller()
+  const legacy = Project.open(folder)
+  legacy.append(revisePlan(legacy.work, {
+    revision: 0, goal: 'Inspect transfers', selectedIds: ['handover'],
+    items: [{ id: 'handover', title: 'Transfer', question: 'Transferred?', unit: 'case', criteria: 'Count requests', deliverable: 'standard' }],
+  }))
+  const planPreview = await remote.legacyProject(scope, signal)
+  if (planPreview.state !== 'ready') throw new Error('missing plan')
+  const task = legacy.work.latest.get('handover')!.item
+  legacy.append({ kind: 'standard', id: task.id, version: task.version })
+  const command = { ...scope, action: 'import' as const, mode: 'decisions' as const, title: 'Criteria', source: planPreview.source }
+  expect(await remote.manageProject(command, signal)).toEqual({ state: 'conflict' })
+  const preview = await remote.legacyProject(scope, signal)
+  if (preview.state !== 'ready') throw new Error('missing standard')
+  const from = await remote.manageProject({ ...command, source: preview.source }, signal)
+  if (from.state !== 'ready' || !from.projectId) throw new Error('no imported standard')
+  const sourceId = from.projectId
+  const source = store.history(sourceId)
+  const target = await store.create({ ...scope, name: 'Comparison', operationId: randomUUID() })
+  const reference = { sourceId, sourceCommit: source[0]!.commitId, purpose: 'compare' as const }
+  const input = { ...scope, action: 'reference' as const, projectId: target.projectId, revision: 1, reference, sourceRevision: 1 }
+  expect(await remote.manageProject({ ...input, reference: { ...reference, sourceCommit: source[1]!.commitId } }, signal)).toEqual({ state: 'conflict' })
+  expect(await remote.manageProject({ ...input, sourceRevision: 4 }, signal)).toEqual({ state: 'conflict' })
+  expect(await remote.manageProject({ ...input, revision: 5 }, signal)).toEqual({ state: 'conflict' })
+  const published = await remote.manageProject(input, signal)
+  expect(published).toMatchObject({ state: 'ready', projectId: target.projectId })
+  expect(await remote.manageProject(input, signal)).toEqual(published)
+  const select = { sessionId, projectId: target.projectId }
+  expect(await remote.history(select, signal)).toMatchObject({ state: 'ready', versions: [{ kind: 'reference', reference }, { kind: 'created' }] })
+  expect(await remote.snapshot(select, signal)).toEqual({ state: 'empty' })
+  await store.link({ sessionId, projectId: sourceId, revision: 1, linked: false })
+  expect(JSON.stringify(await remote.history(select, signal))).not.toContain(sourceId)
+  expect(await remote.manageProject(input, signal)).toEqual({ state: 'mismatch' })
+  expect(start).not.toHaveBeenCalled()
+  expect(python).not.toHaveBeenCalled()
 })

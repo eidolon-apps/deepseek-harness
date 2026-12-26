@@ -25,7 +25,7 @@ English | [中文](README.zh.md)
 
 **In a workspace.** Native Workspace groups sessions. Each Playground project owns tasks and results. Projects can share a directory and link to multiple sessions in either direction. Training tools and the side pane share a [SQLite domain](persistence/README.md#store). [Submission checks](../../packages/infra/src/train/runs.ts) track active training per project. Separate reports have their own runs. A volume and path locate each model on the site.
 
-**Legacy directories.** Ungrouped sessions can still use `.eidolon/project.jsonl` via the [existing record API](../../packages/infra/src/train/record.ts). Existing directories do not become workspace projects automatically. [Explicit import](persistence/README.md#legacy) is planned.
+**Legacy directories.** Ungrouped sessions access `.eidolon/project.jsonl` through the [existing record API](../../packages/infra/src/train/record.ts). Workspace projects have independent identities. [Explicit import](persistence/README.md#legacy) checks the source before publication and preserves the source file and ownership of the original orders.
 
 The design separates a decision from the executions that supply its evidence. Consider a detector that decides when to stop playback. Changing the chat model leaves the detector under evaluation at the same version.
 
@@ -74,10 +74,19 @@ AI for AI means using AI to help a user improve another model. The design assign
 
 Record the teacher version, input sources, generation conditions, human review and reasons for rejecting examples. Keep the synthetic origin even after human edits. Group derivatives with their source. Review a small batch before scaling up. A reward model may guide optimization. An independent scorer checks executable constraints. People or human-calibrated judges assess subjective criteria blind. A generator cannot certify its own results. Refer major disagreements to a human and report uncertainty when verification is unavailable.
 
+**C2 evaluation order.** Fix the fields, baseline, held-out material and critical errors before asking the teacher for proposals on approved inputs. Work can stop after reviewing examples. A review covers only the specified data and purpose. Training requires separate confirmation of the brief, recipient, code version and compute. Review new data again.
+
+| Question | Minimum evidence | Decision |
+| --- | --- | --- |
+| Are labels usable? | Generation method, input scope, example source, teacher version, sample and review outcome | A reviewer can reject the batch. Identify automated checks as such and retain the label source. |
+| Did the student train? | Site run, device, optimizer steps, updated parameters and artifacts | For low-rank adaptation verify the frozen base and retain evidence before and after training. |
+| Is the candidate reusable? | Reload read-only in a separate process and verify versions and predictions | Preserve the run on failure and withhold recommendations. |
+| Should it replace the baseline? | Compare fields on the same independent inputs and count critical errors with their denominators | Keep the baseline when a critical limit is exceeded. Empty groups, uncertain independence and absent comparisons leave the decision open. |
+
 <a id="integration"></a>
 ## Reusing DSH
 
-[DSH](../../../docs/architecture.md) provides Sessions, tool execution and background jobs. The [plugin configuration](../../packages/infra/cordis.patch.yml) divides the work between two plugins. The [account plugin](../../packages/infra/src/index.ts) manages the site connection through `ctx.cliAccounts`. The [training plugin](../../packages/infra/src/train/index.ts) registers tools, a skill, project context and run tracking. The design extends these two plugins and leaves the DSH loop, Session format and default configuration intact.
+[DSH](../../../docs/architecture.md) provides sessions, tool execution and background jobs. The [plugin configuration](../../packages/infra/cordis.patch.yml) assigns the site connection to the [account plugin](../../packages/infra/src/index.ts) through `ctx.cliAccounts`. The [training plugin](../../packages/infra/src/train/index.ts) registers tools, skills, context and run tracking. The [project service](../../packages/infra/src/train/projects/index.ts) manages versions and links in an isolated storage group. The DSH loop, session format and default configuration stay intact.
 
 Ungrouped sessions retain C1 directory summaries and recovery. Workspace sessions skip both. [Target checks](../../packages/infra/src/train/project-target.ts) match the reference in the user message, tool arguments, workspace, initiating session, current link and project revision. Viewing the pane adds no model context. [Plan and report tools](../../packages/infra/src/train/work-tools.ts) reuse native recording and approval for the selected project and task version. Recovery checks the initiator and original order.
 

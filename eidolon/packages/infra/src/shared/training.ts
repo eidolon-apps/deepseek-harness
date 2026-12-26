@@ -3,6 +3,7 @@
 import type { Branded } from '@deepseek-ai/dsh-brand'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
+import type { LearningSummary } from './learning.ts'
 
 /** Host-assigned identity independent of a Session, directory, or project title. */
 export type PlaygroundProjectId = Branded<'PlaygroundProjectId'>
@@ -25,10 +26,41 @@ export interface PlaygroundSession { readonly sessionId: SessionId }
 /** A query cannot modify the linked Sessions. */
 export interface PlaygroundSelection extends PlaygroundSession { readonly projectId: PlaygroundProjectId }
 
+/** The source is derived from the authorized Session directory. No client path is accepted. */
+export interface LegacySelection extends PlaygroundSession { readonly workspaceId: WorkspaceId }
+
+/** Identity and exact content the owner reviewed, with no local paths or material. */
+export interface LegacyFingerprint {
+  readonly sourceId: string
+  readonly digest: string
+}
+
+/** Legacy execution records remain read-only until their original authority can be verified. */
+export type LegacyPreview = PlaygroundFailure | { readonly state: 'missing' | 'damaged' } | {
+  readonly state: 'ready'
+  readonly source: LegacyFingerprint
+  readonly records: number
+  readonly plans: number
+  readonly briefs: number
+  readonly executions: readonly { readonly id: string; readonly status: 'done' | 'failed' | 'stopped' | 'pending' }[]
+  readonly dependent: readonly string[]
+  readonly block?: 'pending' | 'diverged' | 'empty'
+  readonly imported?: PlaygroundProjectId
+}
+
+/** Source of a read-only reference. Only published decisions with evidence can be cited. */
+export interface PlaygroundReference {
+  readonly sourceId: PlaygroundProjectId
+  readonly sourceCommit: string
+  readonly purpose: 'compare' | 'review'
+}
+
 /** Only the current Session can be linked or unlinked. */
 export type PlaygroundManagement =
   | { readonly sessionId: SessionId; readonly workspaceId: WorkspaceId; readonly action: 'create'; readonly title: string; readonly operationId: string }
   | { readonly sessionId: SessionId; readonly workspaceId: WorkspaceId; readonly action: 'link' | 'unlink'; readonly projectId: PlaygroundProjectId; readonly revision: number }
+  | { readonly sessionId: SessionId; readonly workspaceId: WorkspaceId; readonly action: 'import'; readonly title: string; readonly source: LegacyFingerprint; readonly mode: 'decisions' }
+  | { readonly sessionId: SessionId; readonly workspaceId: WorkspaceId; readonly action: 'reference'; readonly projectId: PlaygroundProjectId; readonly revision: number; readonly reference: PlaygroundReference; readonly sourceRevision: number }
 
 /** No project information is disclosed on failed authorization or stale input. */
 export interface PlaygroundFailure {
@@ -46,7 +78,8 @@ export type PlaygroundProjects = PlaygroundFailure | {
 
 /** Published content decision, independent of revisions used for concurrency control. */
 export interface PlaygroundVersion {
-  readonly kind: 'created' | 'plan' | 'brief' | 'baseline' | 'standard' | 'report' | 'run' | 'submitted' | 'end' | 'report-end'
+  readonly kind: 'created' | 'plan' | 'brief' | 'baseline' | 'standard' | 'report' | 'run' | 'submitted' | 'end' | 'report-end' | 'review' | 'evaluation' | 'reference' | 'imported'
+  readonly reference?: PlaygroundReference
   readonly taskId?: string
   readonly runId?: string
   readonly version?: number
@@ -200,6 +233,7 @@ export type EidolonTrainingSnapshot =
   | {
     readonly state: 'ready'
     readonly plan?: EidolonPlan
+    readonly learning?: LearningSummary
     readonly project: EidolonTrainingProject
     readonly runs: readonly EidolonTrainingRun[]
     readonly selected?: EidolonTrainingRunDetail

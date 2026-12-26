@@ -10,6 +10,7 @@ import { METRICS, type Brief } from './brief.ts'
 import { TrainingError } from './error.ts'
 import { mistakes, MOST_SHOWN_ROWS, previewMistake } from './operations.ts'
 import type { Project, Run, RunResult } from './record.ts'
+import { learningSummary } from './teaching.ts'
 import type { Runs } from './runs.ts'
 import { report as scoreReport } from './score.ts'
 
@@ -80,6 +81,7 @@ export function readTrainingView(
   const version = targetVersion ?? (runId === undefined ? latest.version : target?.version)
   const brief = briefs.find(item => item.version === version)
   if (!brief) return { state: 'mismatch' }
+  const learning = learningSummary(project, brief, target?.id)
   let selected: EidolonTrainingRunDetail | undefined
   const history = records.map((run): EidolonTrainingRun => {
     const { id, version, created, end } = run
@@ -94,6 +96,7 @@ export function readTrainingView(
   return {
     state: 'ready', project: projectView(project, brief, latest.version, briefs.map(item => item.version)), runs: history,
     ...selected === undefined ? {} : { selected },
+    ...learning ? { learning } : {},
   }
 }
 

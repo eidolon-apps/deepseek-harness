@@ -31,3 +31,20 @@ export function profileFor(home, fixture, recording) {
   }
   return { options, step, calls, cwd }
 }
+
+/**
+ * @param transcript - one recorded tool call per user turn with concrete project ids.
+ * @returns the input script shared by the recorder and replay client.
+ */
+export function recordedTurns(transcript) {
+  const events = transcript.trim().split('\n').map(JSON.parse)
+  const prompts = events.filter(row => row.type === 'user/message' && row.data.source.kind === 'user')
+  const tools = events.filter(row => row.type === 'tool/call')
+  assert.equal(tools.length, prompts.length)
+  return prompts.map(({ data }, index) => {
+    const { callId: id, name: tool, arguments: args } = tools[index].data
+    assert.equal(data.content.length, 1)
+    assert.equal(data.content[0].type, 'text')
+    return { id, tool, args: JSON.parse(args), prompt: data.content[0].text }
+  })
+}

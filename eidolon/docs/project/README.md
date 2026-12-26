@@ -54,8 +54,8 @@ flowchart LR
 | Area | Available today | Next |
 | --- | --- | --- |
 | Entry and views | Create projects, manage links, find sessions and browse history in the pane. Add a separate write target to the editable draft. | Preview materials and intended uses for cross-project references. Offer to remove invalid links. |
-| Records | Multiple projects share a directory. The [SQLite domain](../architecture/persistence/README.md#versions) retains projects, tasks, experiments and runs. Stale revisions cannot overwrite changes. | Explicitly import older records, compare versions and base a new decision on a previous one. |
-| Execution | Reports and classifier training use their own tools and approvals. Entry choices can express broader goals | Enable actions according to site capabilities and evidence. Distinguish a method preference, a saved plan, a successful run and a usable deliverable |
+| Records | Multiple projects share a directory. The [SQLite domain](../architecture/persistence/README.md#versions) retains versions. Import checked decisions, compare versions and cite an authorized standard or report. | Preview and submit new decisions based on past versions. Migrate execution histories with verifiable identities and destinations. |
+| Execution | Separate approvals for reports, example review and classifier training. Show the student's internal performance separately from held-out checks. | Extend actions based on site capabilities, independence of evidence and actual constraints. |
 
 -----
 
@@ -107,6 +107,8 @@ The [side pane mockup](../playground/README.md#views) uses this example. S2 appe
 | Try, batch or release | Record the actual model revision per trial, batch and deployment. Bind endpoints to audience, lifetime and rollback revision | Saving a model creates no service. Rollback changes the serving target while preserving evaluation and release history |
 
 **Selection has three scopes.** Filtering and marking errors affect this view. After preview, adding a reference changes this session’s draft only. Task choices confirmed in conversation and saved to the project are visible on the next read in other sessions. Compare revisions on concurrent edits. Preserve unsaved changes in the stale session and review differences before writing again. Browsing history leaves current work untouched.
+
+**Comparisons and references.** Compare two published versions in one project to identify changed results. Closing the comparison leaves the draft intact. To cite another project's standard, link the session to both projects and select the source version, destination and purpose. Later revisions of the source do not change that choice. Hide unavailable sources after a required link is removed. Existing conversation text retains its original visibility.
 
 -----
 

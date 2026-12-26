@@ -14,6 +14,7 @@ import { answerWith, checkBaseline } from './baseline.ts'
 import { openPoints, type Brief } from './brief.ts'
 import { readCode, type Code } from './code.ts'
 import { TrainingError } from './error.ts'
+import { predictionDigest, verifyReport } from './verification.ts'
 import { destination, type Identity } from './identity.ts'
 import { Project, type Run, type RunResult } from './record.ts'
 import { releaseDigest } from './release.ts'
@@ -45,6 +46,7 @@ const prediction = z.object({ id: z.number(), output: z.string(), confidence: z.
 const outcome = z.object({
   seconds: z.number().optional(), error: z.string().optional(), detail: z.string().optional(),
   dev: z.array(prediction).optional(), test: z.array(prediction).optional(),
+  weights: z.string().regex(/^[a-f0-9]{64}$/u).optional(),
 })
 
 /** Resources of a run and where models are downloaded from. */
@@ -104,6 +106,9 @@ export class Runs {
       throw new TrainingError(`version ${String(version)} is not the newest; the newest is ${String(brief?.version ?? 'none')}`, 'BRIEF_OUTDATED')
     }
     if (active !== undefined) throw new TrainingError(`${active.id} has not ended; wait for it or stop it first`, 'RUN_ACTIVE')
+    if (brief.draft.teacher && (!project.sessionId || project.review(version)?.decision !== 'accept')) {
+      throw new TrainingError('Review the exact teacher batch with train_review before proposing student training.', 'BRIEF_NOT_READY')
+    }
     const table = readTable(resolve(project.folder, brief.draft.data.file))
     const { parts, facts } = verifiedParts(table, brief, project)
     const measured = { ...brief, facts: { ...facts, code: brief.facts.code } }
@@ -222,6 +227,7 @@ export class Runs {
       requirements: code.requirements, code: code.files,
       args: { ...method?.params, classes: brief.facts.classes === undefined ? null : Object.keys(brief.facts.classes) },
       train: parts.train, dev: parts.dev.map(input), test: parts.test.map(input),
+      ...brief.draft.teacher?.artifact ? { artifact: brief.draft.teacher.artifact } : {},
     })
     const request = { kind: 'run', id: run, version, minutes, gpus, memory_gib: memory / 1024 } as const
     return { request, order, path }
@@ -422,6 +428,13 @@ export class Runs {
     return this.settle(project.reopen(), run, accepting)
   }
 
+  /** Check the supplied report from the original order folder without contacting the site. */
+  verify(project: Project, id: string) {
+    const limit = this.settings.maxViewBytes
+    if (!limit) throw new TrainingError('Set a local verification size limit.', 'BRIEF_NOT_READY')
+    return verifyReport(project, project.run(id), this.orderPath(project, id), limit)
+  }
+
   /** Score a finished run and record it. */
   private async settle(project: Project, run: string, accepting: boolean): Promise<JobOutcome> {
     let found: z.infer<typeof outcome>
@@ -444,7 +457,13 @@ export class Runs {
       return { status: 'failed', detail: `${run} failed`, result: error }
     }
     let result: RunResult
-    try { result = this.scoreRun(project, run, brief, found.dev, found.test) } catch (error) {
+    try {
+      result = this.scoreRun(project, run, brief, found.dev, found.test)
+      if (brief.draft.teacher?.artifact) {
+        if (!found.weights) throw new TrainingError('Missing student weights digest.', 'RECORD_DAMAGED')
+        result.model.verification = { weights: found.weights, predictions: predictionDigest(found.test) }
+      }
+    } catch (error) {
       if (!(error instanceof TrainingError)) throw error
       await this.end(project, run, { status: 'failed', ...time, error: `trained, but not judged: ${error.message}` })
       return { status: 'failed', detail: `${run} could not be judged`, result: error.message }

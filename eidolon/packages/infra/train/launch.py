@@ -119,7 +119,7 @@ class Order:
                 env={"PYTHONPATH": "/root", "HF_HOME": f"{job.CACHE}/huggingface", **order["env"]},
                 **settings,
             )(job.run)
-            keys = ("run", "volume", "seconds", "code", "args", "train", "dev", "test")
+            keys = job.ORDER_FIELDS
 
         sent = {key: order[key] for key in keys if key in order}
         sent["nonce"] = secrets.token_hex(16)

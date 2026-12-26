@@ -4,7 +4,7 @@ import { brandString } from '@deepseek-ai/dsh-brand'
 import { HarnessError } from '@deepseek-ai/dsh-error'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
-import type { PlaygroundProjectId } from '../../shared/training.ts'
+import type { PlaygroundProjectId, PlaygroundReference } from '../../shared/training.ts'
 import type { Entry } from '../record.ts'
 import { ProjectStoreError } from './error.ts'
 import { ProjectHistory } from './history.ts'
@@ -18,7 +18,8 @@ interface Version {
 }
 
 type Decision = {
-  readonly kind: Exclude<Entry['kind'], 'project'> | 'created'
+  readonly kind: Exclude<Entry['kind'], 'project'> | 'created' | 'reference' | 'imported'
+  readonly reference?: PlaygroundReference
   readonly taskId?: string
   readonly runId?: string
   readonly version?: number
@@ -48,6 +49,15 @@ interface Creation extends Access {
   readonly operationId: string
 }
 
+/** A verified local directory, rechecked before publication. */
+export interface LegacyImport extends Required<Access> {
+  readonly workspaceId: WorkspaceId
+  readonly sessionId: SessionId
+  readonly name: string
+  readonly source: NonNullable<ProjectRow['legacy']>
+  readonly entries: readonly Entry[]
+}
+
 interface Mutation extends Access {
   readonly projectId: PlaygroundProjectId
   readonly revision: number
@@ -74,6 +84,8 @@ function describe(fact: Entry | undefined): Decision {
     case 'plan': return { kind, version: fact.revision }
     case 'brief': return { kind, version: fact.brief.version }
     case 'baseline': return { kind }
+    case 'review': return { kind, version: fact.version }
+    case 'evaluation': return { kind, version: fact.version, runId: fact.run }
     case 'standard': return { kind, taskId: fact.id, version: fact.version }
     case 'run': return { kind, runId: fact.id, version: fact.version }
     case 'submitted': return { kind, runId: fact.id }
@@ -97,6 +109,7 @@ function summary(projectId: PlaygroundProjectId, row: ProjectRow, id: CommitId, 
 export class ProjectStore {
   private tail: Promise<void> = Promise.resolve()
   private stopping = false
+  private readonly importing = new Set<string>()
 
   constructor(private readonly domain: ProjectDomain) {}
 
@@ -119,16 +132,34 @@ export class ProjectStore {
     return results
   }
 
-  /** @param projectId - project identity. @returns published decisions, newest first. */
-  history(projectId: PlaygroundProjectId): (Version & Decision)[] {
+  /** @param projectId - project identity. @param sessionId - requesting Session for resolving references.
+   * @returns published decisions, newest first.
+   */
+  history(projectId: PlaygroundProjectId, sessionId?: SessionId): (Version & Decision)[] {
     const row = this.current(projectId)
     const history = new ProjectHistory(this.domain, projectId)
     history.read(row.headCommitId)
     // Each ordered change projects one fact. A batch is labeled by its final decision.
     let end = history.entries.length
+    const sources = new Map<PlaygroundProjectId, ProjectHistory>()
     return [...history.commits].map(([id, commit]) => {
       const last = commit.changes.length ? history.entries[end - 1] : undefined
       end -= commit.changes.length
+      if (commit.reference) {
+        const { sourceId, sourceCommit, purpose } = commit.reference
+        const hidden = { ...version(id, commit), kind: 'reference' as const }
+        const source = this.domain.table('projects').get(sourceId)
+        if (!sessionId || !row.linkedSessionIds.includes(sessionId) || source?.workspaceId !== row.workspaceId
+          || !source.linkedSessionIds.includes(sessionId)) return hidden
+        const published = this.sourceHistory(sourceId, source, sources)
+        if (published.commits.get(source.headCommitId)?.archived) return hidden
+        const evidence = this.evidence(published, sourceId, sourceCommit)
+        if (evidence.assetVersionId !== commit.reference.assetVersionId || evidence.sourceDigest !== commit.reference.sourceDigest) {
+          throw new ProjectStoreError('PROJECT_DAMAGED')
+        }
+        return { ...hidden, reference: { sourceId, sourceCommit, purpose } }
+      }
+      if (row.legacy && !commit.parentCommitId) return { ...version(id, commit), kind: 'imported' }
       return { ...version(id, commit), ...describe(last) }
     })
   }
@@ -151,6 +182,58 @@ export class ProjectStore {
     return row
   }
 
+  private sourceHistory(id: PlaygroundProjectId, row: ProjectRow, cache = new Map<PlaygroundProjectId, ProjectHistory>()): ProjectHistory {
+    const existing = cache.get(id)
+    if (existing) return existing
+    const history = new ProjectHistory(this.domain, id)
+    history.read(row.headCommitId)
+    cache.set(id, history)
+    return history
+  }
+
+  private evidence(history: ProjectHistory, sourceId: PlaygroundProjectId, sourceCommit: CommitId) {
+    const commit = history.commits.get(sourceCommit)
+    const change = commit?.changes.at(-1)
+    if (!commit || !change) conflict()
+    const assetVersionId = change.table === 'run_events'
+      ? this.domain.table('run_events').get(change.id)?.assetVersionId
+      : change.table === 'asset_versions' ? change.id : undefined
+    if (!assetVersionId) conflict()
+    const asset = this.domain.table('asset_versions').get(assetVersionId)
+    if (asset?.projectId !== sourceId || (asset.kind !== 'standard' && asset.kind !== 'report')) conflict()
+    return { assetVersionId, sourceDigest: digest([commit.digest, asset]) }
+  }
+
+  /** @param request - two linked projects and a published source version for review or comparison.
+   * @returns the target after adding the reference without importing material or prior authorizations.
+   */
+  cite(request: Mutation & { readonly reference: PlaygroundReference; readonly sourceRevision: number }): Promise<ProjectSnapshot> {
+    const { projectId, sessionId, revision, reference } = request
+    const { sourceId, purpose } = reference
+    const sourceCommit = brandString<CommitId>(reference.sourceCommit)
+    return this.write(request, async () => {
+      const row = this.current(projectId)
+      const source = this.current(sourceId)
+      if (projectId === sourceId || source.workspaceId !== row.workspaceId || !source.linkedSessionIds.includes(sessionId)
+        || !row.linkedSessionIds.includes(sessionId)) throw new ProjectStoreError('PROJECT_UNLINKED')
+      const published = this.sourceHistory(sourceId, source)
+      const target = this.sourceHistory(projectId, row)
+      const head = target.commits.get(row.headCommitId)
+      if (!head || head.archived || published.commits.get(source.headCommitId)?.archived) conflict()
+      const evidence = { sourceId, sourceCommit, purpose, ...this.evidence(published, sourceId, sourceCommit) }
+      const fingerprint = digest([projectId, evidence])
+      const operationId = 'reference-' + fingerprint
+      for (const prior of target.commits.values()) if (prior.operationId === operationId) return projectId
+      if (row.revision !== revision || request.sourceRevision !== source.revision) conflict()
+      const headCommitId = await target.insert('commits', {
+        projectId, parentCommitId: row.headCommitId, name: head.name, archived: false, created: new Date().toISOString(),
+        sessionId, operationId, digest: fingerprint, changes: [], reference: evidence,
+      })
+      await this.advance(request, row, revision, { headCommitId })
+      return projectId
+    })
+  }
+
   private write(access: Access, perform: () => Promise<PlaygroundProjectId>): Promise<ProjectSnapshot> {
     if (this.stopping) return Promise.reject(new ProjectStoreError('PROJECT_UNAVAILABLE'))
     const result = this.tail.then(async () => {
@@ -166,6 +249,75 @@ export class ProjectStore {
     })
     this.tail = result.then(() => {}, () => {})
     return result
+  }
+
+  /** @param uuid - original C1 identity. @returns whether this Host has reserved or imported that record. */
+  legacyFrozen(uuid: string): boolean {
+    return this.importing.has(uuid) || this.legacyOwner(uuid) !== undefined
+  }
+
+  private legacyOwner(uuid: string) {
+    for (const [id, row] of this.domain.table('projects').entries()) {
+      if (row.legacy?.uuid === uuid) return { id, row, source: row.legacy }
+    }
+  }
+
+  /** @param workspaceId - authorized Workspace. @param source - original directory and full record fingerprint.
+   * @returns the project created from this source. A different directory or later edit is a conflict.
+   */
+  imported(workspaceId: WorkspaceId, source: LegacyImport['source']): PlaygroundProjectId | undefined {
+    const existing = this.legacyOwner(source.uuid)
+    if (!existing) return
+    if (existing.row.workspaceId !== workspaceId || existing.source.sourceId !== source.sourceId
+      || existing.source.digest !== source.digest) conflict()
+    return existing.id
+  }
+
+  /** @param request - local decisions inspected by the owner. No execution authority is transferred.
+   * @returns the single published project, including on a same-source retry.
+   */
+  importLegacy(request: LegacyImport): Promise<ProjectSnapshot> {
+    const { workspaceId, sessionId, name, source, entries } = request
+    return this.write(request, async () => {
+      const previous = this.imported(workspaceId, source)
+      if (previous) return previous
+      if (!entries.length || entries.some(item => !['plan', 'brief', 'standard', 'baseline'].includes(item.kind))) conflict()
+      const projectId = brandString<PlaygroundProjectId>(randomUUID())
+      const projects = this.domain.table('projects')
+      if (projects.get(projectId)) conflict()
+      const creationId = 'import-' + source.uuid
+      const creationDigest = digest([workspaceId, source, name])
+      const history = new ProjectHistory(this.domain, projectId)
+      this.importing.add(source.uuid)
+      try {
+        const initial = await history.insert('commits', {
+          projectId, parentCommitId: null, name, archived: false, created: new Date().toISOString(),
+          sessionId, operationId: creationId, digest: creationDigest, changes: [],
+        })
+        let headCommitId = initial
+        const changes = await history.stage(entries, sessionId, creationId, false)
+        if (changes.length !== entries.length) conflict()
+        for (const [index, item] of entries.entries()) {
+          const change = changes[index]
+          if (!change) conflict()
+          const operationId = creationId + '-' + String(index + 1)
+          headCommitId = await history.insert('commits', {
+            projectId, parentCommitId: headCommitId, name, archived: false, created: item.at,
+            sessionId, operationId, digest: digest([source.digest, operationId, item]), changes: [change],
+          })
+        }
+        const verified = new ProjectHistory(this.domain, projectId)
+        verified.read(headCommitId)
+        if (digest(verified.entries) !== digest(entries)) throw new ProjectStoreError('PROJECT_DAMAGED')
+        const row = projectDomain.tables.projects.valueSchema.parse({
+          workspaceId, revision: 1, linkedSessionIds: [sessionId], headCommitId,
+          creationId, creationDigest, legacy: source,
+        })
+        request.checkAccess()
+        await projects.put(projectId, row)
+        return projectId
+      } finally { this.importing.delete(source.uuid) }
+    })
   }
 
   /** @param request - authorized creation request. @returns the published project or its idempotent replay. */

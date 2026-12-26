@@ -130,6 +130,15 @@ export class ProjectHistory {
       case 'asset_versions': {
         const asset = this.owned(this.domain.table(table), id)
         if (asset.kind === 'baseline') this.baseline = id
+        else if (asset.kind === 'review') {
+          if (this.briefs.get(asset.decision.version) !== asset.taskVersionId) damaged()
+        } else if (asset.kind === 'evaluation') {
+          if (this.runs.get(asset.decision.run) !== asset.runId) damaged()
+          const run = this.owned(this.domain.table('runs'), asset.runId)
+          if (run.request.kind !== 'run' || this.briefs.get(asset.decision.version) !== run.taskVersionId) damaged()
+          const terminal = this.owned(this.domain.table('run_events'), required(this.last.get(asset.runId))).receipt
+          if (terminal.kind !== 'end' || terminal.status !== 'done') damaged()
+        }
         else if (asset.kind !== 'standard' || this.tasks.get(asset.decision.id) !== asset.taskVersionId) damaged()
         this.entries.push(asset.decision)
         return
@@ -236,6 +245,14 @@ export class ProjectHistory {
       }
       case 'baseline':
         return { table: 'asset_versions', id: await this.insert('asset_versions', { projectId, kind: 'baseline', decision: value }) }
+      case 'review': {
+        const taskVersionId = required(this.briefs.get(value.version))
+        return { table: 'asset_versions', id: await this.insert('asset_versions', { projectId, kind: 'review', taskVersionId, decision: value }) }
+      }
+      case 'evaluation': {
+        const runId = required(this.runs.get(value.run))
+        return { table: 'asset_versions', id: await this.insert('asset_versions', { projectId, kind: 'evaluation', runId, decision: value }) }
+      }
       case 'standard': {
         const taskVersionId = required(this.tasks.get(value.id))
         return { table: 'asset_versions', id: await this.insert('asset_versions', { projectId, kind: 'standard', taskVersionId, decision: value }) }
@@ -273,7 +290,8 @@ export class ProjectHistory {
         }
         let assetVersionId: AssetId | null = null
         if (value.kind === 'end' && value.result) {
-          assetVersionId = await this.insert('asset_versions', { projectId, kind: 'model', runId, ...value.result.model })
+          const { volume, path } = value.result.model
+          assetVersionId = await this.insert('asset_versions', { projectId, kind: 'model', runId, volume, path })
         } else if (value.kind === 'report-end' && value.outcome.status === 'done') {
           assetVersionId = await this.insert('asset_versions', { projectId, kind: 'report', runId, digest: value.outcome.scores.digest })
         }

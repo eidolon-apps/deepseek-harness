@@ -1,20 +1,18 @@
 /** Owner-only project management, published history and legacy Session directory reads. */
 
-import { isAbsolute } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-api-remote-access'
-import type { SessionId } from '@deepseek-ai/dsh-session'
 import type {} from '@deepseek-ai/dsh-session-persistence'
-import type { ProjectionSnapshot } from '@deepseek-ai/dsh-session-projection'
 import { Remote, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import type {} from '@deepseek-ai/dsh-working-directory'
 import type {
   EidolonTrainingErrors, EidolonTrainingErrorsInput, EidolonTrainingSnapshot, EidolonTrainingSnapshotInput,
-  PlaygroundHistory, PlaygroundManagement, PlaygroundProjects, PlaygroundSelection, PlaygroundSession,
+  LegacyPreview, LegacySelection, PlaygroundHistory, PlaygroundManagement, PlaygroundProjects, PlaygroundSelection, PlaygroundSession,
 } from '../shared/training.ts'
 import { isProjectId } from '../shared/project-target.ts'
-import { directoryFor, preview, projectHistory } from './project-access.ts'
+import { localDirectory } from './session-directory.ts'
+import { directoryFor, legacyProject, preview, projectHistory } from './project-access.ts'
 import { Project } from './record.ts'
 import type { Reports } from './reports.ts'
 import type { Runs } from './runs.ts'
@@ -25,16 +23,6 @@ declare module '@deepseek-ai/cordis' {
     /** Training workspace for the Session owner. */
     eidolonTraining: EidolonTraining
   }
-}
-
-const DIRECTORY_KEYS = ['workingDirectory', 'workingDirectoryHost'] as const
-
-/** Only a current directory and execution host can authorize a local project read. */
-function directory(snapshot: ProjectionSnapshot | undefined): string | undefined {
-  if (snapshot === undefined || 'error' in snapshot || snapshot.values.workingDirectoryHost !== null) return undefined
-  const folder = snapshot.values.workingDirectory
-  if (typeof folder !== 'string' || !isAbsolute(folder)) return undefined
-  return folder
 }
 
 /** Reads the committed Session directory without opening a Session or creating an Agent. */
@@ -64,7 +52,13 @@ export class EidolonTraining extends TypertRemoteService {
   /** Create, link or unlink one project after verifying the acting Session. */
   @Remote({ resources: { session: input => input.sessionId } })
   async manageProject(input: PlaygroundManagement, signal: AbortSignal): Promise<PlaygroundProjects> {
-    return directoryFor(this.ctx, input.sessionId, signal, input)
+    return directoryFor(this.ctx, input.sessionId, signal, { command: input, maxViewBytes: this.maxViewBytes })
+  }
+
+  /** Inspect the current Session's C1 record without changing its owner or submitting work. */
+  @Remote({ resources: { session: input => input.sessionId } })
+  async legacyProject(input: LegacySelection, signal: AbortSignal): Promise<LegacyPreview> {
+    return legacyProject(this.ctx, input, signal, this.maxViewBytes)
   }
 
   /** List immutable decisions reachable from the published head. */
@@ -157,16 +151,9 @@ export class EidolonTraining extends TypertRemoteService {
       }
       if (projectRequest && !('offset' in input)) return await load()
       if (!projectRequest && projectId !== undefined && !/^[a-f0-9]{64}$/u.test(projectId)) return { state: 'mismatch' }
-      let live = this.ctx.sessions.get(sessionId)
-      let stored: ProjectionSnapshot | undefined
-      if (live === undefined) {
-        stored = await this.storedDirectory(sessionId, signal)
-        live = this.ctx.sessions.get(sessionId)
-      }
-      if (signal.aborted || invocation.peer.signal.aborted) return { state: 'unavailable' }
-      const projection = live === undefined ? stored : this.ctx.sessionProjections.getProjections(live, DIRECTORY_KEYS)
-      const folder = directory(projection)
-      if (folder === undefined) return { state: 'unavailable' }
+      const source = await localDirectory(this.ctx, sessionId, signal)
+      if (!source || !source.current() || invocation.peer.signal.aborted) return { state: 'unavailable' }
+      const { folder } = source
       if (projectId === undefined && (version !== undefined || runId !== undefined)) return { state: 'mismatch' }
       if (projectRequest) return await load(folder)
       const project = Project.read(folder, { localOnly: true, maxViewBytes: this.maxViewBytes })
@@ -176,14 +163,5 @@ export class EidolonTraining extends TypertRemoteService {
       // Session, filesystem and record diagnostics can contain local paths and private training data.
       return { state: 'unavailable' }
     }
-  }
-
-  private async storedDirectory(sessionId: SessionId, signal: AbortSignal): Promise<ProjectionSnapshot | undefined> {
-    const stored = await this.ctx.get('sessionPersistence')?.stat(sessionId, { signal })
-    if (stored?.header.id !== sessionId || stored.formatStatus === 'migration-required' || stored.eventCount === undefined) return
-    const cached = this.ctx.sessionProjections.getProjectionsFromCache(stored.header, DIRECTORY_KEYS)
-    if (cached === undefined || cached.asOfSeq !== stored.eventCount - 1) return
-    if (DIRECTORY_KEYS.some(key => cached.meta[key]?.seq !== cached.asOfSeq)) return
-    return cached
   }
 }

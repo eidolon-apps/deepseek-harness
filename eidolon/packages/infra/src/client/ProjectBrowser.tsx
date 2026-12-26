@@ -12,6 +12,7 @@ import { projectReference } from '../shared/project-target.ts'
 import { draftTarget, referenceLength, type PrepareDraft } from './draft.ts'
 import type { NS } from './locales.ts'
 import { DraftReview, Preferences, Starters } from './Playground.tsx'
+import { CiteVersion, CompareVersions, LegacyImport } from './ProjectDecisions.tsx'
 import { directoryAddress, historyAddress, type ProjectActions, type WorkspaceDirectory } from './projects.ts'
 import css from './TrainingTab.module.css'
 
@@ -80,6 +81,7 @@ export function ProjectBrowser(props: Props) {
 function Projects({ workspace, sessionId, useSessions, useInput, t, initial, prepareDraft, record, ...actions }:
   Props & { workspace: WorkspaceDirectory }) {
   const [manage, showAll] = useState(false)
+  const [importing, inspect] = useState(false)
   const [query, search] = useState('')
   const [change, confirm] = useState<Change>()
   const [draft, report] = useState<ReturnType<PrepareDraft>>()
@@ -135,7 +137,10 @@ function Projects({ workspace, sessionId, useSessions, useInput, t, initial, pre
         })}
       </div>
       {!results.length && <div className={css.label}>{t(query.trim() ? 'noMatches' : manage ? 'noProjects' : 'noLinks')}</div>}
-      {manage && <div className={css.label}>{t('linkHint')}</div>}
+      {manage && <div className={css.row}>
+        <div className={css.label}>{t('linkHint')}</div>
+        <Button size="sm" variant="outline" onClick={() => { inspect(true) }}>{t('importRecord')}</Button>
+      </div>}
       {marker !== undefined && !target && <div className={css.warning} role="status">{t('targetExpired')}</div>}
     </section>
     {selected ? <>
@@ -143,7 +148,8 @@ function Projects({ workspace, sessionId, useSessions, useInput, t, initial, pre
         <header className={css.row}>
           <span className={css.label}>{t('viewing')}</span>
           <Versions key={selected.projectId} sessionId={sessionId} project={selected} useResource={actions.useResource}
-            t={t} commit={commit} pin={pin} />
+            t={t} commit={commit} pin={pin} workspace={workspace} manageProject={actions.manageProject}
+            view={(id, version) => { browse(id); pin(version) }} />
         </header>
         <h2 className={css.title}>{selected.title}</h2>
         <div className={css.row}>
@@ -164,6 +170,9 @@ function Projects({ workspace, sessionId, useSessions, useInput, t, initial, pre
       {record(selected, commit)}
     </> : view ? <FailureNotice message={t('mismatch')} retryLabel={t('showProjects')} onRetry={() => { browse(); showAll(true) }} />
       : <><Starters t={t} prepareDraft={prepareDraft} /><Preferences t={t} prepareDraft={prepareDraft} /></>}
+    {importing && <LegacyImport t={t} sessionId={sessionId} workspace={workspace} useResource={actions.useResource}
+      legacyProject={actions.legacyProject} manageProject={actions.manageProject}
+      cancel={() => { inspect(false) }} done={id => { inspect(false); browse(id) }} />}
     {change && <ConfirmChange change={change} workspace={workspace} sessionId={sessionId} sessionName={sessionName}
       t={t} {...actions} cancel={() => { confirm(undefined) }} done={id => { confirm(undefined); browse(id) }} />}
   </div>
@@ -215,48 +224,81 @@ function LinkedSessions({ sessionId, project, t, useSessions, openSession, start
   </section>
 }
 
-function Versions({ sessionId, project, t, useResource, commit, pin }: ProjectProps & Pick<Session, 'useResource'> & {
-  commit: string | undefined; pin(id?: string): void
-}) {
+type VersionProps = ProjectProps & Pick<Session, 'useResource'> & Pick<ProjectActions, 'manageProject'> & {
+  commit: string | undefined; pin(id?: string): void; workspace: WorkspaceDirectory
+  view(project: PlaygroundProjectId, commit?: string): void
+}
+
+function Versions(props: VersionProps) {
+  const { project, t, commit } = props
   const [open, show] = useState(false)
   return <>
     <Button size="sm" icon={<IconLayersOutlineRegular size={14} />} onClick={() => { show(true) }}>
       {commit ? t('versionId', { id: short(commit) }) : t('versions')}
     </Button>
     {open && <Modal open title={t('versions')} description={name(project)} closeLabel={t('cancel')} onClose={() => { show(false) }}>
-      <History sessionId={sessionId} project={project} useResource={useResource} t={t} commit={commit}
-        pin={id => { pin(id); show(false) }} />
+      <History {...props} pin={id => { props.pin(id); show(false) }}
+        view={(id, version) => { props.view(id, version); show(false) }} />
     </Modal>}
   </>
 }
 
 const changes = {
+  imported: 'imported', reference: 'linkedEvidence', review: 'teacherReview', evaluation: 'independentAssessment',
   created: 'createdProject', plan: 'changedPlan', brief: 'changedBrief', baseline: 'changedBaseline', standard: 'changedStandard',
   report: 'startedReport', run: 'startedRun', submitted: 'submittedRun', end: 'finishedRun', 'report-end': 'finishedReport',
 } as const satisfies Record<PlaygroundVersion['kind'], keyof typeof import('./locales.ts').zh>
 
-function decision(row: PlaygroundVersion, t: Copy['t']) {
-  const status = row.status && t(row.status === 'failed' ? 'runFailed' : row.status)
-  const run = row.runId && (row.runId.length > 16 ? '…' + row.runId.slice(-8) : row.runId)
+function decision(row: PlaygroundVersion, t: Copy['t'], compact = false) {
+  const status = !compact && row.status && t(row.status === 'failed' ? 'runFailed' : row.status)
+  const run = !(compact && row.taskId) && row.runId && (row.runId.length > 16 ? '…' + row.runId.slice(-8) : row.runId)
   return [t(changes[row.kind]), row.taskId, row.version && t('decisionVersion', { version: row.version }), run, status]
     .filter(Boolean).join(' · ')
 }
 
-function History({ sessionId, project, t, useResource, commit, pin }: Parameters<typeof Versions>[0]) {
+function History(props: VersionProps) {
+  const { sessionId, project, t, useResource, commit, pin, workspace, view } = props
   const { status, value } = useResource<'eidolon-history'>(historyAddress(sessionId, project))
+  const [mode, choose] = useState<'list' | 'compare' | 'cite'>('list')
+  const versions = status === 'live' && value?.state === 'ready' ? value.versions : []
+  const linked = project.linkedSessionIds.includes(sessionId) && !project.archived
+  const assets = linked ? versions.filter(row => row.kind === 'standard' || (row.kind === 'report-end' && row.status === 'done')) : []
+  const label = (row: PlaygroundVersion) => decision(row, t, true)
+  if (mode !== 'list' && versions.length) return <div className={css.inventory}>
+    <div><Button size="sm" onClick={() => { choose('list') }}>{t('compareBack')}</Button></div>
+    {mode === 'compare' && versions.length > 1 && <CompareVersions {...props} versions={versions} label={label} />}
+    {mode === 'cite' && (assets.length
+      ? <CiteVersion {...props} versions={assets} label={label} done={view} />
+      : <FailureNotice message={t('citeMissing')} />)}
+  </div>
   return <div className={css.group}>
+    {versions.length > 1 && <div className={css.row}>
+      <Button size="sm" variant="outline" onClick={() => { choose('compare') }}>{t('compareVersions')}</Button>
+      {assets.length > 0 && <Button size="sm" onClick={() => { choose('cite') }}>{t('citeVersion')}</Button>}
+    </div>}
     <Button className={css.choice} aria-pressed={!commit} onClick={() => { pin() }}>{t('latestVersion')}</Button>
     {status === 'loading' ? <div role="status">{t('loading')}</div>
       : status !== 'live' || value?.state !== 'ready'
         ? <FailureNotice message={t(value && value.state !== 'ready' ? value.state : 'projectsUnavailable')} />
         : value.versions.length === 0 ? <div className={css.label}>{t('noVersions')}</div>
-          : value.versions.map(row => <Button key={row.commitId} className={css.choice}
-            title={row.runId} aria-pressed={row.commitId === commit} onClick={() => { pin(row.commitId) }}>
-            <span className={css.choiceText}>
-              <span className={css.heading}>{decision(row, t)}</span>
-              <span className={css.label}>{new Date(row.created).toLocaleString()} · {short(row.commitId)}</span>
-            </span>
-          </Button>)}
+          : value.versions.map(row => {
+            const ref = row.reference
+            const source = linked && workspace.projects.find(item => item.projectId === ref?.sourceId
+              && !item.archived && item.linkedSessionIds.includes(sessionId))
+            return <div className={css.field} key={row.commitId}>
+              <Button className={css.choice} title={row.runId} aria-pressed={row.commitId === commit} onClick={() => { pin(row.commitId) }}>
+                <span className={css.choiceText}>
+                  <span className={css.heading}>{decision(row, t)}</span>
+                  <span className={css.label}>{new Date(row.created).toLocaleString()} · {short(row.commitId)}</span>
+                </span>
+              </Button>
+              {row.kind === 'reference' && (ref && source
+                ? <Button size="sm" variant="outline" onClick={() => { view(source.projectId, ref.sourceCommit) }}>
+                  {t('citeOpen')} · {name(source)} · {t(ref.purpose === 'review' ? 'citeReview' : 'citeCompare')}
+                </Button>
+                : <div className={css.label}>{t('citeMissing')}</div>)}
+            </div>
+          })}
   </div>
 }
 

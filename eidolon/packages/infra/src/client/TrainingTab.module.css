@@ -1,3 +1,27 @@
+.comparison {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.comparison th,
+.comparison td {
+  font-weight: 400;
+  text-align: end;
+  padding-block: 4px;
+  border-bottom: 0.5px solid var(--dsw-alias-border-l3);
+}
+
+.comparison th:first-child {
+  width: 55%;
+  text-align: start;
+}
+
+.comparison thead {
+  color: var(--dsw-alias-label-secondary);
+}
+
 /* The tab body owns scrolling inside a docked pane or a floating panel. */
 .pane,
 .center {
@@ -38,6 +62,53 @@
 .group + .group {
   padding-top: 16px;
   border-top: 0.5px solid var(--dsw-alias-border-l3);
+}
+
+.inventory {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+  line-height: 22px;
+  font-variant-numeric: tabular-nums;
+}
+
+.field {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.field select {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 34px;
+  text-overflow: ellipsis;
+  padding: 4px 8px;
+  border: 0.5px solid var(--dsw-alias-border-l4);
+  border-radius: var(--dsw-radius-md);
+  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-bg-layer-1);
+  font: inherit;
+}
+
+.field select:focus-visible {
+  outline: 2px solid var(--dsw-alias-state-business-primary);
+}
+
+.difference {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 4px 12px;
+  padding-block: 10px;
+  border-top: 0.5px solid var(--dsw-alias-border-l3);
+}
+
+.difference > h4 {
+  grid-column: 1 / -1;
 }
 
 .heading {

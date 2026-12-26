@@ -34,6 +34,12 @@ Choose a linked project for this request and check the project reference in your
 
 **Storage.** The Host stores projects, links, tasks, experiments, run receipts and version references in a native DSH SQLite domain. The default is `eidolon/projects.sqlite` under the DSH data directory. One Host service writes each store. Connect other clients to that Host. Disabling the plugin preserves the database, sessions and allocated remote resources. The account plugin retains credentials.
 
+### Importing, comparing and referencing
+
+- **Import older work.** Open **Manage links** in a session in the original directory and select **Import legacy record**. Review the plans, standards, briefs and baselines to import and the jobs left in the directory. Stop other clients writing to the source before confirming. The new project links to this session. Orders, approvals, remote artifacts and completion states that depend on old results stay with the source. Unresolved jobs and conflicting sources block import. Repeating an identical import opens the existing project.
+- **Compare.** Select two published decisions in project history to compare tasks, criteria, runs or reports. Comparing leaves the project unchanged and starts no compute.
+- **Cite another project.** Link this session to both projects in the same workspace. Choose a saved standard or report, its destination and a review or comparison purpose. Confirmation writes only to the destination. Unlinking either project hides the source on the next read. References do not copy data or authorize training or deployment.
+
 ## From a goal to a report
 
 Try asking “Did support use the wrong policy or miss a handoff? I just want two reports.” Even without a table, you can agree on the checks, the definition of an error and the evidence each task needs. If you only have the policy records, finish that report first. The handoff task stays available until you have the transfer records.
@@ -66,6 +72,8 @@ The `eidolon-training` skill guides the agent on when to suggest training. These
 | `train_inspect` | Reports column names and statistics. When the table digest matches the latest brief, limits statistics and previews to its verified training rows |
 | `train_brief` | Writes a version of the task brief: goal, data, limits, and method |
 | `train_baseline` | The DSH Host scores a constant answer, keywords or a prediction column on the brief’s self-test rows |
+| `train_review` | Check the teacher version, instructions and training excerpts on a native approval card. A decision applies to that batch and saves no training order |
+| `train_verify` | Check the run's weights, replayed predictions and preregistered holdout. Recompute baseline, candidate and critical errors locally. Return aggregates only |
 | `train_run` | Trains one version and judges it, after the user confirms a card |
 | `train_status` | Reports versions, runs, and results |
 | `train_errors` | Shows self-test mistakes. Pass up to ten source record numbers in `rows` to return only those mistakes, numbered from one after the header |
@@ -83,6 +91,13 @@ The plugin checks each version before submission.
 Each training run has its own Eidolon Infra app and stores results separately on the project volume. Closing DSH leaves submitted training running. Verify the original project and run when resuming. Packages from `requirements.txt` install on first use and are reused later.
 
 Legacy directory records reside in `.eidolon/project.jsonl`. New projects have independent IDs. Copying a folder leaves session links and history in place. The plugin’s `home` holds orders, results and divided rows. An order’s fingerprint verifies the local run and inputs.
+
+### Teacher examples and student training
+
+1. In a linked project agree on outputs, a baseline and unacceptable errors. Keep held-out questions, answers and baseline predictions with the evaluator. Register their digest and a critical false-positive rule with the project.
+2. Bring authorized labels or run the [example teacher](skills/eidolon-training/teacher/label.py) with `eidolon python`. It learns a classifier for each field from labeled demonstrations on the site, then predicts labels for new texts. The instruction describes the task for review. Check a small batch before scaling. You can stop after generation or review.
+3. Supply teacher identity and input and call digests in `train_brief`. Use `train_review` to review examples and reasons, then explicitly accept or reject. Dismissing the card records no decision. Review each new version. Acceptance permits use of the examples. Starting `train_run` requires separate approval. An internal test against teacher labels measures agreement only.
+4. For a separate check, specify the weights file, holdout digest and critical limit before training. Reload weights in another process, reproduce the original test predictions and have the evaluator score the holdout. Use the [report helper](skills/eidolon-training/teacher/verification.py) to write `.verification.json` beside the original order, then call `train_verify`. Mismatched weights, orders, predictions or inputs prevent acceptance. Retain the baseline when a critical limit is exceeded. The plugin checks the supplied evidence but cannot authenticate its author or establish independence. Verification does not deploy models.
 
 ### Training workspace
 
@@ -106,6 +121,8 @@ Custom clients call `eidolonTraining.projects({ sessionId })` with the bound ses
 | Project names, linked session IDs, goals and methods as written, versions, row counts, resource limits, run status and aggregate metrics | Authenticated DSH owner client, possibly on another device | Subscribing to projects or inspecting authorized details. Local files also require a verified working directory |
 | Plan text, task versions, selections, file names, column names, report counts, digests and Infra artifact locations | The same owner’s client | When the tab reads a plan or report |
 | Self-test mistake count and source record numbers, input, expected answer, prediction and optional confidence. Long text is shortened | The same owner’s client | Only when reviewing mistakes or rechecking selected pages before adding a draft |
+| Teacher demonstrations, labels and unlabeled texts | Connected Eidolon Infra workspace | Running the teacher example sends these inputs. Baseline columns and held-out materials stay out of the teacher request |
+| Teacher instructions, version and sampled training excerpts | DSH approval client | When requesting review. Protect the local table and verification file like the original material |
 | The rows that the brief names, the class names, and the training code. Self-test and acceptance rows go without their answers | Eidolon Infra | After the user confirms the card of a run |
 | Complete files for the selected data or baseline report, their digests and column settings | The connected Eidolon Infra workspace | After confirmation for this item version |
 | What the agent reads, including task descriptions, report summaries, the brief and the rows that `train_inspect` and `train_errors` show | The model provider of the conversation | With the requests of the conversation |

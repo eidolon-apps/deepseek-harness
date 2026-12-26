@@ -23,7 +23,7 @@ it('packs everything the installed plugin reads', () => {
 
 it('publishes strict, cancellable project and training methods without client directory or acceptance arguments', () => {
   const methods = [trainingRemote.methods['eidolonTraining/selfTestErrors'], trainingRemote.methods['eidolonTraining/snapshot']]
-  const names = ['followProjects', 'history', 'manageProject', 'projects', 'selfTestErrors', 'snapshot']
+  const names = ['followProjects', 'history', 'legacyProject', 'manageProject', 'projects', 'selfTestErrors', 'snapshot']
   expect(Object.keys(trainingRemote.methods).sort()).toEqual(names.map(name => `eidolonTraining/${name}`))
   expect(TYPERT).toMatchObject({
     package: trainingRemote.package,
@@ -53,7 +53,9 @@ it('rejects missing or mixed management inputs at the Remote boundary', () => {
   const common = { sessionId: 'acting', workspaceId: 'expected' }
   const create = { ...common, action: 'create', title: 'A', operationId: 'operation' }
   const link = { ...common, action: 'link', projectId: 'project', revision: 1 }
-  for (const request of [create, link, { ...link, action: 'unlink' }]) {
+  const legacy = { ...common, action: 'import', title: 'A', mode: 'decisions', source: { sourceId: 'a'.repeat(64), digest: 'b'.repeat(64) } }
+  const reference = { ...link, action: 'reference', sourceRevision: 2, reference: { sourceId: 'A', sourceCommit: 'published', purpose: 'review' } }
+  for (const request of [create, link, { ...link, action: 'unlink' }, legacy, reference]) {
     expect(input.parse({ input: request })).toEqual({ input: request })
     for (const key of Object.keys(request)) expect(() => input.parse({ input: { ...request, [key]: undefined } })).toThrow()
     for (const key of ['cwd', 'directory', 'file', 'targetSessionId', 'linkedSessionIds']) {
@@ -62,4 +64,9 @@ it('rejects missing or mixed management inputs at the Remote boundary', () => {
   }
   expect(() => input.parse({ input: { ...create, ...link } })).toThrow()
   expect(() => input.parse({ input: { ...link, action: 'delete' } })).toThrow()
+  expect(() => input.parse({ input: { ...legacy, mode: 'orders' } })).toThrow()
+  expect(() => input.parse({ input: { ...reference, reference: { ...reference.reference, purpose: 'train' } } })).toThrow()
+  const preflight = trainingRemote.methods['eidolonTraining/legacyProject'].input({ strict: true }).create()
+  expect(preflight.parse({ input: common })).toEqual({ input: common })
+  expect(() => preflight.parse({ input: { ...common, directory: 'elsewhere' } })).toThrow()
 })

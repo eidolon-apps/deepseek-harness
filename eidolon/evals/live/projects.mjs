@@ -10,12 +10,16 @@ import { randomUUID } from 'node:crypto'
 export async function projectStep(ctx, request) {
   const [first, second, third] = request.sessions
   const peer = ctx.get('connection').createPeer({ principal: { kind: 'owner' } })
-  const invoke = async (method, input) => {
+  const invoke = async (method, input, states = ['ready', 'empty']) => {
     const response = await ctx.get('typertGateway').invoke({ peer, namespace: 'eidolonTraining', method, args: { input } })
-    assert(['ready', 'empty'].includes(response.state), `Unexpected ${method} state: ${response.state}`)
+    assert(states.includes(response.state), `Unexpected ${method} state: ${response.state}`)
     return response
   }
   try {
+    if (request.action === 'legacy') {
+      const { legacyStep } = await import('../replay/legacy.mjs')
+      return await legacyStep(ctx, invoke, request)
+    }
     if (request.action === 'prepare') {
       const registry = ctx.get('workspaceRegistry')
       const workspace = await registry.create(process.cwd(), 'Synthetic project evaluation')

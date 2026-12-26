@@ -122,11 +122,15 @@ describe('Workspace projects', () => {
   function show(current: WorkspaceDirectory = workspace, draft = projectReference(support), pinned?: PlaygroundProject) {
     const read = vi.fn((_address: string) => live({ state: 'empty' }))
     const manageProject = vi.fn<ProjectActions['manageProject']>(async () => ({ state: 'conflict' }))
+    const legacyProject = vi.fn<ProjectActions['legacyProject']>(async () => ({
+      state: 'ready', source: { sourceId: 'a'.repeat(64), digest: 'b'.repeat(64) }, records: 1, plans: 1, briefs: 0,
+      executions: [], dependent: [],
+    }))
     const openSession = vi.fn()
     const prepareDraft = vi.fn<PrepareDraft>(() => 'added')
     const sessions = { byId: { [SESSION]: { title: '复核退款承诺' }, [OTHER]: { title: '定义退款承诺' } } }
     const props = {
-      sessionId: SESSION, t: translate(zh), prepareDraft, manageProject, openSession,
+      sessionId: SESSION, t: translate(zh), prepareDraft, manageProject, openSession, legacyProject,
       useInput: (get: (snapshot: { draft: string }) => string) => get({ draft }),
       useSessions: (get: (snapshot: typeof sessions) => string) => get(sessions),
       useResource: (address: string) => {
@@ -144,7 +148,7 @@ describe('Workspace projects', () => {
       } } }),
     } as ComponentProps<typeof TrainingTab>
     act(() => { root.render(<TrainingTab {...props} />) })
-    return { read, openSession, prepareDraft, manageProject }
+    return { read, openSession, prepareDraft, manageProject, legacyProject }
   }
 
   it('opens linked sessions only on confirmation and keeps the draft target while browsing other projects and versions', () => {
@@ -183,6 +187,52 @@ describe('Workspace projects', () => {
       action: 'unlink', sessionId: SESSION, workspaceId: workspace.workspaceId, projectId: support.projectId, revision: support.revision,
     }, expect.any(AbortSignal))
     expect(page.current?.document.body.textContent).toContain(zh.conflict)
+  })
+
+  it('inspects only on demand and transfers the reviewed decisions after explicit naming', async () => {
+    const { manageProject, legacyProject, prepareDraft } = show()
+    click(zh.manageLinks)
+    expect(legacyProject).not.toHaveBeenCalled()
+    await act(async () => { click(zh.importRecord) })
+    const doc = page.current!.document
+    expect(legacyProject).toHaveBeenCalledWith({ workspaceId: workspace.workspaceId, sessionId: SESSION }, expect.any(AbortSignal))
+    expect(manageProject).not.toHaveBeenCalled()
+    const input = doc.querySelector('[role="dialog"] input')!
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, 'Imported')
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    await act(async () => { click(zh.importAction, doc) })
+    expect(manageProject).toHaveBeenCalledWith({
+      action: 'import', sessionId: SESSION, workspaceId: workspace.workspaceId, mode: 'decisions', title: 'Imported',
+      source: { sourceId: 'a'.repeat(64), digest: 'b'.repeat(64) },
+    }, expect.any(AbortSignal))
+    expect(prepareDraft).not.toHaveBeenCalled()
+  })
+
+  it('compares exactly two frozen versions and cites only a published report in a different linked project', async () => {
+    const { manageProject, read, prepareDraft } = show()
+    click(zh.versions)
+    const doc = page.current!.document
+    click(zh.compareVersions, doc)
+    expect(read).toHaveBeenCalledWith(expect.stringContaining('/commit/' + commitId))
+    expect(read).toHaveBeenCalledWith(expect.stringContaining('/commit/d0438f52-8a60-4801-bd81-9201c56cd681'))
+    expect(manageProject).not.toHaveBeenCalled()
+    click(zh.compareBack, doc)
+    click(zh.citeVersion, doc)
+    const [source, target] = doc.querySelectorAll('select')
+    expect(source!.options).toHaveLength(1)
+    expect(target!.options).toHaveLength(2)
+    act(() => {
+      target!.value = routing.projectId
+      target!.dispatchEvent(new Event('change', { bubbles: true }))
+    })
+    await act(async () => { click(zh.citeSave, doc) })
+    expect(manageProject).toHaveBeenCalledWith({
+      action: 'reference', sessionId: SESSION, workspaceId: workspace.workspaceId, projectId: routing.projectId, revision: routing.revision,
+      sourceRevision: support.revision, reference: { sourceId: support.projectId, sourceCommit: source!.value, purpose: 'review' },
+    }, expect.any(AbortSignal))
+    expect(prepareDraft).not.toHaveBeenCalled()
   })
 
   it('leaves a removed or ambiguous destination unselected and does not fall back from a missing result', () => {
@@ -268,6 +318,32 @@ describe('Training page', () => {
     renderTab(() => live({ ...ready, runs: [] }), { revision: 3, params: { sessionId: SESSION, training: { projectId, version: 3 } } })
     expect(container.textContent).toContain(zh.noVersionRun)
     expect(container.textContent).toContain(ready.project.goal)
+  })
+
+  it('separates teacher review, internal agreement and a blocked independent evaluation', () => {
+    const draft = vi.fn<PrepareDraft>(() => 'added')
+    const teacher = { model: 'teacher/v1', sourceDigest: 'a'.repeat(64), callDigest: 'b'.repeat(64) }
+    renderTab(() => live({ ...ready, learning: teacher, runs: [] }), { prepareDraft: draft })
+    click(zh.learningAllow)
+    expect(draft.mock.calls[0]?.[0]).toContain('第 3 版')
+    expect(container.textContent).toContain(zh.learningReview)
+    expect(container.textContent).not.toContain(zh.learningAccepted)
+    const learning = {
+      ...teacher, gate: { field: 'status', falsePositive: 'paid', maxErrors: 0 },
+      review: { decision: 'accept', reason: 'Examples checked', sampleSize: 3 },
+      evaluation: {
+        run: 'run-1', weights: 'c'.repeat(64), inference: 'd'.repeat(64), scoring: 'e'.repeat(64),
+        matched: 100, rows: 36, whole: { baseline: 21, candidate: 11 }, fields: [{ field: 'status', baseline: 21, candidate: 11 }],
+        critical: { eligible: 24, baseline: 3, candidate: 5 }, verdict: 'blocked',
+      },
+    } as const
+    const selected = { ...historical, acceptance: { ...historical.acceptance!, limits: [], verdict: 'met' as const } }
+    renderTab(() => live({ ...previous, selected, learning }))
+    const text = container.textContent ?? ''
+    for (const label of [zh.learningAccepted, zh.independentAssessment, zh.learningBlocked, zh.learningEvidence,
+      zh.learningInternal, '内部验收 · 达标']) expect(text).toContain(label)
+    expect(text).not.toContain('综合判定')
+    expect(container.querySelector('table strong')?.textContent).toBe('5')
   })
 
   it('combines only the sole matching condition with the main measure', () => {
@@ -803,6 +879,13 @@ it('publishes an action on a successful training turn through live updates and r
     expect(container.textContent).toBe('查看第 2 版任务书')
 
     const exact = { eidolonTraining: { ...firstTarget, ignored: 'not for display' } }
+    for (const tool of ['train_review', 'train_verify']) {
+      model.replaceWindow([at(1, 'turn/start', { turn: 1 }), call(2, 'audit', tool), result(3, 'audit', false, exact)], false)
+      model.flush()
+      view()
+      click('run-1')
+      expect(openTraining).toHaveBeenLastCalledWith(firstTarget)
+    }
     const linked = [...earlier, result(7, 'brief', false, exact), call(8, 'inspect', 'train_status'), result(9, 'inspect', false, exact)]
     model.replaceWindow(linked, false)
     model.flush()

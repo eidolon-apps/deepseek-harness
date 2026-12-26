@@ -11,6 +11,7 @@ import type { EidolonTrainingProject, EidolonTrainingReport, EidolonTrainingRun,
 import type {} from '@deepseek-ai/dsh-working-directory/types'
 import { StartMenu, Starters, Preferences } from './Playground.tsx'
 import { Plan } from './Plan.tsx'
+import { Learning } from './Learning.tsx'
 import type { PrepareDraft } from './draft.ts'
 import type { NS } from './locales.ts'
 import { ErrorReview, type ReviewActions } from './ErrorReview.tsx'
@@ -62,7 +63,7 @@ function Brief({ project, t }: Copy & { project: EidolonTrainingProject }) {
   </section>
 }
 
-function Report({ label, report, t }: Copy & { label: string; report: EidolonTrainingReport }) {
+function Report({ label, report, t, synthetic }: Copy & { label: string; report: EidolonTrainingReport; synthetic: boolean }) {
   const { rows, verdict, metric, value, errors, of, limits } = report
   const [only] = limits
   const sameMeasure = limits.length === 1 && only?.isMain === true && only.metric === metric
@@ -70,7 +71,7 @@ function Report({ label, report, t }: Copy & { label: string; report: EidolonTra
   return <section className={css.report}>
     <div className={css.row}>
       <h4 className={css.heading}>{label}</h4>
-      <Tag tone={VERDICT[verdict]}>{t('verdict', { verdict: t(verdict) })}</Tag>
+      <Tag tone={VERDICT[verdict]}>{t(synthetic ? 'learningVerdict' : 'verdict', { verdict: t(verdict) })}</Tag>
     </div>
     <div className={css.row}>
       <span className={css.label}>{t(metric)}</span>
@@ -90,7 +91,7 @@ function Report({ label, report, t }: Copy & { label: string; report: EidolonTra
   </section>
 }
 
-function RunDetails({ run, t }: Copy & { run: EidolonTrainingRunDetail }) {
+function RunDetails({ run, t, synthetic }: Copy & { run: EidolonTrainingRunDetail; synthetic: boolean }) {
   const { stage, status, seconds, created, acceptance, baseline, selfTest, acceptanceUse } = run
   const showStage = stage !== undefined && stage !== 'unreachable'
   const date = new Date(created)
@@ -104,11 +105,11 @@ function RunDetails({ run, t }: Copy & { run: EidolonTrainingRunDetail }) {
     {stage === 'unreachable' && <FailureNotice message={t('unreachable')} role="status" />}
     <time className={css.label} dateTime={created}>{Number.isNaN(date.valueOf()) ? created : date.toLocaleString()}</time>
     <Limits limits={run} t={t} />
-    {acceptance && <Report label={t('acceptance')} report={acceptance} t={t} />}
+    {acceptance && <Report label={t(synthetic ? 'learningInternal' : 'acceptance')} report={acceptance} t={t} synthetic={synthetic} />}
     {!acceptance && <div className={css.label}>{t('noReport')}</div>}
     {acceptanceUse !== undefined && <div className={css.label}>{t('acceptanceUse', { count: acceptanceUse })}</div>}
-    {baseline && <Report label={t('baseline')} report={baseline} t={t} />}
-    {selfTest && <Report label={t('selfTest')} report={selfTest} t={t} />}
+    {baseline && <Report label={t('baseline')} report={baseline} t={t} synthetic={synthetic} />}
+    {selfTest && <Report label={t('selfTest')} report={selfTest} t={t} synthetic={synthetic} />}
   </>
 }
 
@@ -149,7 +150,7 @@ export function TrainingTitle({ t }: PropsRuntime<'sidebar.right.pane.tab.title'
  * @returns the current workspace, or nothing in a hidden tab.
  */
 export function TrainingTab({ useTabInfo, useProjection, sessionId, useResource, refresh, retryPage, appendFeedback,
-  useInput, useSessions, manageProject, refreshProjects, startSession, openSession, prepareDraft, t }: Props) {
+  useInput, useSessions, legacyProject, manageProject, refreshProjects, startSession, openSession, prepareDraft, t }: Props) {
   const { tab } = useTabInfo()
   const directory = useProjection('workingDirectory')
   const host = useProjection('workingDirectoryHost')
@@ -157,7 +158,7 @@ export function TrainingTab({ useTabInfo, useProjection, sessionId, useResource,
   const scope = JSON.stringify([directory, host])
   const { params, revision } = tab.navigation
   return <TrainingWorkspace key={JSON.stringify([sessionId, scope, revision])} directory={scope}
-    useInput={useInput} useSessions={useSessions} manageProject={manageProject} refreshProjects={refreshProjects}
+    useInput={useInput} useSessions={useSessions} legacyProject={legacyProject} manageProject={manageProject} refreshProjects={refreshProjects}
     startSession={startSession} openSession={openSession} prepareDraft={prepareDraft} initial={navigationTarget(sessionId, params)} sessionId={sessionId} useResource={useResource} refresh={refresh}
     retryPage={retryPage} appendFeedback={appendFeedback} t={t} />
 }
@@ -233,13 +234,14 @@ function RecordView({ directory, target, sessionId, useResource, refresh, retryP
       choose={choose} prepareDraft={prepareDraft} />}
     {writable && !target?.itemId && <Preferences t={t} prepareDraft={prepareDraft} />}
     {value.state === 'ready' && !target?.plan && !target?.itemId &&
-      <TrainingHistory value={value} address={address} target={target} choose={choose} live={writable && status === 'live'}
+      <TrainingHistory value={value} address={address} target={target} choose={choose} live={writable && status === 'live'} prepareDraft={prepareDraft}
         t={t} sessionId={sessionId} useResource={useResource} retryPage={retryPage} appendFeedback={appendFeedback} />}
   </div>
 }
 
-function TrainingHistory({ value, address, target, choose, live, t, sessionId, useResource, retryPage, appendFeedback }:
+function TrainingHistory({ value, address, target, choose, live, t, sessionId, useResource, retryPage, appendFeedback, prepareDraft }:
   Pick<WorkspaceProps, 'sessionId' | 'useResource' | 't'> & ReviewActions & {
+    prepareDraft: PrepareDraft
     value: Extract<EidolonTrainingSnapshot, { state: 'ready' }>
     address: string
     target: Selection
@@ -257,7 +259,10 @@ function TrainingHistory({ value, address, target, choose, live, t, sessionId, u
         <RunMenu runs={runs} selected={selected} t={t}
           choose={run => { choose({ projectId: project.id, runId: run.id, version: run.version }) }} />
       </div>}
-      {selected && <RunDetails run={selected} t={t} />}
+      {value.learning && <Learning key={address} data={value.learning} project={project} t={t}
+        completed={selected?.version === project.version && selected.status === 'done'}
+        prepareDraft={live && project.version === project.latestVersion ? prepareDraft : undefined} />}
+      {selected && <RunDetails run={selected} t={t} synthetic={!!value.learning && selected.version === project.version} />}
       {review && <ErrorReview key={targetKey(review)} recordAddress={address} sessionId={sessionId} target={review} useResource={useResource}
         retryPage={retryPage} appendFeedback={appendFeedback} t={t} />}
       {!selected && <div className={css.label} role="status">{t(target ? 'noVersionRun' : 'noRuns')}</div>}
