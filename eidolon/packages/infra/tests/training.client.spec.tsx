@@ -15,10 +15,12 @@ import type { SessionEvent, SessionId } from '@deepseek-ai/dsh-session/types'
 import { RemoteError, type RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
 import { ErrorPages, errorsAddress, feedbackFor, type AppendFeedback } from '../src/client/feedback.ts'
 import { TrainingTab } from '../src/client/TrainingTab.tsx'
+import { draftFor, type PrepareDraft } from '../src/client/draft.ts'
+import { TrainingHero } from '../src/client/Playground.tsx'
 import { trainingTurn, TrainingAction, type TrainingActionInjected } from '../src/client/TrainingAction.tsx'
 import { zh, en } from '../src/client/locales.ts'
 import { TrainingResources, trainingAddress } from '../src/client/resource.ts'
-import type { EidolonTrainingProjectId, EidolonTrainingRunDetail, EidolonTrainingSnapshot } from '../src/shared/training.ts'
+import type { EidolonPlan, EidolonTrainingProjectId, EidolonTrainingRunDetail, EidolonTrainingSnapshot, EidolonWorkId } from '../src/shared/training.ts'
 import type { clientModules } from './client-modules.ts'
 
 const page = vi.hoisted(() => ({ current: undefined as ReturnType<typeof clientModules> | undefined }))
@@ -78,11 +80,13 @@ afterAll(async () => { await page.current?.dispose() })
 
 function renderTab(read: (address: string) => View, options: {
   page?: (address: string) => ResourceSnapshot<ResourceProtocolMap['eidolon-training-errors']>; append?: AppendFeedback
+  prepareDraft?: PrepareDraft
   lang?: typeof zh; sessionId?: SessionId; directory?: string; revision?: number; visible?: boolean; params?: unknown
 } = {}) {
   const refresh = vi.fn()
   const props = {
     sessionId: options.sessionId ?? SESSION, refresh, t: translate(options.lang ?? zh), appendFeedback: options.append, retryPage: vi.fn(),
+    prepareDraft: options.prepareDraft,
     useResource: (address: string) => address.startsWith('dsh-resource://eidolon-training-errors/') ? options.page?.(address) : read(address),
     useProjection: (key: string) => key === 'workingDirectory' ? options.directory ?? '/first' : null,
     useTabInfo: () => ({ tab: { visible: options.visible ?? true, navigation: { revision: options.revision ?? 1, params: options.params } } }),
@@ -207,6 +211,137 @@ function observable<T>(value: T) {
 
 const connection = () => observable<ConnectionGeneration | undefined>({ id: 1, host: { home: '/home' } })
 const empty = { ok: true, value: { state: 'empty' } } as const
+
+const first = 'input_check' as EidolonWorkId
+const next = 'review' as EidolonWorkId
+const plan: EidolonPlan = {
+  revision: 3, projectId, goal: 'Compare current results',
+  items: [
+    {
+      id: first, version: 2, title: 'Check the inputs', question: 'Which inputs changed?', why: 'Detect drift',
+      unit: 'row', files: ['private.csv'], criteria: 'Check each revision', method: 'Audit', model: 'Existing model',
+      deliverable: 'data', selected: false, status: 'proposed', missing: [], dependsOn: [],
+    },
+    {
+      id: next, version: 1, title: 'Compare results', question: 'Does this match?', criteria: 'Same references',
+      unit: 'example', files: [], deliverable: 'baseline', selected: true, status: 'blocked', missing: ['files'], dependsOn: [first],
+    },
+    {
+      id: first, version: 1, title: 'Original check', question: 'What changed?', unit: 'case', files: [],
+      criteria: 'Count differences', deliverable: 'baseline', selected: false, status: 'done', missing: [], dependsOn: [],
+      report: {
+        run: 'report-1', rows: 12_007, kept: 12_002, duplicates: 2, conflicts: 2, missing: 1, reloaded: true,
+        compared: 12_002, correct: 11_402, wrong: 600, volume: 'vol', path: 'path', indexPath: 'index.jsonl', digest: 'digest',
+      },
+    },
+  ],
+}
+const currentPlan = { state: 'empty', plan } as const
+
+describe('Playground', () => {
+  it('offers six localized draft starts and opens the workspace independently', () => {
+    const openWorkspace = vi.fn()
+    const prepareDraft = vi.fn<PrepareDraft>().mockReturnValue('added')
+    const props = { t: translate(zh), sessionId: SESSION, prepareDraft, openWorkspace } as ComponentProps<typeof TrainingHero>
+    act(() => { root.render(<TrainingHero {...props} />) })
+    const entries = [
+      [zh.define, zh.definePrompt], [zh.prepare, zh.preparePrompt], [zh.compare, zh.comparePrompt],
+      [zh.improve, zh.improvePrompt], [zh.reproduce, zh.reproducePrompt], [zh.deliver, zh.deliverPrompt],
+    ] as const
+    for (const [label, prompt] of entries) {
+      click(zh.start)
+      click(label, page.current?.document)
+      expect(prepareDraft).toHaveBeenLastCalledWith(prompt)
+    }
+    expect(openWorkspace).not.toHaveBeenCalled()
+    click(zh.start)
+    click(zh.openPlayground, page.current?.document)
+    expect(openWorkspace).toHaveBeenCalledOnce()
+    expect(prepareDraft).toHaveBeenCalledTimes(6)
+  })
+
+  it('keeps scope edits through a refresh, previews only ids and resets them on revision changes', () => {
+    const confirm = vi.fn(() => 'added' as const)
+    const prepareDraft = vi.fn<PrepareDraft>(prompt => ({ prompt, confirm }))
+    const read = () => live(structuredClone(currentPlan))
+    renderTab(read, { prepareDraft })
+    expect(container.textContent).toContain('Detect drift')
+    expect(container.textContent).toContain('需要 Check the inputs')
+    expect(container.textContent).toContain('待补充 · 源文件')
+    const boxes = () => [...container.querySelectorAll<HTMLInputElement>('input[type=checkbox]')]
+    expect(boxes()).toHaveLength(2)
+    act(() => { for (const box of boxes()) box.click() })
+    expect(prepareDraft).not.toHaveBeenCalled()
+    renderTab(read, { prepareDraft })
+    expect(boxes().map(box => box.checked)).toEqual([true, false])
+    expect(container.textContent).toContain(zh.willSelect)
+    expect(container.textContent).toContain(zh.willRemove)
+    click(zh.previewScope)
+    const [prompt] = prepareDraft.mock.calls[0]!
+    expect(prompt).toMatchInlineSnapshot(`
+      "请只更新第 3 版方案的选择，保留以下任务编号和版本，取消其余选择。如版本已变，请先和我核对。仅更新方案，不执行、不训练、不发布。
+      input_check · 第 2 版"
+    `)
+    click(zh.cancel, page.current?.document)
+    expect(confirm).not.toHaveBeenCalled()
+    click(zh.previewScope)
+    click(zh.append, page.current?.document)
+    expect(confirm).toHaveBeenCalledOnce()
+    renderTab(() => live({ state: 'empty', plan: { ...plan, revision: 4 } }), { prepareDraft })
+    expect(boxes().map(box => box.checked)).toEqual([false, true])
+    expect(container.textContent).not.toContain(zh.willSelect)
+  })
+
+  it('shows the exact historical result and refuses a replaced plan or version', () => {
+    const read = () => live(currentPlan)
+    const params = { sessionId: SESSION, training: { projectId, itemId: first, version: 1 } }
+    renderTab(read, { params })
+    expect(container.textContent).toContain('Original check')
+    expect(container.textContent).toContain('600 / 12,002 条与参考不一致（5.0%）')
+    expect(container.textContent).toContain('与参考一致 11,402 条')
+    expect(container.textContent).toContain('index.jsonl')
+    expect(container.querySelector('input[type=checkbox]')).toBeNull()
+    expect(container.textContent).not.toContain('Check the inputs')
+    const item = plan.items[2]!
+    renderTab(() => live({ ...currentPlan, plan: { ...plan, items: [
+      { ...item, report: { ...item.report!, wrong: 0, correct: 0, compared: 0, kept: 0, rows: 5 } },
+    ] } }), { params, lang: en })
+    expect(container.textContent).toContain(en.unmeasured)
+    expect(container.textContent).not.toContain('%')
+    renderTab(read, { revision: 2, params: { sessionId: SESSION, training: { projectId, plan: true, version: 2 } } })
+    expect(container.textContent).toContain('无法打开第 2 版方案')
+    expect(container.textContent).not.toContain(plan.goal)
+    click(zh.current)
+    expect(container.textContent).toContain(plan.goal)
+    renderTab(read, { revision: 3, params: { sessionId: SESSION, training: { ...params.training, runId: 'run-1' } } })
+    expect(container.textContent).toContain(zh.mismatch)
+  })
+
+  it('watches report jobs without any classifier project and sends only project identity to the Host', async () => {
+    const snapshot = vi.fn(async () => ({ ok: true, value: currentPlan } as const))
+    const source = new TrainingResources({ snapshot }, connection())
+    const controller = new AbortController()
+    const address = trainingAddress(SESSION, 'scope', { projectId, itemId: first, version: 2 })
+    const roster = observable<JobsSnapshot>({ rows: {}, observed: {} })
+    const dispose = source.watch({ state: roster, watchRows: () => () => {} })
+    const stream = source.open(address, controller)[Symbol.asyncIterator]()
+    await stream.next()
+    expect(snapshot).toHaveBeenCalledWith({ sessionId: SESSION, projectId }, expect.any(AbortSignal))
+    const job: JobView = { id: 'report-1' as JobView['id'], kind: 'report', label: 'Report', startedAt: 5,
+      status: 'running', output: { total: 0, earliest: 0 } }
+    const update = stream.next()
+    roster.set({ rows: { [SESSION]: [job] }, observed: {} })
+    await update
+    expect(snapshot).toHaveBeenCalledTimes(2)
+    source.refreshFromChat(SESSION, { projectId, version: 3, plan: true })
+    await stream.next()
+    expect(snapshot).toHaveBeenCalledTimes(3)
+    controller.abort()
+    await stream.next()
+    expect(roster.listeners.size).toBe(0)
+    dispose()
+  })
+})
 
 describe('Training resource', () => {
   it('drops late results after a disconnect, refreshes after reconnect and releases on close', async () => {
@@ -358,6 +493,7 @@ describe('Self-test review', () => {
     const generation = connection()
     const mounted = observable<SessionId | undefined>(SESSION)
     const held = observable({ status: 'live', value: page(0) })
+    const scope = observable({ status: 'live', value: currentPlan })
     const selfTestErrors = vi.fn(async ({ offset }: { offset: number }):
       Promise<RemoteResult<ResourceProtocolMap['eidolon-training-errors']>> => ({ ok: true, value: page(offset) }))
     const session = {
@@ -368,7 +504,7 @@ describe('Self-test review', () => {
     let binding: typeof current | undefined = current
     const noop = () => () => {}
     ctx.provide('remote', { eidolonTraining: { selfTestErrors } })
-    ctx.provide('resources', { source: () => held })
+    ctx.provide('resources', { source: (address: string) => address === 'scope' ? scope : held })
     ctx.provide('sidebarRight', { mounted })
     ctx.provide('sessions', {
       sessionOf: () => session, binding: () => binding, retainInfo: () => observable({ retainedBy: { mainView: 1 } }),
@@ -383,6 +519,31 @@ describe('Self-test review', () => {
       await vi.waitFor(() => { expect(ctx.get('conversation')).toBeDefined() })
       const input = ctx.get('conversation')!.input
       const editor = input.for(ctx)
+      const prepare = draftFor(ctx, SESSION, generation)
+      expect(prepare(zh.definePrompt)).toBe('added')
+      expect(editor.state.getSnapshot().draft).toBe(zh.definePrompt)
+      expect(prepare(zh.definePrompt)).toBe('duplicate')
+      editor.setDraft('First draft')
+      const pending = prepare(zh.preparePrompt)
+      expect(editor.state.getSnapshot().draft).toBe('First draft')
+      if (typeof pending === 'string') throw new Error('No append preview')
+      editor.setDraft('Edited before confirming')
+      expect(pending.confirm()).toBe('added')
+      expect(editor.state.getSnapshot().draft).toBe('Edited before confirming\n' + zh.preparePrompt)
+      const changed = prepare(zh.comparePrompt)
+      if (typeof changed === 'string') throw new Error('No selection preview')
+      binding = { ...current }
+      expect(changed.confirm()).toBe('draftBlocked')
+      binding = current
+      const selection = { projectId, revision: plan.revision, address: 'scope' }
+      const refreshed = prepare('Select first item', selection)
+      const outdated = prepare('Remove every selection', selection)
+      if (typeof refreshed === 'string' || typeof outdated === 'string') throw new Error('No plan preview')
+      scope.set({ status: 'live', value: structuredClone(currentPlan) })
+      expect(refreshed.confirm()).toBe('added')
+      scope.set({ status: 'live', value: { ...currentPlan, plan: { ...plan, revision: plan.revision + 1 } } })
+      expect(outdated.confirm()).toBe('draftBlocked')
+      expect(editor.state.getSnapshot().draft).not.toContain('Remove every selection')
       editor.setDraft('Existing draft')
       const add = feedbackFor(ctx, SESSION, generation)
       const append = (prompt: string) => add({ prompt, target: firstTarget, recordAddress: 'record', offset: 0,
@@ -511,6 +672,21 @@ it('publishes an action on a successful training turn through live updates and r
     model.flush()
     view()
     expect(container.textContent).toBe('')
+    const proposal = { projectId, version: 3, plan: true }
+    const work = { projectId, version: 1, itemId: first }
+    model.replaceWindow([
+      at(1, 'turn/start', { turn: 1 }),
+      call(2, 'plan', 'train_plan'), result(3, 'plan', false, { eidolonTraining: proposal }),
+      call(4, 'report', 'train_report'), result(5, 'report', false, { eidolonTraining: work }),
+    ], false)
+    model.flush()
+    view()
+    click('查看训练记录（2）')
+    click('查看第 3 版方案', page.current?.document)
+    expect(openTraining).toHaveBeenLastCalledWith(proposal)
+    click('查看训练记录（2）')
+    click('查看 input_check · 第 1 版结果', page.current?.document)
+    expect(openTraining).toHaveBeenLastCalledWith(work)
   } finally {
     await ctx.fiber.dispose()
   }
@@ -616,7 +792,8 @@ it('tracks the active Host training plugin and clears even a held tab on hot dis
     list.mockResolvedValue(active)
     ctx.emit('connection/reset')
     await vi.waitFor(() => { expect(register).toHaveBeenCalledTimes(2) })
-    expect(slots.size).toBe(3)
+    expect(slots.has('conversation.hero.options')).toBe(true)
+    expect(slots.size).toBe(4)
     expect(remote.snapshot).toHaveBeenCalledTimes(2)
     release()
     const afterUnload = Promise.withResolvers<typeof active>()

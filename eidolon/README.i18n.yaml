@@ -3,17 +3,20 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write eidolon/README.md
 /eidolon-on-dsh:
-  en: 44e81db9e2cb6961
-  zh: fd81a224d7039b11
+  en: 6d2054ad0b0a7413
+  zh: 054dd2d274780c43
 /eidolon-on-dsh/contents:
-  en: 4b64be39cec7fd71
-  zh: f0720dff99c7392c
+  en: 78883c828bc655a8
+  zh: aa72dae82ef62e99
 /eidolon-on-dsh/develop:
-  en: a45f01b7b1a5c3c6
+  en: fa4281eaeda10daa
   zh: f3f7ad710e412a73
-/eidolon-on-dsh/try-a-plugin-in-dsh:
-  en: 5d65a9e7f58deff6
+/eidolon-on-dsh/try-the-plugin-in-dsh:
+  en: d9c3fce2836a0092
   zh: bed86600e8c536c7
+/eidolon-on-dsh/verify-a-development-site:
+  en: 5fe7b80d227e386a
+  zh: 12de27a2d7341211
 /eidolon-on-dsh/merge-a-new-dsh-version:
   en: 342abe26499b6af6
   zh: ae622932644f10fc

@@ -6,11 +6,69 @@ import type { SessionId } from '@deepseek-ai/dsh-session/types'
 /** Identifies this project's record in its original directory without exposing a filesystem path. */
 export type EidolonTrainingProjectId = Branded<'EidolonTrainingProjectId'>
 
+/** Stable name within a project's plan. Each item has its own sequence of versions. */
+export type EidolonWorkId = Branded<'EidolonWorkId'>
+
+/** Aggregate counts and location of a remotely reloaded data version. Baselines compare existing predictions. */
+export interface EidolonWorkReport {
+  readonly run: string
+  readonly inputs?: readonly string[]
+  readonly implementation?: string
+  readonly seconds?: number
+  readonly volume: string
+  readonly path: string
+  readonly indexPath?: string
+  readonly digest: string
+  readonly rows: number
+  readonly kept: number
+  readonly duplicates: number
+  readonly conflicts: number
+  readonly missing: number
+  readonly correct?: number
+  readonly compared?: number
+  readonly wrong?: number
+  readonly reloaded: boolean
+}
+
+/** One independently deliverable version. Only the latest version can be selected. */
+export interface EidolonWorkItem {
+  readonly id: EidolonWorkId
+  readonly version: number
+  readonly title: string
+  readonly question: string
+  readonly unit: string
+  readonly criteria: string
+  readonly why?: string
+  readonly method?: string
+  readonly model?: string
+  readonly files: readonly string[]
+  readonly input?: readonly string[]
+  readonly answer?: string
+  readonly current?: string
+  readonly run?: string
+  readonly dependsOn: readonly EidolonWorkId[]
+  readonly deliverable: 'standard' | 'data' | 'baseline'
+  readonly selected: boolean
+  readonly missing: readonly string[]
+  readonly status: 'proposed' | 'blocked' | 'ready' | 'running' | 'pending' | 'done' | 'failed' | 'stopped'
+  readonly report?: EidolonWorkReport
+}
+
+/** Current items in proposal order, then past versions and reports newest first. */
+export interface EidolonPlan {
+  readonly projectId: EidolonTrainingProjectId
+  readonly revision: number
+  readonly goal: string
+  readonly items: readonly EidolonWorkItem[]
+}
+
 /** Destination attached to a successful tool's presentation metadata. */
 export interface EidolonTrainingTarget {
   readonly projectId: EidolonTrainingProjectId
   readonly version: number
   readonly runId?: string
+  readonly plan?: true
+  readonly itemId?: EidolonWorkId
 }
 
 /** An unqualified request opens the current project. Historical selections require its exact projectId. */
@@ -82,9 +140,11 @@ export interface EidolonTrainingRunDetail extends EidolonTrainingRun {
 
 /** Newest runs first. No selection when the project has no such run. */
 export type EidolonTrainingSnapshot =
-  | { readonly state: 'empty' | 'forbidden' | 'unavailable' | 'mismatch' }
+  | { readonly state: 'forbidden' | 'unavailable' | 'mismatch' }
+  | { readonly state: 'empty'; readonly plan?: EidolonPlan }
   | {
     readonly state: 'ready'
+    readonly plan?: EidolonPlan
     readonly project: EidolonTrainingProject
     readonly runs: readonly EidolonTrainingRun[]
     readonly selected?: EidolonTrainingRunDetail

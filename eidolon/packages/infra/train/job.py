@@ -27,12 +27,24 @@ class Failed(Exception):
         self.reason, self.detail = reason, detail
 
 
-def run(order):
-    """The one function of the app. The result also stays in the volume, because call results expire."""
+def acknowledge(order):
+    """Persist a remote receipt before processing rows, even if the submitter lost its response."""
     import modal
 
+    if modal.is_local():
+        raise RuntimeError("Eidolon jobs require an Infra container")
+    out = Path(RESULTS) / order["run"]
+    out.mkdir(parents=True, exist_ok=True)
     volume = modal.Volume.from_name(order["volume"])
-    return execute(order, Path("/job"), Path(RESULTS) / order["run"], volume.commit)
+    _write(out / "receipt.json", {"call": modal.current_function_call_id(), "nonce": order["nonce"]})
+    volume.commit()
+    return out, volume
+
+
+def run(order):
+    """The result also stays in the volume, because call results expire."""
+    out, volume = acknowledge(order)
+    return execute(order, Path("/job"), out, volume.commit)
 
 
 def execute(order, job, out, commit):
@@ -43,6 +55,8 @@ def execute(order, job, out, commit):
     except Failed as error:
         result = {"error": error.reason, "detail": error.detail}
     result["seconds"] = round(state.used())
+    if "nonce" in order:
+        result["nonce"] = order["nonce"]
     _write(out / "result.json", result)
     commit()
     return result

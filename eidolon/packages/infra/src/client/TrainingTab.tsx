@@ -7,8 +7,11 @@ import {
 import type {} from '@deepseek-ai/dsh-client-ui-session/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
-import type { EidolonTrainingProject, EidolonTrainingReport, EidolonTrainingRun, EidolonTrainingRunDetail, EidolonTrainingTarget } from '../shared/training.ts'
+import type { EidolonTrainingProject, EidolonTrainingReport, EidolonTrainingRun, EidolonTrainingRunDetail, EidolonTrainingSnapshot, EidolonTrainingTarget } from '../shared/training.ts'
 import type {} from '@deepseek-ai/dsh-working-directory/types'
+import { StartMenu, Starters, Preferences } from './Playground.tsx'
+import { Plan } from './Plan.tsx'
+import type { PrepareDraft } from './draft.ts'
 import type { NS } from './locales.ts'
 import { ErrorReview, type ReviewActions } from './ErrorReview.tsx'
 import { matchesTarget, navigationTarget, targetKey } from './target.ts'
@@ -18,6 +21,7 @@ import css from './TrainingTab.module.css'
 type Copy = PropsLocale<typeof NS>
 /** Requests another snapshot of an already-held address. */
 export interface TrainingInjected extends ReviewActions {
+  prepareDraft: PrepareDraft
   refresh(address: string): void
 }
 
@@ -141,7 +145,7 @@ export function TrainingTitle({ t }: PropsRuntime<'sidebar.right.pane.tab.title'
  * @param props - Session scope, resource hook, manual refresh and locale.
  * @returns the current workspace, or nothing in a hidden tab.
  */
-export function TrainingTab({ useTabInfo, useProjection, sessionId, useResource, refresh, retryPage, appendFeedback, t }: Props) {
+export function TrainingTab({ useTabInfo, useProjection, sessionId, useResource, refresh, retryPage, appendFeedback, prepareDraft, t }: Props) {
   const { tab } = useTabInfo()
   const directory = useProjection('workingDirectory')
   const host = useProjection('workingDirectoryHost')
@@ -149,7 +153,7 @@ export function TrainingTab({ useTabInfo, useProjection, sessionId, useResource,
   const scope = JSON.stringify([directory, host])
   const { params, revision } = tab.navigation
   return <TrainingWorkspace key={JSON.stringify([sessionId, scope, revision])} directory={scope}
-    initial={navigationTarget(sessionId, params)} sessionId={sessionId} useResource={useResource} refresh={refresh}
+    prepareDraft={prepareDraft} initial={navigationTarget(sessionId, params)} sessionId={sessionId} useResource={useResource} refresh={refresh}
     retryPage={retryPage} appendFeedback={appendFeedback} t={t} />
 }
 
@@ -163,15 +167,15 @@ function TrainingWorkspace({ initial, ...props }: WorkspaceProps & { initial: Se
   return <RecordView {...props} target={target} choose={select} current={current} />
 }
 
-function Mismatch({ t, current }: Copy & { current(): void }) {
+function Mismatch({ t, current, planVersion }: Copy & { current(): void; planVersion?: number | undefined }) {
   return <div className={css.center}>
-    <FailureNotice message={t('mismatch')} role="status" />
+    <FailureNotice message={planVersion ? t('planChanged', { version: planVersion }) : t('mismatch')} role="status" />
     <Button size="sm" variant="outline" onClick={current}>{t('current')}</Button>
   </div>
 }
 
 /** Resolve the matching brief and run together. Never fall back across projects or versions. */
-function RecordView({ directory, target, sessionId, useResource, refresh, retryPage, appendFeedback, t, current, choose }:
+function RecordView({ directory, target, sessionId, useResource, refresh, retryPage, appendFeedback, prepareDraft, t, current, choose }:
   WorkspaceProps & { target: Selection; current(): void; choose(target: EidolonTrainingTarget): void }) {
   const address = trainingAddress(sessionId, directory, target)
   const { value, status } = useResource<'eidolon-training'>(address)
@@ -179,39 +183,60 @@ function RecordView({ directory, target, sessionId, useResource, refresh, retryP
   if (status === 'loading') return <div className={css.center} role="status" aria-label={t('loading')}>
     <IconLoadingOutlineRegular className={css.spinner} size={20} />
   </div>
-  const wrongTarget = target && value?.state === 'ready' && !matchesTarget(target, value)
-  if (value?.state === 'mismatch' || (target && value?.state === 'empty') || wrongTarget) {
-    return <Mismatch t={t} current={current} />
+  const available = value?.state === 'ready' || value?.state === 'empty'
+  if (value?.state === 'mismatch' || (target && available && !matchesTarget(target, value))) {
+    return <Mismatch t={t} current={current} planVersion={target?.plan ? target.version : undefined} />
   }
-  if (!value || (status === 'failed' && value.state !== 'ready') || value.state === 'unavailable' || value.state === 'forbidden' || value.state === 'disconnected') {
-    const message = value && status !== 'failed' ? t(value.state) : t('failed')
+  if (!available || (status === 'failed' && value.state === 'empty' && !value.plan)) {
+    const message = value && !available && status !== 'failed' ? t(value.state) : t('failed')
     return <div className={css.center}>
       <FailureNotice message={message} retryLabel={t('retry')} onRetry={reload}
         retryDisabled={value?.state === 'disconnected'} />
       {target && <Button size="sm" onClick={current}>{t('current')}</Button>}
     </div>
   }
-  if (value.state !== 'ready') return <div className={css.center}>
-    <IconGaugeOutlineRegular size={28} />
-    <h3 className={css.heading}>{t('empty')}</h3>
-    <div className={css.label}>{t('emptyHint')}</div>
-    <Button size="sm" variant="outline" onClick={reload}>{t('refresh')}</Button>
-  </div>
-  const { project, runs, selected } = value
-  const review = status === 'live' && selected?.selfTest
-    ? { projectId: project.id, version: selected.version, runId: selected.id }
-    : undefined
+  const showPlan = !target || target.plan || target.itemId
+  const plan = showPlan && value.plan
+  const empty = value.state === 'empty' && !plan
   return <div className={css.pane}>
-    {status === 'failed' && <FailureNotice message={t('stale')} retryLabel={t('retry')} onRetry={reload} />}
-    <section className={css.group}>
-      <div className={css.row}>
-        <h3 className={css.heading}>{t('runs')}</h3>
+    <header className={css.row}>
+      <h2 className={css.title}>{t('workspace')}</h2>
+      <div className={css.actions}>
+        {!empty && <StartMenu t={t} prepareDraft={prepareDraft} />}
         <Button size="sm" icon={<IconRefreshOutlineRegular size={14} />} onClick={reload}>{t('refresh')}</Button>
       </div>
-      {(runs.length > 0 || target) && <div className={css.row}>
-        {runs.length > 0 && <RunMenu runs={runs} selected={selected} t={t}
-          choose={run => { choose({ projectId: project.id, runId: run.id, version: run.version }) }} />}
-        {target && <Button size="sm" onClick={current}>{t('current')}</Button>}
+    </header>
+    {status === 'failed' && <FailureNotice message={t('stale')} retryLabel={t('retry')} onRetry={reload} />}
+    {target && <div><Button size="sm" variant="outline" onClick={current}>{t('current')}</Button></div>}
+    {empty && <Starters t={t} prepareDraft={prepareDraft} />}
+    {plan && <Plan key={JSON.stringify([plan.projectId, plan.revision, target?.itemId, target?.version])}
+      plan={plan} address={address} live={status === 'live'} target={target} t={t}
+      choose={choose} prepareDraft={prepareDraft} />}
+    {!target?.itemId && <Preferences t={t} prepareDraft={prepareDraft} />}
+    {value.state === 'ready' && !target?.plan && !target?.itemId &&
+      <TrainingHistory value={value} address={address} target={target} choose={choose} live={status === 'live'}
+        t={t} sessionId={sessionId} useResource={useResource} retryPage={retryPage} appendFeedback={appendFeedback} />}
+  </div>
+}
+
+function TrainingHistory({ value, address, target, choose, live, t, sessionId, useResource, retryPage, appendFeedback }:
+  Pick<WorkspaceProps, 'sessionId' | 'useResource' | 't'> & ReviewActions & {
+    value: Extract<EidolonTrainingSnapshot, { state: 'ready' }>
+    address: string
+    target: Selection
+    choose(target: EidolonTrainingTarget): void
+    live: boolean
+  }) {
+  const { project, runs, selected } = value
+  const review = live && selected?.selfTest
+    ? { projectId: project.id, version: selected.version, runId: selected.id }
+    : undefined
+  return <>
+    <section className={css.group}>
+      <h3 className={css.heading}>{t('runs')}</h3>
+      {runs.length > 0 && <div className={css.row}>
+        <RunMenu runs={runs} selected={selected} t={t}
+          choose={run => { choose({ projectId: project.id, runId: run.id, version: run.version }) }} />
       </div>}
       {selected && <RunDetails run={selected} t={t} />}
       {review && <ErrorReview key={targetKey(review)} recordAddress={address} sessionId={sessionId} target={review} useResource={useResource}
@@ -219,5 +244,5 @@ function RecordView({ directory, target, sessionId, useResource, refresh, retryP
       {!selected && <div className={css.label} role="status">{t(target ? 'noVersionRun' : 'noRuns')}</div>}
     </section>
     <Brief project={project} t={t} />
-  </div>
+  </>
 }

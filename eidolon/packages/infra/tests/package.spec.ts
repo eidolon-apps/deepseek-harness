@@ -11,11 +11,11 @@ it('packs everything the installed plugin reads', () => {
   const { files } = JSON.parse(output) as { files: { path: string }[] }
   const paths = files.map(file => file.path)
   expect(paths).toEqual(expect.arrayContaining([
-    'cordis.patch.yml', 'icon.svg', 'lib/index.js', 'lib/train/index.js', 'lib/client.js',
+    'cordis.patch.yml', 'icon.svg', 'lib/index.js', 'lib/train/index.js', 'lib/train/work-tools.js', 'lib/client.js',
     'lib/types/client/index.d.ts', 'lib/shared/training.d.ts', 'lib/typert.host.js', 'lib/typert.host.d.ts',
     'lib/typert.remote-client.js', 'lib/typert.remote-client.d.ts', 'lib/typert.remote-client.d.ts.map',
     'locale/en.json', 'locale/zh.json', 'python/requirements.lock', 'skills/eidolon-infra/SKILL.md',
-    'skills/eidolon-training/SKILL.md', 'train/launch.py', 'train/job.py',
+    'skills/eidolon-training/SKILL.md', 'train/launch.py', 'train/job.py', 'train/identity.py', 'train/report.py',
   ]))
   expect(paths.filter(path => /^python\/dist\/eidolon_cli-.*\.whl$/u.test(path))).toHaveLength(1)
   expect(paths.filter(path => /^(tests|scripts|src|python\/eidolon_cli)\/|\.tsbuildinfo$/u.test(path))).toEqual([])

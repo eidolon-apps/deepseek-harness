@@ -34,6 +34,8 @@ function classify(order: Order, rows: Order['dev']): { id: number; output: strin
 export class ScriptedInfra implements Pick<EidolonInfra, 'available' | 'python'> {
   /** `start`, `follow`, and `stop` commands so far, with the order file's name. */
   readonly commands: string[] = []
+  /** Non-secret identity advertised by the CLI to approval and dispatch. */
+  readonly identity = { site: 'https://test.invalid', workspace: 'team', user: 'test-user', environment: 'dev' }
   /** Errors of the next runs, in order; a run without one succeeds. */
   faults: string[] = []
   /** While set, a submitted run waits; calling it lets the run finish. */
@@ -53,6 +55,10 @@ export class ScriptedInfra implements Pick<EidolonInfra, 'available' | 'python'>
 
   async python(argv: readonly [string, ...string[]], options: { onLine: (line: string) => void; signal: AbortSignal }): Promise<ProgramOutcome> {
     const [, command = '', path = ''] = argv
+    if (argv[0].endsWith('identity.py')) {
+      options.onLine(JSON.stringify(this.identity))
+      return { exitCode: 0, stderr: '' }
+    }
     this.commands.push(`${command} ${path.split('/').at(-1) ?? ''}`)
     const say = (stage: string, more: object = {}): void => { options.onLine(JSON.stringify({ stage, ...more })) }
     const call = path.replace(/\.json$/u, '.call')

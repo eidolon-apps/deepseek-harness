@@ -22,14 +22,15 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
 }
 
 /**
- * Address the latest run or a specific run in the tab's own Session.
+ * Item history shares the project's read. Runs request an exact brief and run.
  * @param sessionId - Session from the Sidebar slot.
  * @param directory - local cache partition only. The Host resolves the actual directory.
- * @param target - bound brief or run, absent for the current workspace.
+ * @param target - requested plan, item, brief or run, absent for the current workspace.
  * @returns the resource address.
  */
 export function trainingAddress(sessionId: SessionId, directory: string, target?: EidolonTrainingTarget): string {
   const base = PREFIX + encodeURIComponent(sessionId) + '/' + encodeURIComponent(directory)
+  if (target?.plan || target?.itemId) return base + '/' + target.projectId
   return target ? base + '/' + targetKey(target) : base
 }
 
@@ -40,6 +41,9 @@ function parseAddress(address: string): EidolonTrainingSnapshotInput | undefined
   try {
     const sessionId = decodeURIComponent(session) as SessionId
     if (projectId === undefined) return { sessionId }
+    if (version === undefined && /^[0-9a-f]{64}$/u.test(projectId)) {
+      return { sessionId, projectId: projectId as EidolonTrainingTarget['projectId'] }
+    }
     if (!version || !/^[1-9]\d*$/u.test(version)) return
     const target = readTarget({ projectId, version: Number(version), ...runId === undefined ? {} : { runId } })
     return target && { sessionId, ...target }
@@ -48,8 +52,8 @@ function parseAddress(address: string): EidolonTrainingSnapshotInput | undefined
   }
 }
 
-function chatEvent(sessionId: SessionId, target?: EidolonTrainingTarget): string {
-  return 'chat:' + JSON.stringify([sessionId, target ? targetKey(target) : null])
+function chatEvent({ sessionId, projectId, version, runId }: EidolonTrainingSnapshotInput): string {
+  return 'chat:' + JSON.stringify([sessionId, projectId, version, runId])
 }
 
 /** The shared Jobs roster signals changes. Its output and progress strings never supply the tab's data. */
@@ -57,7 +61,7 @@ function observeTraining(jobs: Roster, sessionId: SessionId, refresh: () => void
   const release = jobs.watchRows(sessionId)
   const read = () => jobs.state.getSnapshot().rows[sessionId]
   let roster = read()
-  const training = () => roster?.filter(job => job.kind === 'training') ?? []
+  const training = () => roster?.filter(job => job.kind === 'training' || job.kind === 'report') ?? []
   let last = training()
   const unsubscribe = jobs.state.subscribe(() => {
     const next = read()
@@ -104,7 +108,8 @@ export class TrainingResources implements ResourceProvider<'eidolon-training'> {
 
   /** Refresh an already-open record when chat navigates to it again. */
   refreshFromChat(sessionId: SessionId, target?: EidolonTrainingTarget): void {
-    this.updates.dispatchEvent(new Event(chatEvent(sessionId, target)))
+    const input = target?.plan || target?.itemId ? { sessionId, projectId: target.projectId } : { sessionId, ...target }
+    this.updates.dispatchEvent(new Event(chatEvent(input)))
   }
 
   async *open(address: string, { signal }: ResourceOpenContext): AsyncIterable<RemoteResult<TrainingValue>> {
@@ -137,7 +142,7 @@ export class TrainingResources implements ResourceProvider<'eidolon-training'> {
     })
     signal.addEventListener('abort', refresh, { once: true })
     this.updates.addEventListener(address, refresh, { signal })
-    const chat = chatEvent(input.sessionId, readTarget(input))
+    const chat = chatEvent(input)
     this.updates.addEventListener(chat, refresh, { signal })
     this.updates.addEventListener('jobs', bind, { signal })
     try {
@@ -149,7 +154,10 @@ export class TrainingResources implements ResourceProvider<'eidolon-training'> {
           const reading = AbortSignal.any([signal, generation.signal])
           const result = await this.read(input, reading)
           if (reading.aborted) continue
-          if (result.ok) observe(result.value.state === 'ready')
+          if (result.ok) {
+            const { value } = result
+            observe(value.state === 'ready' || (value.state === 'empty' && !!value.plan))
+          }
           yield result
         }
         await wake.promise

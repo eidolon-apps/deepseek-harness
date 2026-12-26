@@ -59,7 +59,7 @@ export class World {
     this.infra.spoil = how.spoil
     this.infra.oracle = how.right === true ? deserved : undefined
     const project = Project.open(this.folder)
-    this.runs.start(project, project.brief?.version ?? 0, {})
+    this.runs.start(project, project.brief?.version ?? 0, {}, this.infra.identity)
     await this.jobs.outcomes.at(-1)
     return this
   }
@@ -68,7 +68,7 @@ export class World {
   async start(): Promise<this> {
     this.infra.hold = true
     const project = Project.open(this.folder)
-    const { run } = this.runs.start(project, project.brief?.version ?? 0, {})
+    const { run } = this.runs.start(project, project.brief?.version ?? 0, {}, this.infra.identity)
     while (!Project.open(this.folder).run(run).submitted) await new Promise(resolve => setTimeout(resolve, 20))
     return this
   }

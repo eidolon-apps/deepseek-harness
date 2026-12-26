@@ -13,6 +13,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { amend, type Brief } from '../src/train/brief.ts'
 import * as training from '../src/train/index.ts'
 import { writeBrief, type BriefChange } from '../src/train/operations.ts'
+import { revisePlan } from '../src/train/plan.ts'
 import { Project, RECORD_FOLDER, type RunResult } from '../src/train/record.ts'
 import { Runs } from '../src/train/runs.ts'
 import { localBinding } from '../src/train/self-test.ts'
@@ -137,8 +138,35 @@ function history() {
 
 it('keeps the CLI training tools available without Remote services', async () => {
   const { register } = await loadTraining()
-  expect(register).toHaveBeenCalledTimes(7)
+  expect(register.mock.calls.map(([tool]) => tool.name)).toEqual([
+    'train_inspect', 'train_brief', 'train_baseline', 'train_run', 'train_status', 'train_errors', 'train_stop', 'train_plan', 'train_report',
+  ])
   expect(ctx.get('eidolonTraining')).toBeUndefined()
+})
+
+it('opens a plan without a classifier and binds it to the Session directory without reading sources', async () => {
+  const { caller, owner, read, allows, python, start } = await host()
+  const project = Project.open(folder)
+  project.append(revisePlan(project.work, {
+    revision: 0, goal: 'Compare recordings', selectedIds: ['timing'],
+    items: [{
+      id: 'timing', title: 'Timing', question: 'How long?', unit: 'event', criteria: 'Measure after onset',
+      deliverable: 'baseline', files: ['private/missing.wav'], model: 'trigger v2', missing: ['timestamps'],
+    }],
+  }))
+  const input = { sessionId, projectId: project.viewId }
+  const snapshot = await caller().snapshot(input, owner.signal)
+  expect(snapshot).toMatchObject({
+    state: 'empty', plan: { projectId: input.projectId, revision: 1, items: [{ id: 'timing', files: ['missing.wav'], status: 'blocked' }] },
+  })
+  expect(JSON.stringify(snapshot)).not.toContain('private')
+  expect(await caller().snapshot({ ...input, version: 1 }, owner.signal)).toEqual({ state: 'mismatch' })
+  project.append({ kind: 'brief', brief: brief() })
+  expect(await read()).toMatchObject({ state: 'ready', project: { version: 1 }, plan: { revision: 1 } })
+  allows.mockReturnValue(false)
+  expect(await read()).toEqual({ state: 'forbidden' })
+  expect(start).not.toHaveBeenCalled()
+  expect(python).not.toHaveBeenCalled()
 })
 
 it('declares the Session resource and refuses unbound, shared, or denied calls before looking up a Session', async () => {
@@ -320,7 +348,7 @@ async function completed() {
   const runs = new Runs(infra, jobs, { home, cpuCores: 2, cpuMemoryMiB: 4096, gpuCores: 4, gpuMemoryMiB: 24576 })
   writeBrief(folder, change)
   const project = Project.read(folder)!
-  runs.start(project, 1, {})
+  runs.start(project, 1, {}, infra.identity)
   await expect(jobs.outcomes[0]).resolves.toMatchObject({ status: 'completed' })
   const input = { sessionId, projectId: project.viewId, version: 1, runId: 'run-1', offset: 0 }
   const prefix = join(home, project.id, input.runId)

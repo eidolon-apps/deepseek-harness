@@ -8,6 +8,7 @@ import type { EidolonTrainingProjectId } from '../shared/training.ts'
 import { baselineSchema, type Baseline } from './baseline.ts'
 import { briefSchema, type Brief } from './brief.ts'
 import { TrainingError } from './error.ts'
+import { workEntries, workHistory, type WorkHistory } from './plan.ts'
 
 const at = z.iso.datetime()
 const score = { name: z.string(), value: z.number().nullable(), errors: z.number(), of: z.number() }
@@ -34,6 +35,7 @@ export type RunResult = z.infer<typeof result>
 
 const entry = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('project'), at, id: z.uuid() }),
+  ...workEntries,
   z.object({ kind: z.literal('brief'), at, brief: briefSchema }),
   z.object({ kind: z.literal('baseline'), at, baseline: baselineSchema }),
   // Written before the submission, so that a crash in between never leads to a second one.
@@ -46,6 +48,9 @@ const entry = z.discriminatedUnion('kind', [
 ])
 type Entry = z.infer<typeof entry>
 type Without<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never
+type WorkEntry = z.infer<typeof workEntries[number]>
+const isWork = (event: Entry): event is WorkEntry =>
+  event.kind === 'plan' || event.kind === 'standard' || event.kind === 'report' || event.kind === 'report-end'
 
 /** One training run with everything recorded about it. */
 export interface Run {
@@ -156,6 +161,12 @@ export class Project {
     return createHash('sha256').update(identity).digest('hex') as EidolonTrainingProjectId
   }
 
+  /** Independent proposals and reports share this project without taking its classifier run lock. */
+  get work(): WorkHistory { return workHistory(this.entries.filter(isWork)) }
+
+  /** Remote data versions are isolated from trained models and their evaluation inputs. */
+  get reportVolume(): string { return `eidolon-reports-${this.id}` }
+
   /** Every version, oldest first. */
   get briefs(): Brief[] { return this.entries.flatMap(item => item.kind === 'brief' ? [item.brief] : []) }
 
@@ -227,6 +238,7 @@ function checkHistory(entries: readonly Entry[]): void {
   const runs = new Set<string>()
   const ended = new Set<string>()
   for (const [index, item] of entries.entries()) {
+    if (isWork(item)) continue
     if (item.kind === 'brief' && item.brief.version === latest + 1) latest++
     else if (item.kind === 'run' && /^run-[1-9]\d*$/u.test(item.id) && !runs.has(item.id)
       && Number.isSafeInteger(item.version) && item.version >= 1 && item.version <= latest) runs.add(item.id)

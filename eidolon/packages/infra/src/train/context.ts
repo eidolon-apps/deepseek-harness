@@ -51,10 +51,14 @@ export function describeRun({ id, version, end }: Run): string {
  * @returns the newest version and the last run, or nothing before the first version.
  */
 export function describeProject(project: Project): string {
-  const { brief } = project
-  if (brief === undefined) return ''
+  const { brief, work } = project
+  const scope = work.revision
+    ? [`Work plan revision ${String(work.revision)} in this folder. Read the current scope before acting. No prior approval carries over.`]
+    : []
+  if (brief === undefined) return scope.join('\n')
   const last = project.runs.at(-1)
   return [
+    ...scope,
     'Training project in this folder. What follows is recorded and holds in every conversation here; the user can change any of it. The table was already checked for this version, so inspect it again only when the user changed it or asks about it. Load the eidolon-training skill before you act on it.',
     ...describe(brief), last === undefined ? 'No run yet.' : describeRun(last),
   ].join('\n')

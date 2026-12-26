@@ -10,6 +10,8 @@ import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
 import trainingRemote from '@eidolon-apps/dsh-infra/remote'
 import { ErrorPages, feedbackFor } from './feedback.ts'
+import { draftFor } from './draft.ts'
+import { TrainingHero, type HeroActions } from './Playground.tsx'
 import { TrainingAction, trainingTurn, type TrainingActionInjected } from './TrainingAction.tsx'
 import { TrainingTab, TrainingTitle, type TrainingInjected } from './TrainingTab.tsx'
 import { en, NS, zh } from './locales.ts'
@@ -97,6 +99,7 @@ function register(ctx: Context, connection: ConnectionHandle): void {
       refresh: address => { source.refresh(address) },
       retryPage: address => { pages.retry(address) },
       appendFeedback: feedbackFor(ctx, sessionId, connection.generation),
+      prepareDraft: draftFor(ctx, sessionId, connection.generation),
     }),
   }, TrainingTab)), 'eidolon: training workspace')
   ctx.effect(() => ctx.slots.inject('sidebar.right.pane.tab.title', () => ctx.slots.register({
@@ -104,6 +107,16 @@ function register(ctx: Context, connection: ConnectionHandle): void {
   }, TrainingTitle)), 'eidolon: training title')
   ctx.inject(['uiConversation', 'sidebarRight', 'slots'], scope => {
     const sidebar = scope.sidebarRight
+    scope.effect(() => scope.slots.inject('conversation.hero.options', () => scope.slots.register({
+      name: 'conversation.hero.options', id: ID, locale: NS,
+      inject: (sessionId): HeroActions => ({
+        prepareDraft: draftFor(scope, sessionId, connection.generation),
+        openWorkspace: () => {
+          source.refreshFromChat(sessionId)
+          sidebar.openTabIn(sessionId, KIND)
+        },
+      }),
+    }, TrainingHero)), 'eidolon: training and evaluation starters')
     scope.effect(() => scope.uiConversation.events.register(trainingTurn), 'eidolon: successful training calls')
     scope.effect(() => scope.slots.inject('conversation.chat.turnTail', () => scope.slots.register({
       name: 'conversation.chat.turnTail', id: ID, locale: NS,

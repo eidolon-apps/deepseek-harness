@@ -12,6 +12,7 @@ import type {
   EidolonTrainingErrors, EidolonTrainingErrorsInput, EidolonTrainingSnapshot, EidolonTrainingSnapshotInput,
 } from '../shared/training.ts'
 import { Project } from './record.ts'
+import type { Reports } from './reports.ts'
 import type { Runs } from './runs.ts'
 import { readSelfTestErrors, readTrainingView } from './view.ts'
 
@@ -38,8 +39,12 @@ export class EidolonTraining extends TypertRemoteService {
    * @param ctx - Session projections and Remote access for this Host.
    * @param runs - the training plugin's live progress reader.
    * @param maxViewBytes - maximum bytes to read from a single project record.
+   * @param reports - plan and aggregate reports from this Host.
    */
-  constructor(ctx: Context, private readonly runs: Pick<Runs, 'progress' | 'selfTest'>, private readonly maxViewBytes: number) {
+  constructor(
+    ctx: Context, private readonly runs: Pick<Runs, 'progress' | 'selfTest'>, private readonly maxViewBytes: number,
+    private readonly reports?: Pick<Reports, 'summary'>,
+  ) {
     super(ctx, 'eidolonTraining')
   }
 
@@ -51,7 +56,14 @@ export class EidolonTraining extends TypertRemoteService {
    */
   @Remote({ resources: { session: input => input.sessionId } })
   async snapshot(input: EidolonTrainingSnapshotInput, signal: AbortSignal): Promise<EidolonTrainingSnapshot> {
-    return this.readProject(input, signal, project => readTrainingView(project, this.runs, input))
+    return this.readProject(input, signal, (project): EidolonTrainingSnapshot => {
+      const view = readTrainingView(project, this.runs, input)
+      if (!project || (view.state !== 'ready' && (input.version !== undefined || input.runId !== undefined))) return view
+      const plan = this.reports?.summary(project)
+      if (!plan) return view
+      if (view.state === 'ready') return { ...view, plan }
+      return { state: 'empty', plan }
+    })
   }
 
   /**

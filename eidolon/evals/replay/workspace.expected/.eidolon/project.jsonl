@@ -1,0 +1,4 @@
+{"kind":"project","id":"{{project:1}}"}
+{"kind":"plan","revision":1,"goal":"核对合成客服记录","items":[{"id":"handover","title":"转人工标准","question":"重复申诉是否及时转人工？","unit":"一次申诉","criteria":"同一订单第二次申诉必须转人工，首次咨询无需转交。","deliverable":"standard","files":[],"missing":[],"dependsOn":[],"input":[],"version":1},{"id":"refunds","title":"退款数据质量","question":"退款记录是否重复？","unit":"一个订单","criteria":"按订单号去重并统计缺失。","deliverable":"data","files":[],"missing":[],"dependsOn":[],"input":["order"],"version":1}],"selectedIds":["handover","refunds"]}
+{"kind":"standard","id":"handover","version":1}
+{"kind":"plan","revision":2,"goal":"核对合成客服记录","items":[{"id":"refunds","title":"退款数据质量","question":"退款记录是否重复？","unit":"一个订单","criteria":"按订单号去重并统计缺失。","deliverable":"data","files":["refunds.csv"],"missing":[],"dependsOn":[],"input":["order"],"version":2}],"selectedIds":["handover","refunds"]}

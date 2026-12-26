@@ -1,0 +1,28 @@
+- id: skill-filesystem
+  config:
+    includeDefaultRoots: false
+- id: llm-deepseek
+  disabled: true
+- id: time-context
+  disabled: true
+- id: eidolon-infra
+  disabled: true
+- id: session-persistence-jsonl
+  config:
+    root: !!js dshHomePath('sessions')
+    compression: none
+- insert:
+    - id: synthetic-site
+      name: ./identity.mjs
+    - id: local-recorder
+      name: ../live/adapter.mjs
+      disabled: !!js "process.env.EIDOLON_LIVE_STEP === undefined"
+    - id: local-replay
+      name: ../../../packages/test-support/llm-replay/lib/index.js
+      disabled: !!js "process.env.EIDOLON_LIVE_STEP !== undefined"
+      config:
+        providers:
+          - id: eidolon-live
+            name: Replay
+            models:
+              - id: script

@@ -212,7 +212,7 @@ describe('training', () => {
 
   it('writes the card from the brief', () => {
     ready()
-    expect(approvalText(Project.read(folder)!.brief!).zh).toBe('训练第 2 版：small text classifier。只用 CPU，训练加验收最多 5 分钟。会把 repairs.csv 里的 152 条数据和训练代码传到 Eidolon Infra。')
+    expect(approvalText(Project.read(folder)!.brief!, infra.identity).zh).toBe('训练第 2 版：small text classifier。只用 CPU，训练加验收最多 5 分钟。会把 repairs.csv 里的 152 条数据和训练代码传到 Eidolon Infra（https://test.invalid / team / test-user / dev）。')
   })
 
   it('recognizes a call that names the folder with the acceptance rows', () => {
@@ -226,8 +226,8 @@ describe('training', () => {
   it('gives a run the memory of its version and names it on the card', () => {
     writeBrief(folder, { ...first, ...method })
     const { version } = writeBrief(folder, { method: { memory_gib: 16 }, chosen_by_agent: ['method'] }) as { version: number }
-    expect(approvalText(Project.read(folder)!.brief!).zh).toContain('只用 CPU、16 GB 内存，')
-    const { run } = runs.start(Project.open(folder), version, follower)
+    expect(approvalText(Project.read(folder)!.brief!, infra.identity).zh).toContain('只用 CPU、16 GB 内存，')
+    const { run } = runs.start(Project.open(folder), version, follower, infra.identity)
     expect(JSON.parse(readFileSync(join(home, Project.read(folder)!.id, `${run}.json`), 'utf8'))).toMatchObject({ memory: 16384 })
     expect(status(folder, runs, undefined, follower)).toMatchObject({ runs: [{ memory_gib: 16 }] })
   })
@@ -235,7 +235,7 @@ describe('training', () => {
   it('submits once, judges the result on the acceptance rows, and records it', async () => {
     const version = ready()
     measureBaseline(folder, { kind: 'constant', answer: '普通' })
-    const { run } = runs.start(Project.open(folder), version, follower)
+    const { run } = runs.start(Project.open(folder), version, follower, infra.identity)
     const order = JSON.parse(readFileSync(join(home, Project.read(folder)!.id, `${run}.json`), 'utf8')) as { train: object[]; test: object[]; requirements: string[]; cpu: number }
     expect(order).toMatchObject({ requirements: ['scikit-learn==1.10.0'], cpu: 2, gpus: 0, seconds: 300, args: { strength: 10, classes: expect.arrayContaining(['停业', '当天', '普通']) } })
     expect(order.test[0]).not.toHaveProperty('answer')
@@ -268,7 +268,7 @@ describe('training', () => {
     const { changed, version: next } = writeBrief(folder, {})
     expect(changed).toEqual([{ field: 'content of the training code' }])
     infra.hold = true
-    runs.start(Project.open(folder), next, follower)
+    runs.start(Project.open(folder), next, follower, infra.identity)
     expect(() => runs.prepare(Project.open(folder), next)).toThrow('run-1 has not ended')
     writeFileSync(join(folder, 'repairs.csv'), `${repairsCsv()}"R9999","2026-05-01","新的一行","普通","设备"\n`)
     infra.release?.()
@@ -280,7 +280,7 @@ describe('training', () => {
     writeFileSync(join(folder, RECORD_FOLDER, 'project.jsonl'), '{"kind":"project","at":"2026-01-01T00:00:00.000Z","id":"00000000-0000-4000-8000-000000000025"}\n')
     writeBrief(folder, { ...first, ...method, filters: [], chosen_by_agent: [] })
     infra.oracle = deserved
-    runs.start(Project.open(folder), 1, follower)
+    runs.start(Project.open(folder), 1, follower, infra.identity)
     await jobs.outcomes[0]
     const found = errors(folder, runs, {}) as { wrong: number; wrong_of_all_by_month: Record<string, string>; examples: { right: string }[] }
     expect(found.wrong).toBeGreaterThan(0)
@@ -291,7 +291,7 @@ describe('training', () => {
   it('reports a failed run with its error and keeps the brief', async () => {
     const version = ready()
     infra.faults = ['CUDA out of memory']
-    runs.start(Project.open(folder), version, follower)
+    runs.start(Project.open(folder), version, follower, infra.identity)
     expect(await jobs.outcomes[0]).toMatchObject({ status: 'failed', result: 'code\nCUDA out of memory' })
     expect((status(folder, runs, undefined, follower) as { detail: object }).detail).toMatchObject({ state: 'failed', error: 'code\nCUDA out of memory' })
     expect(Project.read(folder)?.active).toBeUndefined()
@@ -300,7 +300,7 @@ describe('training', () => {
   it('tells where a run is, and stops it on request', async () => {
     const version = ready()
     infra.hold = true
-    runs.start(Project.open(folder), version, follower)
+    runs.start(Project.open(folder), version, follower, infra.identity)
     await expect.poll(() => (status(folder, runs, undefined, follower) as { detail: { stage?: string } }).detail.stage).toBe('training')
     expect((status(folder, runs, 'run-1', follower) as { detail: object }).detail).toMatchObject({ state: 'active', seconds: 12, line: 'epoch 1 of 3' })
     const project = Project.open(folder)
@@ -313,7 +313,7 @@ describe('training', () => {
   it('follows a run again after a restart without submitting it twice', async () => {
     const version = ready()
     infra.hold = true
-    runs.start(Project.open(folder), version, follower)
+    runs.start(Project.open(folder), version, follower, infra.identity)
     await expect.poll(() => Project.read(folder)?.run('run-1').submitted).toBe(true)
     jobs.cancels[0]?.('jobs service disposed')
     expect(await jobs.outcomes[0]).toMatchObject({ status: 'killed', detail: 'no longer following run-1, which continues on Eidolon Infra' })
@@ -328,7 +328,7 @@ describe('training', () => {
   it('ends a run that could not be submitted, so that the next one can start', async () => {
     const version = ready()
     infra.python = () => Promise.resolve({ exitCode: 3, stderr: 'not signed in' })
-    runs.start(Project.open(folder), version, follower)
+    runs.start(Project.open(folder), version, follower, infra.identity)
     expect(await jobs.outcomes[0]).toMatchObject({ status: 'failed', result: 'the user has to sign in on the Eidolon Infra plugin page' })
     expect(Project.read(folder)?.run('run-1').end).toMatchObject({ status: 'failed' })
   })

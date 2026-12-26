@@ -2,9 +2,9 @@
 
 English | [中文](README.zh.md)
 
-Eidolon helps people train their own models by talking to an agent. It is built on DeepSeek Harness (DSH): DSH provides the conversation, tools, and desktop app, and the plugins here add the Eidolon Infra account and the training workflow. All training runs on Eidolon Infra.
+Eidolon lets you describe a task, ask for a clean dataset or an evaluation report, and decide whether to train a model. DeepSeek Harness (DSH) supplies the conversation, tools, approvals and workspaces. Training runs on the connected Eidolon Infra account.
 
-Everything Eidolon adds to this fork is in this folder. No DSH file is changed, so new DSH versions merge without conflicts.
+The fork keeps its plugins and evaluations in this folder to simplify upstream updates.
 
 ## Contents
 
@@ -12,6 +12,8 @@ Everything Eidolon adds to this fork is in this folder. No DSH file is changed, 
 | --- | --- |
 | [`packages/infra`](packages/infra/README.md) | DSH plugins that connect an Eidolon Infra account, give the agent the `eidolon` command, and train models by conversation |
 | [`evals/dialogue`](evals/dialogue/README.md) | Conversations that a real model plays with a simulated user, to check how the agent leads a training |
+| [Offline replay](evals/replay/run.mjs) | After building DSH and installing the plugin in an isolated SDK home, set `EIDOLON_LIVE_SDK` to that home and run `node eidolon/evals/replay/run.mjs` from the repository root. Four turns cover missing data, independent delivery of criteria, refusal and reopening the Session. The site identity is synthetic |
+| [Live checks](evals/live/run.mjs) | A scripted model drives the DSH SDK profile and one-time approvals with synthetic records. The opt-in compute checks use a connected development site |
 
 ## Develop
 
@@ -35,7 +37,8 @@ uv pip install --python .venv/bin/python pytest
 .venv/bin/python -m pytest tests
 ```
 
-## Try a plugin in DSH
+<a id="try-a-plugin-in-dsh"></a>
+## Try the plugin in DSH
 
 Pack the plugin and add the packed file, which is what users install. Use a separate `DSH_HOME`, so that your own DSH stays as it is.
 
@@ -49,6 +52,13 @@ pnpm dsh web
 DSH serves its web page only after `pnpm install` and `pnpm run build` in the root folder.
 
 Adding the plugin by its folder also works and picks up a new build after a restart. Do not switch the same profile from the folder to the packed file: pnpm then deletes `node_modules` in the plugin's folder. `pnpm install` in `eidolon` restores it.
+
+## Verify a development site
+
+Install the packed plugin in a separate `sdk` profile. Set `EIDOLON_LIVE_SDK` to that DSH home and `EIDOLON_LIVE_INFRA` to the existing connected plugin’s home. Keep the credentials in place. Run [the checks](evals/live/run.mjs) from the repository root. Only use a development account authorized to process synthetic data.
+
+- Without `--compute`, the script checks the account and prepares a task. Adding `--reports --compute` submits two reports on the same records, reconnects and checks each result and release.
+- `--compute --lose-receipt` trains a classifier and tests recovery of its original call. Add `--reload` to load the model in a separate read-only container and predict two new inputs. `--compute --cancel` requests two training runs to test cancellation through the tool and the DSH job. Each invocation creates a separate test project. Stopping a job retains its files.
 
 ## Merge a new DSH version
 

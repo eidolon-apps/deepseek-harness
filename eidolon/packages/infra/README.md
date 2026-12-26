@@ -2,7 +2,7 @@
 
 English | [中文](README.zh.md)
 
-One package with two DSH plugins: `eidolon-infra` connects an Eidolon Infra account, and `eidolon-train` trains models by conversation on that account.
+Describe a task, prepare data, evaluate existing predictions or train a model in chat. This package includes `eidolon-infra` to connect an Eidolon Infra account and `eidolon-train` to manage tasks, reports and training.
 
 ## The account
 
@@ -26,15 +26,38 @@ Eidolon Infra is compatible with the Modal client, so `eidolon` runs the `modal`
 
 Every other command goes to the client unchanged.
 
+## From a goal to a report
+
+Try asking “Did support use the wrong policy or miss a handoff? I just want two reports.” Even without a table, you can agree on the checks, the definition of an error and the evidence each task needs. If you only have the policy records, finish that report first. The handoff task stays available until you have the transfer records.
+
+Open **Train & evaluate** in an empty bound Session or open Playground in the right sidebar. Choosing a goal fills an editable draft. If you already have a draft, preview the addition or cancel it. Use **Specify a scenario and method** to describe your materials, base model or preferred approach. These choices leave the chat model unchanged and start no jobs.
+
+| What you need | How to get it |
+| --- | --- |
+| Evaluation criteria | Use `train_plan` to record the goal, unit, criteria and selected tasks. Use `train_report` to save the criteria for one task without submitting data |
+| Clean data | Check the files and scope on the approval card. Eidolon Infra produces a dataset and reports separate counts for retained, duplicate, conflicting and incomplete records |
+| A baseline report | Supply reference and prediction columns for the same inputs. Check how many records took part before interpreting the matches and differences. These records alone cannot establish performance on new inputs |
+
+Each task can finish independently. Revising one check keeps the old version and calls for new evidence on dependent tasks. Changing the selection leaves running jobs alone. Comparing existing predictions requires no access to the original model. If you have a model without predictions, describe how to run it and which data it may use.
+
+### Check the data and results
+
+1. Use independent evaluation data in CSV, TSV, JSON array or JSONL files inside the project. The plugin rejects linked files and files matching the digest of a training brief’s table. Rewriting a file changes its digest. Keep reserved acceptance data separate.
+2. Check the workspace and files on the card. **Approval sends all columns in the listed files.** The input columns define the grouping key. Leaving them empty uses every column in each file except the reference and prediction columns.
+3. The site sets aside rows with missing inputs or required references. Conflicting references or predictions for the same input set the entire group aside. Other groups retain the first record. Comparison uses trimmed values on retained records. Blank predictions count as differences. No retained records means insufficient evidence.
+4. Expand the artifact details. Each run on the `eidolon-reports-…` volume has a `data.jsonl` file with the cleaned columns and an `index.jsonl` file with the disposition of each source record, its output row and comparison where applicable. File and record numbers start at one and exclude headers. A separate container reopens the files read-only. Check the outcome against the task criteria.
+
+For an unconfirmed call, ask the agent to use `train_report` with `follow` on the same item and version. To cancel, use `stop` and wait for confirmation. After replacing a file, request another version with the same settings. Each remote version requires a new approval and preserves prior reports. Once you save a plan, use a plugin that understands plan records. Older readers reject unknown records.
+
 ## Training
 
-`eidolon-train` adds the `eidolon-training` skill, which tells the agent how to lead a training, and seven tools:
+The `eidolon-training` skill guides the agent on when to suggest training. These tools work with tabular data and training briefs.
 
 | Tool | What it does |
 | --- | --- |
 | `train_inspect` | Reports column names and statistics. When the table digest matches the latest brief, limits statistics and previews to its verified training rows |
 | `train_brief` | Writes a version of the task brief: goal, data, limits, and method |
-| `train_baseline` | Measures an answer without training, such as a fixed answer or keywords |
+| `train_baseline` | The DSH Host scores a constant answer, keywords or a prediction column on the brief’s self-test rows |
 | `train_run` | Trains one version and judges it, after the user confirms a card |
 | `train_status` | Reports versions, runs, and results |
 | `train_errors` | Shows self-test mistakes. Pass up to ten source record numbers in `rows` to return only those mistakes, numbered from one after the header |
@@ -42,14 +65,14 @@ Every other command goes to the client unchanged.
 
 The plugin checks each version before submission.
 
-- Training starts only after the user confirms the card. The card names the method, the hardware, the time limit, and how many rows leave the computer.
+- Training starts only after confirmation. The card names the destination, method, hardware, time limit and row count. Changing the connected workspace invalidates the approval.
 - Within a project, records shared by versions with the same table digest keep their original role in training, self-test or acceptance. Input and answer columns cannot trade roles on shared self-test or acceptance records. Changing the table bytes creates a different digest. Reserve independent acceptance data when revising a table.
 - The plugin recomputes classes from training rows at submission. It sends `classes` when there are at most 200 distinct answers, each on one line of at most 120 characters, with at least two rows per answer on average. Otherwise it sends `null`.
 - The plugin rejects byte-for-byte copies of the source table in the training code. Only prediction receives acceptance inputs, without answers. The agent can see training logs. Acceptance reports progress and generic failures only. Other tool calls that name the folder holding the divided rows are refused.
 - Exceeding a limit means `missed`. An error rate within the limit is `unclear` until its 95% upper confidence bound also fits. The manual review rate uses the observed percentage.
 - The brief is added to every request, so it holds after a long conversation, in a new one, and on the next day.
 
-A run is an app on Eidolon Infra with a volume of its own. It continues when DSH is closed; the next agent in the folder follows it again and is told how it ended. Packages from `requirements.txt` are installed on the first run and reused after that.
+Each training run has its own Eidolon Infra app and stores its results separately on the project volume. Closing DSH leaves submitted training running. The next agent in the same folder follows the original call. Packages from `requirements.txt` are installed on the first run and reused after that.
 
 The record is `.eidolon/project.jsonl` in the project folder. Orders, results and divided rows stay in the plugin’s `home`. Each new order contains a local fingerprint of the project, original directory, run, brief, data split and code. This fingerprint stays on the Host.
 
@@ -73,14 +96,16 @@ Custom clients can call `eidolonTraining.snapshot({ sessionId })` first. For a h
 | --- | --- | --- |
 | Session ID and, for a selection, an opaque project ID, version, run ID or page offset | The connected DSH Host | When reading a summary, requesting a page or rechecking a selection |
 | Project ID, selected goal and method as written, row counts, versions, resource limits, run IDs, times, progress and aggregate scores including any recorded baseline | The authenticated DSH owner’s client, which may be on another device | When the tab opens or refreshes for an authorized Session with a verified local working directory |
+| Plan text, task versions, selections, file names, column names, report counts, digests and Infra artifact locations | The same owner’s client | When the tab reads a plan or report |
 | Self-test mistake count and source record numbers, input, expected answer, prediction and optional confidence. Long text is shortened | The same owner’s client | Only when reviewing mistakes or rechecking selected pages before adding a draft |
 | The rows that the brief names, the class names, and the training code. Self-test and acceptance rows go without their answers | Eidolon Infra | After the user confirms the card of a run |
-| What the agent reads, including the brief and the rows that `train_inspect` and `train_errors` show | The model provider of the conversation | With the requests of the conversation |
+| Complete files for the selected data or baseline report, their digests and column settings | The connected Eidolon Infra workspace | After confirmation for this item version |
+| What the agent reads, including task descriptions, report summaries, the brief and the rows that `train_inspect` and `train_errors` show | The model provider of the conversation | With the requests of the conversation |
 | The code and files that an `eidolon` command names | Eidolon Infra | When the agent runs that command |
 
-Shared viewers cannot request summaries or examples. Summaries omit data rows, the class list, file and model locations, code, logs and error details. Keep private information out of the goal and method text. Reading the tab does not contact Eidolon Infra or the conversation’s model provider. Sending a draft shares its text with the conversation’s model provider.
+Shared viewers cannot request summaries or examples. Summaries omit source rows, local directory paths, training code, logs and error details. Keep sensitive information out of file names, column names and plan text. Reading the tab does not contact Eidolon Infra or the conversation’s model provider. Sending a draft shares its text with the conversation’s model provider.
 
-A run's volume on Eidolon Infra, `eidolon-train-…`, keeps the model, the training code, the logs, and the model's answers. The plugin does not delete it; `eidolon volume delete` does. On this computer, deleting the `home` folder of `eidolon-train` removes the orders, results, and divided rows, and deleting `.eidolon` in the project folder removes the record.
+The `eidolon-train-…` volume keeps the model, code, logs and predictions. Stopping an app leaves both training and report volumes intact. The plugin’s local `home` stores orders containing submitted data, results and receipts. Keep these files private. The project’s `.eidolon` directory holds the shared work history. Removing the local orders and results prevents resuming their jobs on this Host. Removing the project’s `.eidolon` directory deletes its local history. These actions leave remote volumes in place.
 
 ## Configuration
 
@@ -106,7 +131,9 @@ For the `eidolon-train` entry, all of them optional:
 | Setting | Meaning |
 | --- | --- |
 | `home` | Folder for orders, results, and the divided rows. Default: `eidolon-train` in the DSH home |
-| `maxViewBytes` | Training tab size limit per file, from 1 byte to 64 MiB. Defaults to 4 MiB (4,194,304 bytes). Summaries read the project record. Mistake pages also read the order, table and result. Training tools have no such limit |
+| `maxViewBytes` | Read limit per project record or result for the workspace and report tools, from 1 byte to 64 MiB. Defaults to 4 MiB. Self-test review also checks the order and table |
+| `maxReportBytes` | Combined source file size per remote report, from 1 byte to 256 MiB. Defaults to 16 MiB. Inputs must fit in memory on the Host and Infra |
+| `reportSeconds` | Timeout per remote report function in seconds, from 1 to 86,400. Defaults to 300. Starts and queueing add time |
 | `cpuCores`, `cpuMemoryMiB` | Resources of a run without a GPU. Default: 2 cores, 4096 MiB. The agent can ask for more memory in a version of the brief; the card then names it |
 | `gpuCores`, `gpuMemoryMiB` | CPU cores and memory for each GPU. Default: 4 cores, 24576 MiB |
 | `modelHub` | Address that replaces huggingface.co inside the containers, for a site that cannot reach it |

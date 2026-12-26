@@ -3,41 +3,14 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { defineTool, ToolContextUnavailableError, type ToolExecution } from '@deepseek-ai/dsh-tools'
-import type { JsonValue } from '@deepseek-ai/dsh-util-values'
-import type { EidolonTrainingTarget } from '../shared/training.ts'
 import { RUN_TOOL } from './approval.ts'
 import { baselineSchema } from './baseline.ts'
 import { MARKABLE, METRICS } from './brief.ts'
 import { TrainingError } from './error.ts'
 import { errors, inspectTable, measureBaseline, status, TEMPLATES, writeBrief, type BriefChange } from './operations.ts'
+import { json, located, locatedOutput } from './output.ts'
 import { Project } from './record.ts'
 import type { Follower, Runs } from './runs.ts'
-
-const text = (value: unknown) => [{ type: 'text' as const, text: JSON.stringify(value) }]
-/** A tool's result as the plain JSON that the registry records. */
-const json = (value: object): Promise<JsonValue> => Promise.resolve(JSON.parse(JSON.stringify(value)) as JsonValue)
-const output = { schema: { type: 'json' }, render: (_args: unknown, value: unknown) => text(value) } as const
-
-/** Keep navigation out of the model-facing text and the values returned to nested tool callers. */
-function located(exec: ToolExecution, project: Project, version: number, value: object, runId?: string): Promise<JsonValue> {
-  if (exec.callId !== exec.rootCallId) return json(value)
-  const eidolonTraining: EidolonTrainingTarget = { projectId: project.viewId, version, ...runId === undefined ? {} : { runId } }
-  return json({ ...value, eidolonTraining })
-}
-
-function hasTarget(value: JsonValue): value is { [key: string]: JsonValue; eidolonTraining: JsonValue } {
-  return typeof value === 'object' && value !== null && !Array.isArray(value) && Object.hasOwn(value, 'eidolonTraining')
-}
-
-const locatedOutput = {
-  schema: output.schema,
-  render: (_args: unknown, value: JsonValue) => {
-    if (!hasTarget(value)) return text(value)
-    const { eidolonTraining: _navigation, ...body } = value
-    return text(body)
-  },
-  presentationMeta: (_args: unknown, value: JsonValue) => hasTarget(value) ? { eidolonTraining: value.eidolonTraining } : null,
-} as const
 
 const filters = {
   type: 'array', description: 'Keep only rows that match all of these. `from` and `before` compare full dates such as 2025-07-01.',
@@ -171,14 +144,12 @@ export function registerTools(ctx: Context, runs: Runs, folderOf: (agent: Agent)
 
   ctx.tools.register(defineTool({
     name: RUN_TOOL,
-    description: 'Ask the user to confirm training the newest version of the brief on Eidolon Infra, and submit it when they confirm. The user sees a card with the method, the hardware, and the time limit. One confirmation pays for one training and its acceptance. Returns at once; you are told when the run ends. A refusal means that the user did not confirm: do not start it another way, and show the card again only when they ask for it.',
+    description: 'Ask the user to confirm training the newest version of the brief on Eidolon Infra, and submit it when they confirm. The card shows the connected site and workspace, method, hardware and time limit. One confirmation covers one training and its acceptance. You are told when the run ends. After a refusal, do not start training another way. Show the card again only when asked.',
     parameters: { version: { type: 'integer', required: true, description: 'The newest version, which the user is asked to confirm.' } },
     output: locatedOutput,
     presentCall: args => ({ card: 'generic', kind: 'execute', title: `Train version ${String(args.version)} on Eidolon Infra` }),
-    execute: (args, exec) => {
-      const project = Project.read(folder(exec))
-      if (project === undefined) throw new TrainingError('the approved project is no longer here', 'BRIEF_OUTDATED')
-      const started = runs.startApproved(project, args.version, follower(exec), exec)
+    execute: async (args, exec) => {
+      const { project, ...started } = await runs.startApproved(() => Project.read(folder(exec)), args.version, follower(exec), exec)
       return located(exec, project, args.version, {
         ...started, note: 'Submitted. It continues when this computer sleeps. You are told when it ends; until then answer questions with train_status.',
       }, started.run)

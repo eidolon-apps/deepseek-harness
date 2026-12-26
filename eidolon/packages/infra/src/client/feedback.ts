@@ -12,7 +12,7 @@ import type {} from '@eidolon-apps/dsh-infra/remote'
 import type { EidolonTrainingErrors, EidolonTrainingErrorsInput, EidolonTrainingTarget } from '../shared/training.ts'
 import { readTarget, targetKey } from './target.ts'
 
-export type RunTarget = Required<EidolonTrainingTarget>
+export type RunTarget = EidolonTrainingTarget & { readonly runId: string }
 export type DraftResult = 'added' | 'duplicate' | 'blocked' | 'mismatch' | 'forbidden' | 'failed' | 'errorsFailed'
 /** Only identifiers survive paging. Source text and model predictions stay in the visible resource. */
 export interface MarkedRow { readonly row: number; readonly offset: number }
@@ -100,8 +100,12 @@ export class ErrorPages implements ResourceProvider<'eidolon-training-errors'> {
   }
 }
 
-/** Only the retained, open, visible main Session can receive feedback. */
-function currentBinding(ctx: Context, sessionId: SessionId) {
+/**
+ * @param ctx - plugin scope with the visible sidebar and Session registry.
+ * @param sessionId - Session owning a draft action.
+ * @returns the retained, open main Session binding while it remains visible.
+ */
+export function currentBinding(ctx: Context, sessionId: SessionId) {
   if (ctx.sidebarRight.mounted.getSnapshot() !== sessionId) return
   if (!ctx.sessions.retainInfo(sessionId).getSnapshot().retainedBy.mainView) return
   const binding = ctx.sessions.binding(sessionId)

@@ -2,9 +2,9 @@
 
 [English](README.md) | 中文
 
-Eidolon 让人通过与 agent（智能体）对话训练自己的模型。它构建在 DeepSeek Harness（DSH）之上：DSH 提供对话、工具和桌面应用，这里的插件加入 Eidolon Infra 账号和训练流程。所有训练都在 Eidolon Infra 上运行。
+你可以在对话中定义任务、只要一份清洗后的数据或评测报告，再决定是否训练模型。DeepSeek Harness（DSH）提供会话、工具、审批和工作区，训练在已连接的 Eidolon Infra 上运行。
 
-Eidolon 为这个 fork 添加的全部内容都在本文件夹中。DSH 的文件没有任何改动，因此合并 DSH 新版本时不会产生冲突。
+这个 fork 将插件和评测放在当前目录，便于同步上游更新。
 
 ## 内容
 
@@ -12,6 +12,8 @@ Eidolon 为这个 fork 添加的全部内容都在本文件夹中。DSH 的文�
 | --- | --- |
 | [`packages/infra`](packages/infra/README.zh.md) | 连接 Eidolon Infra 账号、为 agent 提供 `eidolon` 命令，并通过对话训练模型的 DSH 插件 |
 | [`evals/dialogue`](evals/dialogue/README.zh.md) | 由真实模型与模拟用户进行的对话，用来检查 agent 如何引导一次训练 |
+| [离线回放](evals/replay/run.mjs) | 构建 DSH 并在独立 SDK home 中安装插件后，将 `EIDOLON_LIVE_SDK` 指向该目录，在仓库根目录运行 `node eidolon/evals/replay/run.mjs`。四轮会话覆盖材料缺失、独立交付标准、拒绝提交和重新打开会话。使用模拟站点身份 |
+| [站点联调](evals/live/run.mjs) | 脚本化模型用合成记录驱动 DSH SDK profile 和单次审批。显式开启计算后，在已连接的开发站点运行 |
 
 ## 开发
 
@@ -50,6 +52,13 @@ pnpm dsh web
 DSH 只有在根目录执行过 `pnpm install` 和 `pnpm run build` 之后才能提供网页。
 
 也可以按文件夹添加插件，这样重启后就会使用新的构建结果。不要在同一个 profile 中从文件夹切换到打包文件：pnpm 会因此删除插件文件夹中的 `node_modules`。在 `eidolon` 中执行 `pnpm install` 可以恢复。
+
+## 验证开发站点
+
+将插件安装包添加到独立的 `sdk` profile。把 `EIDOLON_LIVE_SDK` 指向这个 DSH home，把 `EIDOLON_LIVE_INFRA` 指向已连接的账号插件 home，登录文件保留在原处。从仓库根目录运行[联调脚本](evals/live/run.mjs)。请只使用获准处理合成数据的开发账号。
+
+- 不加 `--compute` 时，脚本检查账号并准备任务。加上 `--reports --compute` 后，脚本用同一批记录提交两项报告，重连后分别核对结果和资源释放。
+- `--compute --lose-receipt` 训练一个分类器，检查原调用能否找回。再加 `--reload` 可在独立容器中只读加载模型，预测两条新输入。`--compute --cancel` 分别通过训练工具和 DSH 后台任务取消两次训练。脚本每次运行新建一个测试项目，停止作业后会保留文件。
 
 ## 合并 DSH 新版本
 

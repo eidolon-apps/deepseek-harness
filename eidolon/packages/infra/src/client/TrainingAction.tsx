@@ -18,7 +18,7 @@ declare module '@deepseek-ai/dsh-client-ui-conversation/client' {
   }
 }
 
-const TOOLS = new Set(['train_inspect', 'train_brief', 'train_run', 'train_status', 'train_errors', 'train_stop', 'train_baseline'])
+const TOOLS = new Set(['train_inspect', 'train_brief', 'train_run', 'train_status', 'train_errors', 'train_stop', 'train_baseline', 'train_plan', 'train_report'])
 interface Turn {
   readonly turn: number
   readonly pending: ReadonlyMap<string, string>
@@ -51,7 +51,7 @@ export const trainingTurn: ConversationNodeDefinitionInput<Turn> = {
     const pending = new Map(state.pending)
     pending.delete(message.source.callId)
     // A standalone table inspection need not belong to a training project, even in older Sessions.
-    if (meta === undefined && name !== 'train_inspect') {
+    if (meta === undefined && name !== 'train_inspect' && name !== 'train_plan' && name !== 'train_report') {
       return { ...state, pending, actions: state.actions ?? { targets: [] } }
     }
     const target = meta && typeof meta === 'object' && 'eidolonTraining' in meta ? readTarget(meta.eidolonTraining) : undefined
@@ -83,8 +83,12 @@ export function TrainingAction({ turn, openTraining, t }: ActionProps) {
   const actions = turn.data.get(TURN_KEY)
   if (!actions) return null
   const { targets } = actions
-  const label = ({ version, runId }: EidolonTrainingTarget) =>
-    runId ? t('openRun', { id: runId, version }) : t('openBrief', { version })
+  const label = ({ version, runId, plan, itemId }: EidolonTrainingTarget) => {
+    if (plan) return t('openPlan', { version })
+    if (itemId) return t('openItem', { id: itemId, version })
+    if (runId) return t('openRun', { id: runId, version })
+    return t('openBrief', { version })
+  }
   const icon = <IconGaugeOutlineRegular size={14} />
   const [first] = targets
   if (targets.length < 2) return <Button size="sm" variant="outline" icon={icon}

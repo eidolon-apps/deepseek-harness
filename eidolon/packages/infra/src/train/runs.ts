@@ -3,6 +3,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { isAbsolute, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { isDeepStrictEqual } from 'node:util'
 import { z } from 'zod'
 import type { JobHandle, JobHooks, JobId, JobOutcome, JobRegistry, JobSpec } from '@deepseek-ai/dsh-jobs'
 import type { ToolExecution } from '@deepseek-ai/dsh-tools'
@@ -11,6 +12,7 @@ import { answerWith, checkBaseline } from './baseline.ts'
 import { openPoints, type Brief } from './brief.ts'
 import { readCode, type Code } from './code.ts'
 import { TrainingError } from './error.ts'
+import { destination, type Identity } from './identity.ts'
 import { Project, type Run, type RunResult } from './record.ts'
 import { handOverBelow, judge, report, type Judged, type Prediction } from './score.ts'
 import { localBinding, validateLocalSelfTest } from './self-test.ts'
@@ -24,8 +26,14 @@ declare module '@deepseek-ai/dsh-jobs' {
 const LAUNCHER = fileURLToPath(new URL('../../train/launch.py', import.meta.url))
 const PYTHON = '3.13'
 const STOP_TIMEOUT_MS = 120_000
-/** Reasons DSH gives when a person ends a job. Every other end only stops following the run. */
-const STOPPED_BY_USER: ReadonlySet<string | undefined> = new Set(['cancelled by the user', 'session archived'])
+/**
+ * DSH calls JobHooks.cancel for both teardown and job_kill. Only teardown detaches the tracker.
+ * @param reason - forwarded by the Jobs registry. An absent reason is an explicit cancellation.
+ * @returns whether the call should continue unattended on Infra.
+ */
+export function isTrackerTeardown(reason?: string): boolean {
+  return reason === 'owner disposed' || reason === 'jobs service disposed' || reason === 'host shutdown'
+}
 
 const progress = z.object({ stage: z.string(), seconds: z.number().optional(), line: z.string().optional() })
 /** Where a run is, as last reported. */
@@ -53,10 +61,9 @@ export type Follower = Pick<JobSpec, 'owner' | 'toolCall'>
 
 interface Followed {
   progress: Progress
-  /** A person or the agent asked for the end, so an error that Eidolon Infra reports now is that end. */
-  stopping: boolean
+  stopping?: Promise<void>
   readonly stop: AbortController
-  readonly settled: Promise<unknown>
+  readonly worker: Promise<JobOutcome>
 }
 
 /** The rows, code, and table a brief stands for, as they are now. */
@@ -65,7 +72,7 @@ export interface Prepared { readonly table: Table; readonly parts: Parts; readon
 /** The runs of every project this Host has open. */
 export class Runs {
   private readonly followed = new Map<string, Followed>()
-  private readonly cards = new WeakMap<ToolExecution['token'], string>()
+  private readonly cards = new WeakMap<ToolExecution['token'], { local: string; identity: Identity }>()
 
   /**
    * @param infra - runs the launcher.
@@ -109,31 +116,42 @@ export class Runs {
    * @param project - the project when DSH requests confirmation.
    * @param version - the proposed version.
    * @param exec - the registry's single-call identity.
-   * @returns the checked brief to display.
+   * @returns the checked brief and authenticated recipient to display.
    */
-  forApproval(project: Project, version: number, exec: Pick<ToolExecution, 'token'>): Brief {
+  async forApproval(project: Project, version: number, exec: Pick<ToolExecution, 'token' | 'signal'>): Promise<{ brief: Brief; identity: Identity }> {
     const { brief } = this.prepare(project, version)
-    this.cards.set(exec.token, localBinding(project, brief, nextRun(project)))
-    return brief
+    const local = localBinding(project, brief, nextRun(project))
+    const identity = await destination(this.infra, exec.signal)
+    this.cards.set(exec.token, { local, identity })
+    return { brief, identity }
   }
 
   /**
    * Consume the matching card once before submitting the approved run.
-   * @param project - the project at dispatch.
+   * @param readProject - reads the current project synchronously after the destination check.
    * @param version - confirmed version.
    * @param follower - who is told when the run ends.
    * @param exec - the execution DSH approved.
-   * @returns the run and job ids.
+   * @returns the dispatched project and its run and job ids.
    * @throws {TrainingError} when the card is absent or stale, or the brief can no longer run.
    */
-  startApproved(project: Project, version: number, follower: Follower, exec: Pick<ToolExecution, 'token'>): { run: string; job: JobId } {
+  async startApproved(
+    readProject: () => Project | undefined, version: number, follower: Follower, exec: Pick<ToolExecution, 'token' | 'signal'>,
+  ): Promise<{ project: Project; run: string; job: JobId }> {
     const card = this.cards.get(exec.token)
     this.cards.delete(exec.token)
+    if (!card) throw new TrainingError('Request a new training confirmation card.', 'BRIEF_OUTDATED')
+    const identity = await destination(this.infra, exec.signal)
+    if (!isDeepStrictEqual(identity, card.identity)) {
+      throw new TrainingError('The Eidolon Infra destination changed. Check the connected account and request a new card.', 'BRIEF_OUTDATED')
+    }
+    const project = readProject()
+    if (project === undefined) throw new TrainingError('the approved project is no longer here', 'BRIEF_OUTDATED')
     const { brief } = project
-    if (brief === undefined || version !== brief.version || card !== localBinding(project, brief, nextRun(project))) {
+    if (brief === undefined || version !== brief.version || card.local !== localBinding(project, brief, nextRun(project))) {
       throw new TrainingError('the training request no longer matches the confirmation card; ask for confirmation again', 'BRIEF_OUTDATED')
     }
-    return this.start(project, version, follower)
+    return { project, ...this.start(project, version, follower, identity) }
   }
 
   /**
@@ -141,9 +159,10 @@ export class Runs {
    * @param project - the project.
    * @param version - the approved version.
    * @param follower - who is told when the run ends.
+   * @param identity - approved recipient, checked again by the launcher before using the site.
    * @returns the run's id and its job.
    */
-  start(project: Project, version: number, follower: Follower): { run: string; job: JobId } {
+  start(project: Project, version: number, follower: Follower, identity: Identity): { run: string; job: JobId } {
     const { brief, code, parts } = this.prepare(project, version)
     const { method, minutes = 0 } = brief.draft
     const gpus = method?.gpus ?? 0
@@ -154,7 +173,7 @@ export class Runs {
     const path = this.orderPath(project, run)
     mkdirSync(join(settings.home, project.id), { recursive: true, mode: 0o700 })
     writeFileSync(path, JSON.stringify({
-      run, local: localBinding(project, brief, run), app: `eidolon-train-${project.id.slice(0, 8)}-${run}`, volume: volumeName(project), seconds: minutes * 60, python: PYTHON,
+      run, identity, local: localBinding(project, brief, run), app: `eidolon-train-${project.id}-${run}`, volume: volumeName(project), seconds: minutes * 60, python: PYTHON,
       gpus, cpu: gpus === 0 ? settings.cpuCores : settings.gpuCores * gpus, memory,
       env: settings.modelHub === undefined ? {} : { HF_ENDPOINT: settings.modelHub },
       requirements: code.requirements, code: code.files,
@@ -194,18 +213,29 @@ export class Runs {
   async stop(project: Project, run: Run): Promise<void> {
     if (run.end !== undefined) throw new TrainingError(`${run.id} has ended already`, 'RUN_NOT_FOUND')
     const followed = this.followed.get(this.key(project, run.id))
-    if (followed !== undefined) followed.stopping = true
-    const { exitCode, stderr } = await this.infra.python([LAUNCHER, 'stop', this.orderPath(project, run.id)], {
-      onLine: () => {}, signal: AbortSignal.timeout(STOP_TIMEOUT_MS),
-    })
-    if (exitCode !== 0) {
-      if (followed !== undefined) followed.stopping = false
-      throw new TrainingError(`Eidolon Infra did not confirm the stop, so ${run.id} may still run. ${lastLines(stderr)}`, 'INFRA_FAILED')
+    if (!followed) return this.release(project, run.id)
+    return this.cancel(project, run.id, followed)
+  }
+
+  private cancel(project: Project, run: string, followed: Followed): Promise<void> {
+    followed.stop.abort()
+    // Quiesce the submitter before looking up its app. Only the Job, never the worker, waits for release.
+    followed.stopping ??= followed.worker.then(() => this.release(project, run, followed.progress.seconds))
+    return followed.stopping
+  }
+
+  private async release(project: Project, run: string, seconds?: number): Promise<void> {
+    let stopped = false
+    try {
+      const { exitCode } = await this.infra.python([LAUNCHER, 'stop', this.orderPath(project, run)], {
+        onLine: line => { if (progress.safeParse(parseJson(line)).data?.stage === 'stopped') stopped = true },
+        signal: AbortSignal.timeout(STOP_TIMEOUT_MS),
+      })
+      if (exitCode !== 0 || !stopped) throw new TrainingError('Missing release confirmation.', 'INFRA_FAILED')
+    } catch (cause) {
+      throw new TrainingError(`Eidolon Infra did not confirm the stop, so ${run} may still run. Check it with train_status.`, 'INFRA_FAILED', { cause })
     }
-    const seconds = followed?.progress.seconds
-    this.end(project, run.id, { status: 'stopped', ...seconds === undefined ? {} : { seconds } })
-    followed?.stop.abort()
-    await followed?.settled
+    this.end(project, run, { status: 'stopped', ...seconds === undefined ? {} : { seconds } })
   }
 
   /**
@@ -232,22 +262,28 @@ export class Runs {
   private follow(project: Project, run: string, command: 'start' | 'follow', follower: Follower): JobId {
     const key = this.key(project, run)
     const stop = new AbortController()
-    let stopping: Promise<unknown> | undefined
     return this.jobs.start({
       ...follower, kind: 'training', label: `${run} on Eidolon Infra`,
       run: (handle: JobHandle): JobHooks => {
         // Starts after `followed` holds this run, so that the first progress line has somewhere to go.
-        const settled = Promise.resolve().then(() => this.watch(project, run, command, handle, stop.signal))
-          .then(async (result) => { await stopping; return result })
-          .finally(() => { this.followed.delete(key) })
-        this.followed.set(key, { progress: { stage: command === 'start' ? 'preparing' : 'checking' }, stopping: false, stop, settled })
+        const worker = Promise.resolve().then(() => this.watch(project, run, command, handle, stop.signal))
+        const followed: Followed = { progress: { stage: command === 'start' ? 'preparing' : 'checking' }, stop, worker }
+        this.followed.set(key, followed)
+        const settled = worker.then(async (result): Promise<JobOutcome> => {
+          if (!followed.stopping) return result
+          try {
+            await followed.stopping
+          } catch (_unconfirmed) {
+            return { status: 'failed', detail: `The stop of ${run} is unconfirmed. Check it with train_status.` }
+          }
+          return { status: 'killed', detail: `${run} was stopped` }
+        }).finally(() => { this.followed.delete(key) })
         return {
           done: settled,
           cancel: (reason) => {
-            if (stopping !== undefined || stop.signal.aborted) return
-            if (!STOPPED_BY_USER.has(reason)) { stop.abort(); return }
-            // `stop` ends the watching itself. When it fails, the run stays active in the record and is checked again.
-            stopping = this.stop(project, project.run(run)).catch((error: unknown) => { handle.append(`${String(error)}\n`); stop.abort() })
+            if (stop.signal.aborted) return
+            if (isTrackerTeardown(reason)) { stop.abort(); return }
+            void this.cancel(project, run, followed)
           },
         }
       },
@@ -257,6 +293,7 @@ export class Runs {
   private async watch(project: Project, run: string, command: 'start' | 'follow', handle: JobHandle, signal: AbortSignal): Promise<JobOutcome> {
     let finished = false
     let accepting = false
+    let submitting = false
     const onLine = (line: string): void => {
       const said = progress.safeParse(parseJson(line))
       if (!said.success) {
@@ -264,29 +301,32 @@ export class Runs {
         return
       }
       const { stage, seconds } = said.data
+      if (stage === 'submitting') submitting = true
       if (stage === 'acceptance') accepting = true
       const training = !accepting && stage === 'training'
       const data: Progress = { stage, seconds, line: training ? said.data.line : undefined }
-      if (data.stage === 'submitted') project.append({ kind: 'submitted', id: run })
+      if (data.stage === 'submitted' && !project.run(run).submitted) project.append({ kind: 'submitted', id: run })
       if (data.stage === 'finished') finished = true
       const followed = this.followed.get(this.key(project, run))
       if (followed !== undefined) followed.progress = { ...followed.progress, ...data }
       handle.updateProgress([data.stage, data.seconds === undefined ? '' : `${String(data.seconds)} s`, data.line ?? ''].filter(part => part !== '').join(' · '))
     }
     let ended: ProgramOutcome | undefined
-    let failure = ''
+    if (signal.aborted) return { status: 'killed', detail: `Tracking stopped. Check ${run} with train_status.` }
     try {
       ended = await this.infra.python([LAUNCHER, command, this.orderPath(project, run)], { onLine, signal })
-    } catch (error) { failure = String(error) }
-    if (this.followed.get(this.key(project, run))?.stopping === true) return { status: 'killed', detail: `${run} was stopped` }
+    } catch (_launchFailure) {
+      // The client error can contain private data. The markers below still distinguish an uncertain submission.
+    }
     if (signal.aborted) return { status: 'killed', detail: `no longer following ${run}, which continues on Eidolon Infra` }
-    if (!finished) {
-      let why = failure
+    if (!finished || ended?.exitCode !== 0) {
+      let why = 'The launcher lost contact with Eidolon Infra. Check the connection and the run in train_status.'
       if (accepting) why = 'The acceptance result was not received. Check this run with train_status.'
       else if (ended?.exitCode === 3) why = 'the user has to sign in on the Eidolon Infra plugin page'
-      else if (ended !== undefined) why = lastLines(ended.stderr)
-      // Before the submission nothing can run. After it, the run stays active and train_status checks it again.
-      if (command === 'start' && !project.run(run).submitted) {
+      // The durable marker precedes deployment. A lost response to spawn is not evidence that the call failed.
+      const path = this.orderPath(project, run)
+      const uncertain = submitting || project.run(run).submitted || existsSync(path.replace(/\.json$/u, '.submitting')) || existsSync(path.replace(/\.json$/u, '.call'))
+      if (command === 'start' && !uncertain) {
         this.end(project, run, { status: 'failed', error: `not started: ${why}` })
         return { status: 'failed', detail: `${run} did not start`, result: why }
       }
@@ -383,7 +423,6 @@ export function briefPath(folder: string, path: string): string {
 
 const volumeName = (project: Project): string => `eidolon-train-${project.id}`
 const nextRun = (project: Project): string => `run-${String(project.runs.length + 1)}`
-const lastLines = (text: string): string => text.trim().split('\n').slice(-8).join('\n')
 
 function parseJson(line: string): unknown {
   try { return JSON.parse(line) } catch (_plainText) { return undefined }

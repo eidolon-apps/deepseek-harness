@@ -1,6 +1,6 @@
 /** Replay the training tools and their logged results with distinct training, self-test and acceptance values. */
 
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
@@ -111,7 +111,7 @@ describe('data visible at each step', () => {
     expect(project.brief!.facts.classes).toHaveProperty(TEST)
     const { brief } = runs.prepare(project, 1)
     expect(brief.facts.classes).toEqual({ red: 14, blue: 14 })
-    runs.start(project, 1, {})
+    runs.start(project, 1, {}, infra.identity)
     const sent = order(project)
     expect(sent.args).toEqual({ strength: 3, classes: ['red', 'blue'] })
     expect(sent.train).toHaveLength(28)
@@ -121,7 +121,7 @@ describe('data visible at each step', () => {
     for (const row of [...sent.dev, ...sent.test]) expect(Object.keys(row)).toEqual(['id', 'input'])
     const job = await jobs.outcomes[0]
     const after = Project.open(folder)
-    const surfaces = JSON.stringify([sent, job, approvalText(brief), status(folder, runs, undefined, {}), describeProject(after)])
+    const surfaces = JSON.stringify([sent, job, approvalText(brief, infra.identity), status(folder, runs, undefined, {}), describeProject(after)])
     for (const secret of [TEST, DEV]) expect(surfaces).not.toContain(secret)
     const mistakes = JSON.stringify(errors(folder, runs, {}))
     expect(mistakes).toContain(DEV)
@@ -133,7 +133,7 @@ describe('data visible at each step', () => {
     writeFileSync(join(folder, file), dataset(true))
     const project = legacyBrief()
     expect(runs.prepare(project, 1).brief.facts.classes).toBeUndefined()
-    runs.start(project, 1, {})
+    runs.start(project, 1, {}, infra.identity)
     expect(order(project).args.classes).toBeNull()
     await jobs.outcomes[0]
     const revised = writeBrief(folder, { main: { metric: 'miss', of: 'red' } })
@@ -192,7 +192,7 @@ describe('data visible at each step', () => {
     project.append({ kind: 'brief', brief: { ...brief, version: 2 } })
     expect(() => inspectTable(folder, { file, rows: [1] })).toThrow('rows differ from version 2')
     expect(() => measureBaseline(folder, { kind: 'constant', answer: 'red' })).toThrow('rows differ from version 2')
-    expect(() => runs.start(Project.open(folder), 2, {})).toThrow('rows differ from version 2')
+    expect(() => runs.start(Project.open(folder), 2, {}, infra.identity)).toThrow('rows differ from version 2')
     expect(Project.open(folder).baseline).toBeUndefined()
     expect(infra.commands).toHaveLength(0)
   })
@@ -210,7 +210,7 @@ describe('data visible at each step', () => {
       onLine(JSON.stringify({ stage: 'finished' }))
       return { exitCode: 0, stderr: '' }
     }
-    runs.start(project, 1, {})
+    runs.start(project, 1, {}, infra.identity)
     const result = await jobs.outcomes[0]
     expect(result).toMatchObject({ status: 'failed', result: expect.stringContaining('predict.py') })
     expect(progress).toMatchObject({ detail: { stage: 'acceptance', seconds: 24 } })
@@ -231,7 +231,7 @@ describe('data visible at each step', () => {
     expect(() => runs.prepare(Project.open(folder), 2)).toThrow('choose another comparison')
     expect(infra.commands).toHaveLength(0)
     measureBaseline(folder, { kind: 'constant', answer: 'red' })
-    runs.start(Project.open(folder), 2, {})
+    runs.start(Project.open(folder), 2, {}, infra.identity)
     measureBaseline(folder, { kind: 'constant', answer: 'none' })
     await jobs.outcomes[0]
     expect(Project.open(folder).run().end?.result?.baseline_on_acceptance?.main.errors).toBe(3)
@@ -263,6 +263,41 @@ async function registry() {
 }
 
 describe('DSH approval cards', () => {
+  it.each(['site', 'workspace', 'user', 'environment'] as const)('blocks a change to the connected %s before writing an order', async (field) => {
+    writeBrief(folder, change)
+    const { call, logs } = await registry()
+    registerApproval(ctx, runs, () => folder)
+    const ask = vi.fn(async () => {
+      infra.identity[field] += '-other'
+      return 'allowed-once'
+    })
+    ctx.provide('approval', { request: ask })
+    expect((await call('train_run', { version: 1 })).error?.info).toEqual({ name: 'TrainingError', code: 'BRIEF_OUTDATED' })
+    expect(ask).toHaveBeenCalledWith(expect.objectContaining({
+      reason: expect.stringContaining('https://test.invalid / team / test-user / dev'),
+    }))
+    expect(JSON.stringify(logs)).not.toContain('test-user')
+    expect(Project.read(folder)?.runs).toEqual([])
+    expect(existsSync(home)).toBe(false)
+    expect(infra.commands).toEqual([])
+  })
+
+  it('refuses an unverifiable destination without exposing CLI output or requesting approval', async () => {
+    writeBrief(folder, change)
+    const { call, logs } = await registry()
+    registerApproval(ctx, runs, () => folder)
+    const ask = vi.fn(async () => 'allowed-once')
+    ctx.provide('approval', { request: ask })
+    infra.python = async (_argv, { onLine }) => {
+      onLine(JSON.stringify({ ...infra.identity, secret: 'private-field' }))
+      return { exitCode: 0, stderr: 'private-log' }
+    }
+    expect((await call('train_run', { version: 1 })).error?.info).toEqual({ name: 'TrainingError', code: 'INFRA_FAILED' })
+    expect(JSON.stringify(logs)).not.toMatch(/private-field|private-log|test-user/u)
+    expect(ask).not.toHaveBeenCalled()
+    expect(Project.read(folder)?.runs).toEqual([])
+  })
+
   it('keeps the project unchanged when the user rejects the card', async () => {
     writeBrief(folder, change)
     const { call } = await registry()
@@ -293,7 +328,7 @@ describe('DSH approval cards', () => {
   it('returns only the requested self-test mistakes for a correction', async () => {
     writeBrief(folder, change)
     infra.oracle = () => 'blue'
-    runs.start(Project.open(folder), 1, {})
+    runs.start(Project.open(folder), 1, {}, infra.identity)
     await jobs.outcomes[0]
     const { call, logs } = await registry()
     await call('train_errors', { run: 'run-1', rows: [1, 30, 31, 31, 40, 999] })
@@ -356,14 +391,16 @@ describe('DSH approval cards', () => {
     expect(ask).not.toHaveBeenCalled()
     const sent = await call('train_run', { version: 1 })
     expect(sent.isError).toBeFalsy()
+    expect(order(project)).toMatchObject({ identity: infra.identity })
+    expect(JSON.stringify(logs.at(-1)?.message.content)).not.toContain('test-user')
     expect(ask).toHaveBeenCalledOnce()
     expect(logs.at(-1)?.meta).toEqual({ eidolonTraining: { projectId: project.viewId, version: 1, runId: 'run-1' } })
     expect(JSON.stringify(logs.at(-1)?.message.content)).not.toContain(project.viewId)
     expect(JSON.stringify(logs.at(-1)?.message.content)).not.toContain('eidolonTraining')
-    expect(approvalText(project.brief!)).toMatchInlineSnapshot(`
+    expect(approvalText(project.brief!, infra.identity)).toMatchInlineSnapshot(`
       {
-        "en": "Train version 1: Classification. CPU only, at most 5 minutes for training and acceptance. Sends 40 rows of requests.jsonl and the training code to Eidolon Infra.",
-        "zh": "训练第 1 版：Classification。只用 CPU，训练加验收最多 5 分钟。会把 requests.jsonl 里的 40 条数据和训练代码传到 Eidolon Infra。",
+        "en": "Train version 1: Classification. CPU only, at most 5 minutes for training and acceptance. Sends 40 rows of requests.jsonl and the training code to Eidolon Infra (https://test.invalid / team / test-user / dev).",
+        "zh": "训练第 1 版：Classification。只用 CPU，训练加验收最多 5 分钟。会把 requests.jsonl 里的 40 条数据和训练代码传到 Eidolon Infra（https://test.invalid / team / test-user / dev）。",
       }
     `)
     await jobs.outcomes[0]
