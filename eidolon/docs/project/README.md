@@ -6,7 +6,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-In Support, Service quality and Escalation share a folder and a review conversation. Each keeps its own tasks, versions and results. **Opening a project selects what to see. Linking makes it discoverable from a session. A confirmed target selects what to change.** This is the multi-project proposal. C1 keeps its directory record until [explicit import](../architecture/persistence/README.md#legacy).
+In the Support workspace, Service quality and Escalation can share a directory and a review conversation. Each keeps its own tasks, versions and results. **Opening a project selects what you see. Links help you find it again. The target you send selects where to write.** The table below distinguishes available features from goals. [Legacy directory records](../architecture/persistence/README.md#legacy) require separate migration.
 
 ## Contents
 
@@ -51,10 +51,10 @@ flowchart LR
 
 **When should work split?** If quality and escalation share an acceptance decision and release, start with two tasks in one project. If they have independent delivery, owners or archival, suggest separate projects. The agent explains why and which materials are affected. The user decides. Directory, dataset size and session count cannot determine the split.
 
-| Area | Available in C1 | Target |
+| Area | Available today | Next |
 | --- | --- | --- |
-| Entry and views | Training and evaluation in a bound session, Training tab and result links | The pane supports navigation in either direction and distinguishes viewing from writing |
-| Records | One directory record with a multi-item plan and one classification brief history. Plan revision mismatches are reported | Multiple projects can share a directory. The [SQLite domain](../architecture/persistence/README.md#versions) keeps project, task, experiment and run history. Import legacy records explicitly |
+| Entry and views | Create projects, manage links, find sessions and browse history in the pane. Add a separate write target to the editable draft. | Preview materials and intended uses for cross-project references. Offer to remove invalid links. |
+| Records | Multiple projects share a directory. The [SQLite domain](../architecture/persistence/README.md#versions) retains projects, tasks, experiments and runs. Stale revisions cannot overwrite changes. | Explicitly import older records, compare versions and base a new decision on a previous one. |
 | Execution | Reports and classifier training use their own tools and approvals. Entry choices can express broader goals | Enable actions according to site capabilities and evidence. Distinguish a method preference, a saved plan, a successful run and a usable deliverable |
 
 -----

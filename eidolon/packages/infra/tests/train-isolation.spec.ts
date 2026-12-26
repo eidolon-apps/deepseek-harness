@@ -1,5 +1,6 @@
 /** Replay the training tools and their logged results with distinct training, self-test and acceptance values. */
 
+import { randomUUID } from 'node:crypto'
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -17,6 +18,8 @@ import { Project, RECORD_FOLDER } from '../src/train/record.ts'
 import { Runs } from '../src/train/runs.ts'
 import { registerTools } from '../src/train/tools.ts'
 import { Jobs } from './support/jobs.ts'
+import { projectReference } from '../src/shared/project-target.ts'
+import { projectHost } from './project-host.ts'
 import { ScriptedInfra } from './support/scripted-infra.ts'
 
 const DEV = 'self-test-only-5e129'
@@ -259,7 +262,7 @@ async function registry() {
     })
     return batch.results[0]!.result
   }
-  return { call, logs }
+  return { call, logs, agent, session }
 }
 
 describe('DSH approval cards', () => {
@@ -409,4 +412,29 @@ describe('DSH approval cards', () => {
     for (const secret of [TEST, DEV, TEST_INPUT]) expect(transcript).not.toContain(secret)
     expect(infra.commands).toEqual(['start run-1.json'])
   })
+})
+
+it('pins brief updates and their evaluation baseline to a linked Playground project', async () => {
+  const { call, agent, session } = await registry()
+  const { registry: owners, store, workspaceId } = await projectHost(ctx, root)
+  const sessionId = agent.id
+  owners.owners.set(sessionId, workspaceId)
+  ctx.provide('workingDirectory', { get: () => folder, host: () => undefined })
+  const first = await store.create({ name: 'Classification', operationId: randomUUID(), sessionId, workspaceId })
+  const projectId = first.projectId
+  let prompt = projectReference(first)
+  Object.assign(session, {
+    id: sessionId, deriveMessages: () => [{ role: 'user', source: { kind: 'user' }, content: [{ type: 'text', text: prompt }] }],
+  })
+  const revise = (projectRevision: number) => {
+    prompt = projectReference({ projectId, revision: projectRevision })
+    return { projectId, projectRevision }
+  }
+  expect((await call('train_brief', { ...change, ...revise(1) })).error).toBeUndefined()
+  const previous = store.get(projectId)!
+  expect((await call('train_brief', { goal: 'Revised goal', ...revise(2) })).error).toBeUndefined()
+  expect((await call('train_baseline', { kind: 'constant', answer: 'red', ...revise(3) })).error).toBeUndefined()
+  expect(store.get(projectId, previous.commitId)?.entries).toHaveLength(1)
+  expect(store.get(projectId)?.entries.map(entry => entry.kind)).toEqual(['brief', 'brief', 'baseline'])
+  expect(existsSync(join(folder, '.eidolon'))).toBe(false)
 })

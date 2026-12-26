@@ -15,12 +15,15 @@ import type { SessionEvent, SessionId } from '@deepseek-ai/dsh-session/types'
 import { RemoteError, type RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
 import { ErrorPages, errorsAddress, feedbackFor, type AppendFeedback } from '../src/client/feedback.ts'
 import { TrainingTab } from '../src/client/TrainingTab.tsx'
-import { draftFor, type PrepareDraft } from '../src/client/draft.ts'
+import { projectSource, projectRule, projectChip } from '../src/client/ProjectReference.tsx'
+import { projectReference } from '../src/shared/project-target.ts'
+import { ProjectDirectory, directoryAddress, type ProjectActions, type WorkspaceDirectory } from '../src/client/projects.ts'
+import { draftFor, draftTarget, type PrepareDraft } from '../src/client/draft.ts'
 import { TrainingHero } from '../src/client/Playground.tsx'
 import { trainingTurn, TrainingAction, type TrainingActionInjected } from '../src/client/TrainingAction.tsx'
 import { zh, en } from '../src/client/locales.ts'
 import { TrainingResources, trainingAddress } from '../src/client/resource.ts'
-import type { EidolonPlan, EidolonTrainingProjectId, EidolonTrainingRunDetail, EidolonTrainingSnapshot, EidolonWorkId } from '../src/shared/training.ts'
+import type { EidolonPlan, EidolonTrainingProjectId, EidolonTrainingRunDetail, EidolonTrainingSnapshot, EidolonWorkId, PlaygroundProject } from '../src/shared/training.ts'
 import type { clientModules } from './client-modules.ts'
 
 const page = vi.hoisted(() => ({ current: undefined as ReturnType<typeof clientModules> | undefined }))
@@ -87,7 +90,9 @@ function renderTab(read: (address: string) => View, options: {
   const props = {
     sessionId: options.sessionId ?? SESSION, refresh, t: translate(options.lang ?? zh), appendFeedback: options.append, retryPage: vi.fn(),
     prepareDraft: options.prepareDraft,
-    useResource: (address: string) => address.startsWith('dsh-resource://eidolon-training-errors/') ? options.page?.(address) : read(address),
+    useResource: (address: string) => address.startsWith('dsh-resource://eidolon-projects/')
+      ? { status: 'live', value: { state: 'unassigned' } }
+      : address.startsWith('dsh-resource://eidolon-training-errors/') ? options.page?.(address) : read(address),
     useProjection: (key: string) => key === 'workingDirectory' ? options.directory ?? '/first' : null,
     useTabInfo: () => ({ tab: { visible: options.visible ?? true, navigation: { revision: options.revision ?? 1, params: options.params } } }),
   } as ComponentProps<typeof TrainingTab>
@@ -100,6 +105,121 @@ function click(label: string, parent: ParentNode = container) {
   if (!button) throw new Error('Missing button ' + label)
   act(() => { button.click() })
 }
+
+const support: PlaygroundProject = {
+  projectId: 'da412e51-5b9a-4b7e-aa6d-11be67866a07' as PlaygroundProject['projectId'], revision: 2, title: '售后质检', archived: false,
+  linkedSessionIds: [OTHER, SESSION],
+}
+const routing: PlaygroundProject = {
+  ...support, title: '转人工判断', projectId: 'b907e7a7-ec64-4dc4-9346-4332c92dcc94' as PlaygroundProject['projectId'], linkedSessionIds: [SESSION],
+}
+const workspace: WorkspaceDirectory = {
+  state: 'ready', workspaceId: 'workspace-a' as WorkspaceDirectory['workspaceId'], workspaceName: '智能客服', projects: [support, routing],
+}
+const commitId = '9be08649-7695-400d-b932-93ac2d7eda25'
+
+describe('Workspace projects', () => {
+  function show(current: WorkspaceDirectory = workspace, draft = projectReference(support), pinned?: PlaygroundProject) {
+    const read = vi.fn((_address: string) => live({ state: 'empty' }))
+    const manageProject = vi.fn<ProjectActions['manageProject']>(async () => ({ state: 'conflict' }))
+    const openSession = vi.fn()
+    const prepareDraft = vi.fn<PrepareDraft>(() => 'added')
+    const sessions = { byId: { [SESSION]: { title: '复核退款承诺' }, [OTHER]: { title: '定义退款承诺' } } }
+    const props = {
+      sessionId: SESSION, t: translate(zh), prepareDraft, manageProject, openSession,
+      useInput: (get: (snapshot: { draft: string }) => string) => get({ draft }),
+      useSessions: (get: (snapshot: typeof sessions) => string) => get(sessions),
+      useResource: (address: string) => {
+        if (address === directoryAddress(SESSION)) return { status: 'live', value: current }
+        if (address.startsWith('dsh-resource://eidolon-history/')) return { status: 'live', value: { state: 'ready', versions: [
+          { commitId: 'd0438f52-8a60-4801-bd81-9201c56cd681', title: '售后质检', kind: 'report-end', taskId: 'handover',
+            runId: 'report-' + commitId, version: 1, status: 'done', created: '2026-01-02T00:00:00Z', archived: false },
+          { commitId, title: '售后质检', kind: 'plan', version: 2, created: '2026-01-01T00:00:00Z', archived: false },
+        ] } }
+        return read(address)
+      },
+      useProjection: () => null,
+      useTabInfo: () => ({ tab: { visible: true, navigation: {
+        revision: 1, params: pinned && { sessionId: SESSION, training: { projectId: pinned.projectId, plan: true, version: 1 } },
+      } } }),
+    } as ComponentProps<typeof TrainingTab>
+    act(() => { root.render(<TrainingTab {...props} />) })
+    return { read, openSession, prepareDraft, manageProject }
+  }
+
+  it('opens linked sessions only on confirmation and keeps the draft target while browsing other projects and versions', () => {
+    const { read, openSession, prepareDraft } = show()
+    expect(container.textContent).toContain('定义退款承诺')
+    click(zh.previewSession)
+    expect(openSession).not.toHaveBeenCalled()
+    click(zh.switchSession, page.current?.document)
+    expect(openSession).toHaveBeenCalledWith(OTHER, support)
+    click(routing.title)
+    expect(container.textContent).not.toContain('定义退款承诺')
+    expect(container.textContent).toContain('本次写入 · 售后质检')
+    expect(prepareDraft).not.toHaveBeenCalled()
+    click(zh.replaceTarget)
+    expect(prepareDraft).toHaveBeenLastCalledWith('', undefined, routing)
+    click(zh.versions)
+    const report = page.current?.document.querySelector('button[title="report-' + commitId + '"]')
+    expect(report?.textContent).toContain('评测结果 · handover · 第 1 版 · …2d7eda25 · 已完成')
+    expect(report?.textContent).not.toContain('report-' + commitId)
+    click('更新方案 · 第 2 版', page.current?.document)
+    expect(read).toHaveBeenLastCalledWith(trainingAddress(SESSION, '[null,null]', undefined, { ...routing, commitId }))
+    expect(container.textContent).toContain(zh.pinnedVersion)
+    expect(container.textContent).not.toContain(zh.replaceTarget)
+  })
+
+  it('names the exact relationship and sends the displayed workspace and revision only after confirmation', async () => {
+    const { manageProject } = show()
+    click(zh.manageLinks)
+    click(zh.unlink)
+    expect(page.current?.document.body.textContent).toContain('售后质检')
+    click(zh.cancel, page.current?.document)
+    expect(manageProject).not.toHaveBeenCalled()
+    click(zh.unlink)
+    await act(async () => { click(zh.unlink, page.current?.document) })
+    expect(manageProject).toHaveBeenCalledWith({
+      action: 'unlink', sessionId: SESSION, workspaceId: workspace.workspaceId, projectId: support.projectId, revision: support.revision,
+    }, expect.any(AbortSignal))
+    expect(page.current?.document.body.textContent).toContain(zh.conflict)
+  })
+
+  it('leaves a removed or ambiguous destination unselected and does not fall back from a missing result', () => {
+    const { read } = show({ ...workspace, projects: [routing] }, projectReference(support), support)
+    expect(read).not.toHaveBeenCalled()
+    expect(container.textContent).toContain(zh.targetExpired)
+    expect(container.textContent).toContain(zh.mismatch)
+    expect(draftTarget(projectReference(routing) + '\n' + projectReference(support))).toBe('')
+    expect(draftTarget('projectRevision=4')).toBe('')
+    expect(draftTarget('仅讨论')).toBeUndefined()
+  })
+
+  it('binds history to the exact project and the pinned commit, and releases directory observation', async () => {
+    const controller = new AbortController()
+    const session = { sessionId: SESSION }
+    const snapshot = vi.fn(async () => empty)
+    const source = new TrainingResources({ snapshot }, connection())
+    const address = trainingAddress(SESSION, 'test', undefined, { ...support, commitId })
+    const stream = source.open(address, controller)[Symbol.asyncIterator]()
+    expect((await stream.next()).value).toEqual(empty)
+    expect(snapshot).toHaveBeenCalledWith({ ...session, projectId: support.projectId, commitId }, expect.any(AbortSignal))
+    const followProjects = vi.fn(() => ({
+      send() {}, end() {}, dispose() {},
+      async *[Symbol.asyncIterator]() { yield workspace },
+    }))
+    const generation = connection()
+    const directory = new ProjectDirectory({ followProjects }, generation)
+    const updates = directory.open(directoryAddress(SESSION), controller)[Symbol.asyncIterator]()
+    expect((await updates.next()).value).toEqual({ ok: true, value: workspace })
+    generation.set(undefined)
+    expect((await updates.next()).value).toEqual({ ok: true, value: { state: 'disconnected' } })
+    controller.abort()
+    expect((await updates.next()).done).toBe(true)
+    expect((await stream.next()).done).toBe(true)
+    expect(generation.listeners.size).toBe(0)
+  })
+})
 
 describe('Training page', () => {
   it('distinguishes pending, disconnected, unreachable, empty, loading and retryable failure states', () => {
@@ -493,6 +613,7 @@ describe('Self-test review', () => {
     const generation = connection()
     const mounted = observable<SessionId | undefined>(SESSION)
     const held = observable({ status: 'live', value: page(0) })
+    const directory = observable({ status: 'live', value: workspace })
     const scope = observable({ status: 'live', value: currentPlan })
     const selfTestErrors = vi.fn(async ({ offset }: { offset: number }):
       Promise<RemoteResult<ResourceProtocolMap['eidolon-training-errors']>> => ({ ok: true, value: page(offset) }))
@@ -503,8 +624,8 @@ describe('Self-test review', () => {
     const current = { ctx, sessionId: SESSION, session, eventSource: observable({ entries: [] }) }
     let binding: typeof current | undefined = current
     const noop = () => () => {}
-    ctx.provide('remote', { eidolonTraining: { selfTestErrors } })
-    ctx.provide('resources', { source: (address: string) => address === 'scope' ? scope : held })
+    ctx.provide('remote', { eidolonTraining: { selfTestErrors, projects: () => ({ ok: true, value: directory.getSnapshot().value }) } })
+    ctx.provide('resources', { source: (address: string) => address === directoryAddress(SESSION) ? directory : address === 'scope' ? scope : held })
     ctx.provide('sidebarRight', { mounted })
     ctx.provide('sessions', {
       sessionOf: () => session, binding: () => binding, retainInfo: () => observable({ retainedBy: { mainView: 1 } }),
@@ -520,6 +641,34 @@ describe('Self-test review', () => {
       const input = ctx.get('conversation')!.input
       const editor = input.for(ctx)
       const prepare = draftFor(ctx, SESSION, generation)
+      const select = (project: PlaygroundProject) => {
+        const preview = prepare('', undefined, project)
+        if (typeof preview === 'string') throw new Error('Missing project preview')
+        return preview
+      }
+      editor.setDraft('只核对规则。')
+      const preview = select(support)
+      expect(editor.state.getSnapshot().draft).toBe('只核对规则。')
+      expect(preview.confirm()).toBe('added')
+      expect(editor.state.getSnapshot().draft).toBe(projectReference(support) + ' 只核对规则。')
+      expect(editor.state.getSnapshot().occurrences).toMatchObject([projectChip(support)])
+      const source = projectSource(ctx)
+      const signal = new AbortController().signal
+      const ref = projectReference(support)
+      expect(await source.codec?.serialize(ref, signal)).toBe(ref)
+      const result = projectRule.match(ref, 0, { read: () => undefined })
+      expect(result?.data).toEqual({ projectId: support.projectId, revision: support.revision })
+      expect(projectRule.match(ref, 1, { read: () => undefined })).toBeUndefined()
+      const stale = select(routing)
+      directory.set({ status: 'live', value: { ...workspace, projects: [support, { ...routing, revision: 4 }] } })
+      expect(stale.confirm()).toBe('draftBlocked')
+      expect(editor.state.getSnapshot().draft).toBe(projectReference(support) + ' 只核对规则。')
+      const replace = select({ ...routing, revision: 4 })
+      expect(replace.replacing).toBe(true)
+      expect(replace.confirm()).toBe('added')
+      await expect(source.codec?.serialize(ref, signal)).rejects.toThrow()
+      expect(editor.state.getSnapshot().draft).toBe(projectReference({ ...routing, revision: 4 }) + ' 只核对规则。')
+      editor.setDraft('')
       expect(prepare(zh.definePrompt)).toBe('added')
       expect(editor.state.getSnapshot().draft).toBe(zh.definePrompt)
       expect(prepare(zh.definePrompt)).toBe('duplicate')
@@ -718,7 +867,7 @@ it('tracks the active Host training plugin and clears even a held tab on hot dis
   }
   new Access(ctx, 'remoteAccess')
   const unmount = vi.fn(async () => {})
-  const openTabIn = vi.fn()
+  const openTab = vi.fn()
   const unregisterType = vi.fn()
   const register = vi.fn((_definition: SidebarRightTabDefinition) => unregisterType)
   const unregisterLocale = vi.fn()
@@ -733,11 +882,13 @@ it('tracks the active Host training plugin and clears even a held tab on hot dis
   })
   ctx.provide('remote:pluginInventory', { list })
   ctx.provide('sidebarRightTabs', { register })
-  ctx.provide('sidebarRight', { openTabIn })
+  ctx.provide('sidebarRight', { openTab, mounted: observable(SESSION) })
+  ctx.provide('uiWorkspace', {})
   ctx.provide('connection', { generation: connection() })
   ctx.provide('uiSession', {})
   ctx.provide('sessions', {})
-  ctx.provide('uiConversation', { events: { register: () => unregisterTurn } })
+  ctx.provide('inputTriggers', { registerSource: () => () => {} })
+  ctx.provide('uiConversation', { events: { register: () => unregisterTurn }, userText: { register: () => () => {} } })
   ctx.provide('locale', { register: () => unregisterLocale, bind: () => translate(zh) })
   ctx.provide('slots', {
     provideRoot: vi.fn(),
@@ -765,15 +916,15 @@ it('tracks the active Host training plugin and clears even a held tab on hot dis
     changed()
     await vi.waitFor(() => { expect(register).toHaveBeenCalledOnce() })
     const tab = register.mock.calls[0]?.[0]
-    expect(tab?.guide?.[0]?.title()).toEqual('训练')
+    expect(tab?.guide?.[0]?.title()).toEqual(zh.title)
     expect(tab?.kind).toBe('eidolon-training')
     expect(slots.get('sidebar.right.pane.tab')?.key).toBe(tab?.id)
     expect(slots.get('sidebar.right.pane.tab.title')?.key).toBe(tab?.id)
     expect(slots.has('tool.call.toolview')).toBe(false)
     slots.get('conversation.chat.turnTail')?.inject?.(SESSION).openTraining()
-    expect(openTabIn).toHaveBeenCalledWith(SESSION, tab?.kind)
+    expect(openTab).toHaveBeenCalledWith(tab?.kind)
     slots.get('conversation.chat.turnTail')?.inject?.(SESSION).openTraining(firstTarget)
-    expect(openTabIn).toHaveBeenLastCalledWith(SESSION, tab?.kind, { params: { sessionId: SESSION, training: firstTarget } })
+    expect(openTab).toHaveBeenLastCalledWith(tab?.kind, { params: { sessionId: SESSION, training: firstTarget } })
     expect(remote.snapshot).not.toHaveBeenCalled()
     const source = ctx.resources.source(trainingAddress(SESSION, 'directory'))
     const release = source.subscribe(() => {})
@@ -793,7 +944,9 @@ it('tracks the active Host training plugin and clears even a held tab on hot dis
     ctx.emit('connection/reset')
     await vi.waitFor(() => { expect(register).toHaveBeenCalledTimes(2) })
     expect(slots.has('conversation.hero.options')).toBe(true)
-    expect(slots.size).toBe(4)
+    expect(slots.has('conversation.input.dock')).toBe(true)
+    expect(slots.has('conversation.user.text.node')).toBe(true)
+    expect(slots.size).toBe(6)
     expect(remote.snapshot).toHaveBeenCalledTimes(2)
     release()
     const afterUnload = Promise.withResolvers<typeof active>()

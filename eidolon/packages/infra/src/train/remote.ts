@@ -1,6 +1,7 @@
-/** Owner-only Remote access to training records in a Session's local working directory. */
+/** Owner-only project management, published history and legacy Session directory reads. */
 
 import { isAbsolute } from 'node:path'
+import { isDeepStrictEqual } from 'node:util'
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-api-remote-access'
 import type { SessionId } from '@deepseek-ai/dsh-session'
@@ -10,7 +11,10 @@ import { Remote, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import type {} from '@deepseek-ai/dsh-working-directory'
 import type {
   EidolonTrainingErrors, EidolonTrainingErrorsInput, EidolonTrainingSnapshot, EidolonTrainingSnapshotInput,
+  PlaygroundHistory, PlaygroundManagement, PlaygroundProjects, PlaygroundSelection, PlaygroundSession,
 } from '../shared/training.ts'
+import { isProjectId } from '../shared/project-target.ts'
+import { directoryFor, preview, projectHistory } from './project-access.ts'
 import { Project } from './record.ts'
 import type { Reports } from './reports.ts'
 import type { Runs } from './runs.ts'
@@ -18,7 +22,7 @@ import { readSelfTestErrors, readTrainingView } from './view.ts'
 
 declare module '@deepseek-ai/cordis' {
   interface Context {
-    /** Read-only training workspace for the Session owner. */
+    /** Training workspace for the Session owner. */
     eidolonTraining: EidolonTraining
   }
 }
@@ -46,6 +50,58 @@ export class EidolonTraining extends TypertRemoteService {
     private readonly reports?: Pick<Reports, 'summary'>,
   ) {
     super(ctx, 'eidolonTraining')
+    ctx.effect(() => () => this.lifetime.abort())
+  }
+
+  private readonly lifetime = new AbortController()
+
+  /** List the owning Workspace's projects without selecting or linking any. */
+  @Remote({ resources: { session: input => input.sessionId } })
+  async projects(input: PlaygroundSession, signal: AbortSignal): Promise<PlaygroundProjects> {
+    return directoryFor(this.ctx, input.sessionId, signal)
+  }
+
+  /** Create, link or unlink one project after verifying the acting Session. */
+  @Remote({ resources: { session: input => input.sessionId } })
+  async manageProject(input: PlaygroundManagement, signal: AbortSignal): Promise<PlaygroundProjects> {
+    return directoryFor(this.ctx, input.sessionId, signal, input)
+  }
+
+  /** List immutable decisions reachable from the published head. */
+  @Remote({ resources: { session: input => input.sessionId } })
+  async history(input: PlaygroundSelection, signal: AbortSignal): Promise<PlaygroundHistory> {
+    return projectHistory(this.ctx, input, signal)
+  }
+
+  /** Coalesce invalidations and emit only changes visible to the current owner. */
+  @Remote({ mode: 'stream', resources: { session: input => input.sessionId } })
+  async *followProjects(input: PlaygroundSession, signal: AbortSignal): AsyncIterable<PlaygroundProjects> {
+    const peer = this.ctx.invocation?.peer
+    if (peer?.principal.kind !== 'owner') { yield { state: 'forbidden' }; return }
+    const lifetime = AbortSignal.any([signal, peer.signal, this.lifetime.signal])
+    let wake = Promise.withResolvers<void>()
+    const changed = () => { wake.resolve() }
+    const projects = this.ctx.on('eidolon/projects-changed', changed)
+    const workspace = this.ctx.on('domain/changed', event => {
+      if (event.domain === 'workspace' && (event.table === 'workspaces' || event.table === '')) changed()
+    })
+    lifetime.addEventListener('abort', changed, { once: true })
+    try {
+      let previous: PlaygroundProjects | undefined
+      while (!lifetime.aborted) {
+        const next = await directoryFor(this.ctx, input.sessionId, lifetime)
+        if (lifetime.aborted) return
+        if (!isDeepStrictEqual(next, previous)) yield next
+        if (next.state === 'forbidden') return
+        previous = next
+        await wake.promise
+        wake = Promise.withResolvers<void>()
+      }
+    } finally {
+      lifetime.removeEventListener('abort', changed)
+      projects()
+      workspace()
+    }
   }
 
   /**
@@ -60,7 +116,7 @@ export class EidolonTraining extends TypertRemoteService {
       const view = readTrainingView(project, this.runs, input)
       if (!project || (view.state !== 'ready' && (input.version !== undefined || input.runId !== undefined))) return view
       const plan = this.reports?.summary(project)
-      if (!plan) return view
+      if (!plan) return project.projectRevision !== undefined && !project.brief ? { state: 'empty' } : view
       if (view.state === 'ready') return { ...view, plan }
       return { state: 'empty', plan }
     })
@@ -87,6 +143,20 @@ export class EidolonTraining extends TypertRemoteService {
 
     try {
       if (signal.aborted || invocation.peer.signal.aborted) return { state: 'unavailable' }
+      const projectRequest = projectId !== undefined && isProjectId(projectId)
+      if (input.commitId !== undefined && !projectRequest) return { state: 'mismatch' }
+      if (projectId === undefined && this.ctx.get('workspaceRegistry')?.resolveBySession(sessionId)) {
+        return version !== undefined || runId !== undefined ? { state: 'mismatch' } : read(undefined)
+      }
+      const load = async (folder?: string) => {
+        if (!projectRequest) return { state: 'mismatch' as const }
+        const value = await preview(this.ctx, sessionId, projectId, signal, input.commitId, folder)
+        if (value instanceof Project) return read(value)
+        if (value.state === 'forbidden' || value.state === 'mismatch') return { state: value.state }
+        return { state: 'unavailable' as const }
+      }
+      if (projectRequest && !('offset' in input)) return await load()
+      if (!projectRequest && projectId !== undefined && !/^[a-f0-9]{64}$/u.test(projectId)) return { state: 'mismatch' }
       let live = this.ctx.sessions.get(sessionId)
       let stored: ProjectionSnapshot | undefined
       if (live === undefined) {
@@ -98,6 +168,7 @@ export class EidolonTraining extends TypertRemoteService {
       const folder = directory(projection)
       if (folder === undefined) return { state: 'unavailable' }
       if (projectId === undefined && (version !== undefined || runId !== undefined)) return { state: 'mismatch' }
+      if (projectRequest) return await load(folder)
       const project = Project.read(folder, { localOnly: true, maxViewBytes: this.maxViewBytes })
       if (projectId !== undefined && project?.viewId !== projectId) return { state: 'mismatch' }
       return read(project)

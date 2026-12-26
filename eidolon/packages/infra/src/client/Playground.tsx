@@ -87,15 +87,20 @@ export function DraftReview({ t, draft, report, inHero }: Copy & {
     if (inHero) return <Modal open title={t('draftPreview')} closeLabel={t('cancel')} onClose={cancel}>
       {t(draft)}
     </Modal>
-    if (draft === 'draftBlocked') return <FailureNotice message={t(draft)} />
+    if (draft === 'draftBlocked' || draft === 'targetConflict' || draft === 'targetOnly') return <FailureNotice message={t(draft)} />
     return <div role="status" className={css.label}>{t(draft)}</div>
   }
-  return <Modal open title={t('draftPreview')} description={t('appendHint')} closeLabel={t('cancel')} onClose={cancel}
+  return <Modal open title={t(draft.replacing ? 'replaceTarget' : 'draftPreview')}
+    description={draft.destination ? t('destinationHint', { title: draft.destination }) : t('appendHint')} closeLabel={t('cancel')} onClose={cancel}
     footer={<>
       <Button data-modal-autofocus onClick={cancel}>{t('cancel')}</Button>
-      <Button variant="primary" onClick={() => { report(draft.confirm()) }}>{t('append')}</Button>
+      <Button variant="primary" onClick={() => { report(draft.confirm()) }}>{t(draft.replacing ? 'replaceTarget' : draft.destination ? 'chooseTarget' : 'append')}</Button>
     </>}>
-    <div className={css.prompt}>{draft.prompt}</div>
+    {draft.prompt && <div className={css.prompt}>{draft.prompt}</div>}
+    {draft.marker && <details className={css.details}>
+      <summary>{t('referenceDetails')}</summary>
+      <div className={css.prompt}>{draft.marker}</div>
+    </details>}
   </Modal>
 }
 

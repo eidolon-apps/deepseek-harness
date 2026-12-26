@@ -5,9 +5,12 @@
  *   export EIDOLON_LIVE_SDK="$(mktemp -d)" EIDOLON_LIVE_INFRA="<connected plugin home>"
  *   DSH_HOME="$EIDOLON_LIVE_SDK" pnpm dsh plugin --profile sdk add "<absolute path to the plugin tgz>"
  *   node eidolon/evals/live/run.mjs --reports --compute
+ *   node eidolon/evals/live/run.mjs --projects --reports --compute
  *   node eidolon/evals/live/run.mjs --lose-receipt --reload --compute
  *   node eidolon/evals/live/run.mjs --cancel --compute
  *
+ * --projects creates two Playground projects across three SDK Sessions, explicitly sends the target on each
+ * tool turn, and checks the same published history via a second Session after a real Host restart.
  * Without --compute the script checks Connect and writes the plan or measures the local constant baseline.
  * --compute answers one DSH confirmation per synthetic order. Reports use two CPU functions per item (120 s each).
  * The two reports must reload with independently checked counts after reconnecting to the same calls.
@@ -19,7 +22,7 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, symlinkSync, writeFileSync } from 'node:fs'
+import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { parseArgs } from 'node:util'
@@ -31,20 +34,19 @@ const need = name => {
 }
 const { values: flags } = parseArgs({
   options: {
-    compute: { type: 'boolean' }, reports: { type: 'boolean' }, cancel: { type: 'boolean' },
+    projects: { type: 'boolean' }, compute: { type: 'boolean' }, reports: { type: 'boolean' }, cancel: { type: 'boolean' },
     'lose-receipt': { type: 'boolean' }, reload: { type: 'boolean' },
   },
 })
 assert(!(flags.cancel && flags.reports), 'Choose one scenario')
 assert(!(flags.cancel || flags.reports) || !(flags.reload || flags['lose-receipt']), 'Choose a classifier or a report scenario')
-const home = need('EIDOLON_LIVE_SDK')
+const source = need('EIDOLON_LIVE_SDK')
 const connected = need('EIDOLON_LIVE_INFRA')
 const cli = join(connected, 'cli', 'bin', 'eidolon')
-const plugin = join(home, 'profiles/sdk/node_modules/@eidolon-apps/dsh-infra')
 const data = file => JSON.parse(readFileSync(file, 'utf8'))
 const digest = bytes => createHash('sha256').update(bytes).digest('hex')
 const site = data(join(connected, 'site.json'))
-assert(!existsSync(join(home, 'eidolon-infra')), 'Use an isolated SDK home')
+assert(!existsSync(join(source, 'eidolon-infra')), 'Use an isolated SDK home')
 assert(site.tunnel_domain || ['localhost', '127.0.0.1', '[::1]'].includes(new URL(site.server_url).hostname), 'Development sites only')
 const env = { PATH: process.env.PATH, HOME: process.env.HOME, TMPDIR: process.env.TMPDIR, EIDOLON_HOME: connected }
 function eidolon(args) {
@@ -56,8 +58,13 @@ function eidolon(args) {
 }
 const account = JSON.parse(eidolon(['auth', 'status']))
 assert(account.state === 'connected' && account.workspace, 'Sign in with Connect first')
-const root = mkdtempSync(join(home, 'live-'))
+const root = realpathSync(mkdtempSync(join(source, 'live-')))
+const profile = join(root, 'profiles/sdk')
+cpSync(join(source, 'profiles/sdk'), profile, { recursive: true })
+const plugin = join(profile, 'node_modules/@eidolon-apps/dsh-infra')
+console.log('Isolated SDK home', root)
 env.EIDOLON_LIVE_STEP = join(root, 'step.json')
+if (flags.projects) env.EIDOLON_LIVE_PROJECTS = '1'
 const project = join(root, 'project')
 const orders = join(root, 'orders')
 const patch = join(root, 'patch.yml')
@@ -77,9 +84,51 @@ writeFileSync(patch, [
   '- insert:', '    - id: eidolon-live-adapter', '      name: ' + JSON.stringify(join(import.meta.dirname, 'adapter.mjs')), '',
 ].join('\n'), { mode: 0o600 })
 
+let playground
+let inspect
+function step(value) {
+  writeFileSync(env.EIDOLON_LIVE_STEP, JSON.stringify(value), { mode: 0o600 })
+}
+
+async function projectSession(harness) {
+  const sessions = playground
+    ? await Promise.all(playground.sessions.map(id => harness.resumeSession(id)))
+    : Array.from({ length: 3 }, () => harness.session())
+  const ids = sessions.map(session => session.id)
+  const fixture = async action => {
+    const id = randomUUID()
+    step({ id, playground: { action, sessions: ids, ...playground } })
+    const { finalResponse } = await sessions[0].run(id)
+    assert(finalResponse?.trim(), `No reply from project fixture '${action}'. Check the SDK Host diagnostics, project service and SQLite writer lock.`)
+    let reply
+    try { reply = JSON.parse(finalResponse) } catch (cause) {
+      throw new Error(`Invalid project fixture reply to '${action}'. Check the SDK Host diagnostics.`, { cause })
+    }
+    assert(!reply.failure, `Project fixture '${action}' failed: ${reply.failure}. Check the SDK Host diagnostics.`)
+    return reply
+  }
+  if (!playground) {
+    for (const session of sessions) assert.equal(realpathSync(await session.getWorkingDirectory()), realpathSync(project))
+    playground = { sessions: ids, ...await fixture('prepare') }
+    console.log('Created projects A and B with four links across three Sessions')
+  }
+  inspect = async () => {
+    const state = await waitFor('stable project revision', async () => {
+      const value = await fixture('read')
+      return value.changed ? undefined : value
+    }, 30)
+    assert.equal(state.revision, state.history.length + 1, 'Only one link changed A outside the content history')
+    assert(!existsSync(join(project, '.eidolon/project.jsonl')), 'A Playground operation wrote to the C1 folder')
+    return state
+  }
+  const current = await inspect()
+  console.log('Verified S2 target A, independent project B and S1 access to A', { revision: current.revision, decisions: current.history.length })
+  return sessions[1]
+}
+
 async function host(test) {
   const harness = new DeepSeekHarness({
-    profile: 'sdk', dshHome: home, cwd: project, processCwd: project, patches: [patch], env,
+    profile: 'sdk', dshHome: root, cwd: project, processCwd: project, patches: [patch], env,
     provider: 'eidolon-live', model: 'script', approvalRequests: true, initializeTimeoutMs: 120_000, shutdownTimeoutMs: 15_000,
   })
   let permission
@@ -92,17 +141,24 @@ async function host(test) {
       const required = flags.reports
         ? ['refunds.csv', permission.args.id, '2 CPU', '4096 MiB', '120 s', 'No training', account.workspace]
         : ['200 rows of tickets.csv', 'CPU only', flags.cancel ? '2 minutes' : '5 minutes', account.workspace]
+      if (flags.projects) required.push(playground.a)
       assert(required.every(value => reason.includes(value)), 'The approval differs from the requested synthetic test')
       permission = undefined
       console.log('Approved once', params.toolName)
       return { outcome: 'allowed-once' }
     })
-    const session = harness.session()
+    const session = flags.projects ? await projectSession(harness) : harness.session()
     await test(async (tool, args = {}, approve = false) => {
       permission = approve ? { tool, args } : undefined
       const id = randomUUID()
-      writeFileSync(env.EIDOLON_LIVE_STEP, JSON.stringify({ tool, args, id }), { mode: 0o600 })
-      const result = await session.run(id)
+      let prompt = id
+      if (flags.projects && tool !== 'job_kill') {
+        const { revision } = await inspect()
+        args = { ...args, projectId: playground.a, projectRevision: revision }
+        prompt += ` projectId=${playground.a} projectRevision=${revision}`
+      }
+      step({ tool, args, id, prompt })
+      const result = await session.run(prompt)
       const calls = result.events.filter(e => e.type === 'tool/call')
       const answer = result.events.find(e => e.type === 'tool/result')?.data.message
       assert(calls.length === 1 && calls[0].data.name === tool && answer && !answer.isError, `Failed ${tool}`)
@@ -111,6 +167,7 @@ async function host(test) {
       if (tool === 'job_kill') return answer.content[0].text
       return JSON.parse(answer.content[0].text)
     })
+    if (flags.projects) await inspect()
   } finally {
     await harness.close()
   }
@@ -129,7 +186,13 @@ async function waitFor(task, read, seconds = 300) {
 const rows = Array.from({ length: 200 }, (_, i) => i % 2 === 0 ? `printer jam ticket ${i},hardware` : `password reset request ${i},account`)
 writeFileSync(join(project, 'tickets.csv'), ['text,label', ...rows, ''].join('\n'))
 const record = () => readFileSync(join(project, '.eidolon/project.jsonl'), 'utf8').trim().split('\n').map(JSON.parse)
-const orderFile = (id, suffix) => join(orders, record()[0].id, id + suffix)
+const orderFile = (id, suffix) => join(orders, flags.projects ? playground.a : record()[0].id, id + suffix)
+
+const terminal = item => ['done', 'failed', 'stopped'].includes(item?.status) ? item : undefined
+async function finalRun(id) {
+  if (flags.projects) return terminal((await inspect()).snapshot.runs.find(run => run.id === id))
+  return record().find(e => e.kind === 'end' && e.id === id)
+}
 
 let original
 if (!flags.reports) await host(async call => {
@@ -158,20 +221,20 @@ if (!flags.reports) await host(async call => {
       }, 90)
       if (action === 'train_stop') assert((await call(action, { run })).stopped)
       else await call(action, { job_id: job })
-      const end = await waitFor('release', () => record().find(e => e.kind === 'end' && e.id === run), 120)
+      const end = await waitFor('release', () => finalRun(run), 120)
       assert.equal(end.status, 'stopped')
       released(run)
     }
     return
   }
   const { run } = await call('train_run', { version: 1 }, true)
-  await waitFor('submission', () => existsSync(orderFile(run, '.call')) || record().find(e => e.kind === 'end'))
+  await waitFor('submission', () => existsSync(orderFile(run, '.call')) || finalRun(run))
   assert(existsSync(orderFile(run, '.call')), 'No remote receipt')
   original = readFileSync(orderFile(run, '.call'), 'utf8')
   console.log('Call received', digest(original).slice(0, 10))
 })
 if (original && flags['lose-receipt']) {
-  assert(!record().some(e => e.kind === 'end'), 'Run finished before disconnection')
+  assert(flags.projects ? !existsSync(orderFile('run-1', '.result.json')) : !record().some(e => e.kind === 'end'), 'Run finished before disconnection')
   renameSync(orderFile('run-1', '.call'), orderFile('run-1', '.saved'))
 }
 if (original) await host(async call => {
@@ -180,11 +243,17 @@ if (original) await host(async call => {
     if (existsSync(orderFile('run-1', '.call'))) return true
     await sleep(3500)
   })
-  const end = await waitFor('training', () => record().find(e => e.kind === 'end'))
+  const end = await waitFor('training', () => finalRun('run-1'))
   assert.equal(end.status, 'done')
   assert(original === readFileSync(orderFile('run-1', '.call'), 'utf8'))
-  assert.equal(record().filter(e => e.kind === 'run').length, 1)
-  assert.equal(record().filter(e => e.kind === 'submitted').length, 1)
+  if (flags.projects) {
+    const { snapshot, history } = await inspect()
+    assert.equal(snapshot.runs.length, 1)
+    assert.equal(history.length, 6, 'Expected project, brief, baseline, order, site acknowledgement and result')
+  } else {
+    assert.equal(record().filter(e => e.kind === 'run').length, 1)
+    assert.equal(record().filter(e => e.kind === 'submitted').length, 1)
+  }
   released('run-1')
   const { detail } = await call('train_status')
   assert(detail.acceptance.main.of > 0 && detail.acceptance.main.errors === 0)
@@ -246,9 +315,12 @@ if (flags.reports) {
       if (item.status === 'pending') await call('train_report', { id, version: 1, action: 'follow' })
     }
     for (const [id, run] of submitted) {
-      const end = await waitFor(id + ' report', () => record().find(e => e.kind === 'report-end' && e.run === run), 180)
+      const end = await waitFor(id + ' report', async () => {
+        if (flags.projects) return terminal((await inspect()).snapshot.plan.items.find(item => item.id === id && item.run === run))
+        return record().find(e => e.kind === 'report-end' && e.run === run)?.outcome
+      }, 180)
       released(run)
-      assert.equal(end.outcome.status, 'done')
+      assert.equal(end.status, 'done')
       const { item } = await call('train_report', { id, version: 1, action: 'read' })
       const { rows, kept, duplicates, conflicts, missing, wrong, correct, compared, reloaded } = item.report
       const expected = id === 'policy' ? [12001, 1, 4, 1001] : [12002, 2, 2, 600]
@@ -260,7 +332,24 @@ if (flags.reports) {
       assert.equal(reloaded, true)
       console.log(id, { rows, kept, duplicates, conflicts, missing, wrong, correct, compared, reloaded, digest: item.report.digest })
     }
-    assert.equal(record().filter(e => e.kind === 'report').length, 2)
-    assert(!record().some(e => e.kind === 'run'))
+    if (flags.projects) {
+      const { history, snapshot } = await inspect()
+      assert.equal(history.length, 6, 'Expected project, plan, two orders and two receipts')
+      assert.equal(snapshot.state, 'empty', 'No classifier was trained')
+      assert.equal(snapshot.plan.items.length, 2)
+      assert.equal(new Set(snapshot.plan.items.map(item => item.run)).size, 2)
+      console.log('Verified two independent report versions and an unchanged project B')
+    } else {
+      assert.equal(record().filter(e => e.kind === 'report').length, 2)
+      assert(!record().some(e => e.kind === 'run'))
+    }
   })
 }
+
+if (flags.projects && !flags.compute) await host(async () => {
+  const { history, snapshot } = await inspect()
+  assert.equal(history.length, flags.reports ? 2 : 3)
+  if (flags.reports) assert.equal(snapshot.plan.items.length, 2)
+  else assert.equal(snapshot.project.version, 1)
+  console.log('Reopened published project without compute')
+})

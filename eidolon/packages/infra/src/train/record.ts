@@ -4,11 +4,11 @@ import { createHash, randomUUID } from 'node:crypto'
 import { appendFileSync, closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, realpathSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { z } from 'zod'
-import type { EidolonTrainingProjectId } from '../shared/training.ts'
+import type { EidolonTrainingProjectId, PlaygroundProjectId } from '../shared/training.ts'
 import { baselineSchema, type Baseline } from './baseline.ts'
 import { briefSchema, type Brief } from './brief.ts'
 import { TrainingError } from './error.ts'
-import { workEntries, workHistory, type WorkHistory } from './plan.ts'
+import { authorization, workEntries, workHistory, type WorkHistory } from './plan.ts'
 
 const at = z.iso.datetime()
 const score = { name: z.string(), value: z.number().nullable(), errors: z.number(), of: z.number() }
@@ -33,20 +33,22 @@ const result = z.object({
 /** Scores and location of a trained model. */
 export type RunResult = z.infer<typeof result>
 
-const entry = z.discriminatedUnion('kind', [
+/** Persisted decisions and evidence accepted by both storage formats. */
+export const entry = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('project'), at, id: z.uuid() }),
   ...workEntries,
   z.object({ kind: z.literal('brief'), at, brief: briefSchema }),
   z.object({ kind: z.literal('baseline'), at, baseline: baselineSchema }),
   // Written before the submission, so that a crash in between never leads to a second one.
-  z.object({ kind: z.literal('run'), at, id: z.string(), version: z.number(), minutes: z.number(), gpus: z.number(), memory_gib: z.number() }),
-  z.object({ kind: z.literal('submitted'), at, id: z.string() }),
+  z.object({ kind: z.literal('run'), authorization: authorization.optional(), at, id: z.string(), version: z.number(), minutes: z.number(), gpus: z.number(), memory_gib: z.number() }),
+  z.object({ kind: z.literal('submitted'), at, id: z.string(), call: z.string().min(1).optional() }),
   z.object({
     kind: z.literal('end'), at, id: z.string(), status: z.enum(['done', 'failed', 'stopped']), seconds: z.number().optional(),
-    error: z.string().optional(), result: result.optional(),
+    error: z.string().optional(), result: result.optional(), releaseDigest: z.string().regex(/^[a-f0-9]{64}$/u).optional(),
   }),
 ])
-type Entry = z.infer<typeof entry>
+/** A single dated training decision or execution record. */
+export type Entry = z.infer<typeof entry>
 type Without<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never
 type WorkEntry = z.infer<typeof workEntries[number]>
 const isWork = (event: Entry): event is WorkEntry =>
@@ -54,6 +56,7 @@ const isWork = (event: Entry): event is WorkEntry =>
 
 /** One training run with everything recorded about it. */
 export interface Run {
+  readonly authorization?: z.infer<typeof authorization>
   readonly id: string
   readonly version: number
   readonly minutes: number
@@ -103,9 +106,73 @@ export function readLocalFile(path: string, maxBytes: number): string {
   return readLocalBytes(path, maxBytes).toString('utf8')
 }
 
-/** The record of one project folder, as read at one moment and appended to since. */
+/** The Host publishes an authorized batch, or reopens the same project to reconcile receipts. */
+export interface ProjectBinding {
+  readonly projectId: PlaygroundProjectId
+  readonly revision: number
+  readonly entries: readonly Entry[]
+  readonly sessionId?: string
+  readonly names?: { readonly workspace: string; readonly project: string }
+  checkDispatch?(revision: number): void
+  publish(entries: Entry[]): Promise<number>
+  reopen(): Project
+}
+
+/** One training decision in progress, based on a published snapshot or a legacy folder. */
 export class Project {
-  private constructor(readonly folder: string, readonly id: string, private readonly entries: Entry[]) {}
+  private readonly pending: Entry[] = []
+  private revision: number | undefined
+
+  private constructor(
+    private readonly directory: string | undefined, readonly id: string, private readonly entries: Entry[],
+    private readonly binding?: ProjectBinding,
+  ) { this.revision = binding?.revision }
+
+  /**
+   * @param directory - live authorized source directory, omitted for metadata-only readers.
+   * @param binding - one immutable published history and its authorized operations.
+   * @returns a fresh working copy without any directory-based lookup.
+   */
+  static fromSnapshot(directory: string | undefined, binding: ProjectBinding): Project {
+    return new Project(directory, binding.projectId, [...binding.entries], binding)
+  }
+
+  /** A source path is only available when the Host verified a local working directory. */
+  get folder(): string {
+    if (this.directory === undefined) throw new TrainingError('Open the material on this Host.', 'BRIEF_NOT_READY')
+    return this.directory
+  }
+
+  /** Latest published revision for this copy. Absent on C1 records. */
+  get projectRevision(): number | undefined { return this.revision }
+
+  /** Session entitled to dispatch or reconcile this project's execution. */
+  get sessionId(): string | undefined { return this.binding?.sessionId }
+
+  /** Names copied from the authorized Workspace and published project at tool admission. */
+  get names(): ProjectBinding['names'] { return this.binding?.names }
+
+  /** Recheck the originating Session after publication and before contacting the site. */
+  checkDispatch(): void {
+    if (!this.binding) return
+    if (!this.binding.checkDispatch) throw new TrainingError('This view cannot launch work.', 'BRIEF_OUTDATED')
+    this.binding.checkDispatch(this.binding.revision + 1)
+  }
+
+  /** @returns the current record of the original project, regardless of the user's current selection. */
+  reopen(): Project {
+    if (this.binding) return this.binding.reopen()
+    const current = Project.read(this.folder)
+    if (current?.id !== this.id) throw new TrainingError('The original project is no longer available.', 'BRIEF_OUTDATED')
+    return current
+  }
+
+  /** Publish all staged entries before returning a decision or dispatching any remote work. */
+  async commit(): Promise<void> {
+    if (!this.binding || !this.pending.length) return
+    const batch = this.pending.splice(0)
+    this.revision = await this.binding.publish(batch)
+  }
 
   /**
    * Read a folder's record.
@@ -157,6 +224,7 @@ export class Project {
 
   /** Stable across restarts, distinct for copies of the record and new projects in the same directory. */
   get viewId(): EidolonTrainingProjectId {
+    if (this.binding) return this.binding.projectId
     const identity = JSON.stringify([this.id, realpathSync.native(this.folder)])
     return createHash('sha256').update(identity).digest('hex') as EidolonTrainingProjectId
   }
@@ -201,6 +269,7 @@ export class Project {
       const { id, version, minutes, gpus, memory_gib } = item
       return [{
         id, version, minutes, gpus, memory_gib, created: item.at,
+        ...item.authorization ? { authorization: item.authorization } : {},
         submitted: submitted.has(id), end: ends.get(id),
       }]
     })
@@ -227,13 +296,14 @@ export class Project {
    */
   append(value: Without<Entry, 'at'>): void {
     const complete = { at: new Date().toISOString(), ...value } as Entry
-    appendFileSync(join(this.folder, RECORD_FOLDER, FILE), `${JSON.stringify(complete)}\n`)
+    if (this.binding) this.pending.push(complete)
+    else appendFileSync(join(this.folder, RECORD_FOLDER, FILE), `${JSON.stringify(complete)}\n`)
     this.entries.push(complete)
   }
 }
 
 /** A selection must identify exactly one version and one run in an untrusted local record. */
-function checkHistory(entries: readonly Entry[]): void {
+export function checkHistory(entries: readonly Entry[]): void {
   let latest = 0
   const runs = new Set<string>()
   const ended = new Set<string>()

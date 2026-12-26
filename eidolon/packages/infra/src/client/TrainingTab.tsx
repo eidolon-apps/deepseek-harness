@@ -7,20 +7,23 @@ import {
 import type {} from '@deepseek-ai/dsh-client-ui-session/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
-import type { EidolonTrainingProject, EidolonTrainingReport, EidolonTrainingRun, EidolonTrainingRunDetail, EidolonTrainingSnapshot, EidolonTrainingTarget } from '../shared/training.ts'
+import type { EidolonTrainingProject, EidolonTrainingReport, EidolonTrainingRun, EidolonTrainingRunDetail, EidolonTrainingSnapshot, EidolonTrainingTarget, PlaygroundProject } from '../shared/training.ts'
 import type {} from '@deepseek-ai/dsh-working-directory/types'
 import { StartMenu, Starters, Preferences } from './Playground.tsx'
 import { Plan } from './Plan.tsx'
 import type { PrepareDraft } from './draft.ts'
 import type { NS } from './locales.ts'
 import { ErrorReview, type ReviewActions } from './ErrorReview.tsx'
+import { ProjectBrowser } from './ProjectBrowser.tsx'
+import type { ProjectActions } from './projects.ts'
+import { isProjectId } from '../shared/project-target.ts'
 import { matchesTarget, navigationTarget, targetKey } from './target.ts'
 import { trainingAddress } from './resource.ts'
 import css from './TrainingTab.module.css'
 
 type Copy = PropsLocale<typeof NS>
 /** Requests another snapshot of an already-held address. */
-export interface TrainingInjected extends ReviewActions {
+export interface TrainingInjected extends ReviewActions, ProjectActions {
   prepareDraft: PrepareDraft
   refresh(address: string): void
 }
@@ -145,7 +148,8 @@ export function TrainingTitle({ t }: PropsRuntime<'sidebar.right.pane.tab.title'
  * @param props - Session scope, resource hook, manual refresh and locale.
  * @returns the current workspace, or nothing in a hidden tab.
  */
-export function TrainingTab({ useTabInfo, useProjection, sessionId, useResource, refresh, retryPage, appendFeedback, prepareDraft, t }: Props) {
+export function TrainingTab({ useTabInfo, useProjection, sessionId, useResource, refresh, retryPage, appendFeedback,
+  useInput, useSessions, manageProject, refreshProjects, startSession, openSession, prepareDraft, t }: Props) {
   const { tab } = useTabInfo()
   const directory = useProjection('workingDirectory')
   const host = useProjection('workingDirectoryHost')
@@ -153,18 +157,24 @@ export function TrainingTab({ useTabInfo, useProjection, sessionId, useResource,
   const scope = JSON.stringify([directory, host])
   const { params, revision } = tab.navigation
   return <TrainingWorkspace key={JSON.stringify([sessionId, scope, revision])} directory={scope}
-    prepareDraft={prepareDraft} initial={navigationTarget(sessionId, params)} sessionId={sessionId} useResource={useResource} refresh={refresh}
+    useInput={useInput} useSessions={useSessions} manageProject={manageProject} refreshProjects={refreshProjects}
+    startSession={startSession} openSession={openSession} prepareDraft={prepareDraft} initial={navigationTarget(sessionId, params)} sessionId={sessionId} useResource={useResource} refresh={refresh}
     retryPage={retryPage} appendFeedback={appendFeedback} t={t} />
 }
 
-type WorkspaceProps = Pick<Props, 'sessionId' | 'useResource' | 't'> & TrainingInjected & { directory: string }
+type WorkspaceProps = Pick<Props, 'sessionId' | 'useResource' | 'useInput' | 'useSessions' | 't'> & TrainingInjected & { directory: string }
 type Selection = EidolonTrainingTarget | undefined
 
 function TrainingWorkspace({ initial, ...props }: WorkspaceProps & { initial: Selection | null }) {
   const [target, select] = useState(initial)
   const current = () => { select(undefined) }
   if (target === null) return <Mismatch t={props.t} current={current} />
-  return <RecordView {...props} target={target} choose={select} current={current} />
+  if (target && !isProjectId(target.projectId)) return <RecordView {...props} target={target} choose={select} current={current} />
+  const id = initial?.projectId
+  return <ProjectBrowser {...props} initial={id && isProjectId(id) ? id : undefined}
+    record={(project, commitId) => <RecordView {...props} key={JSON.stringify([project?.projectId, commitId])}
+      project={project} commitId={commitId} target={!commitId && target?.projectId === project?.projectId ? target : undefined}
+      current={current} choose={select} />} />
 }
 
 function Mismatch({ t, current, planVersion }: Copy & { current(): void; planVersion?: number | undefined }) {
@@ -175,9 +185,15 @@ function Mismatch({ t, current, planVersion }: Copy & { current(): void; planVer
 }
 
 /** Resolve the matching brief and run together. Never fall back across projects or versions. */
-function RecordView({ directory, target, sessionId, useResource, refresh, retryPage, appendFeedback, prepareDraft, t, current, choose }:
-  WorkspaceProps & { target: Selection; current(): void; choose(target: EidolonTrainingTarget): void }) {
-  const address = trainingAddress(sessionId, directory, target)
+function RecordView({ directory, target, sessionId, useResource, refresh, retryPage, appendFeedback,
+  prepareDraft: edit, t, current, choose, project, commitId }:
+  WorkspaceProps & {
+    project?: PlaygroundProject | undefined; commitId?: string | undefined
+    target: Selection; current(): void; choose(target: EidolonTrainingTarget): void
+  }) {
+  const address = trainingAddress(sessionId, directory, target, project && { ...project, commitId })
+  const writable = !project || (!commitId && project.linkedSessionIds.includes(sessionId) && !project.archived)
+  const prepareDraft: PrepareDraft = (text, selection) => edit(text, selection, project)
   const { value, status } = useResource<'eidolon-training'>(address)
   const reload = () => { refresh(address) }
   if (status === 'loading') return <div className={css.center} role="status" aria-label={t('loading')}>
@@ -198,23 +214,26 @@ function RecordView({ directory, target, sessionId, useResource, refresh, retryP
   const showPlan = !target || target.plan || target.itemId
   const plan = showPlan && value.plan
   const empty = value.state === 'empty' && !plan
-  return <div className={css.pane}>
+  if (project && ((value.state === 'ready' && value.project.id !== project.projectId)
+    || (value.plan && value.plan.projectId !== project.projectId))) return <FailureNotice message={t('mismatch')} />
+  return <div className={project ? css.record : css.pane}>
     <header className={css.row}>
-      <h2 className={css.title}>{t('workspace')}</h2>
+      <h2 className={css.heading}>{t(project ? 'projectRecord' : 'workspace')}</h2>
       <div className={css.actions}>
-        {!empty && <StartMenu t={t} prepareDraft={prepareDraft} />}
+        {writable && !empty && <StartMenu t={t} prepareDraft={prepareDraft} />}
         <Button size="sm" icon={<IconRefreshOutlineRegular size={14} />} onClick={reload}>{t('refresh')}</Button>
       </div>
     </header>
     {status === 'failed' && <FailureNotice message={t('stale')} retryLabel={t('retry')} onRetry={reload} />}
     {target && <div><Button size="sm" variant="outline" onClick={current}>{t('current')}</Button></div>}
-    {empty && <Starters t={t} prepareDraft={prepareDraft} />}
+    {empty && !writable && <span className={css.label}>{t('noRecords')}</span>}
+    {empty && writable && <Starters t={t} prepareDraft={prepareDraft} />}
     {plan && <Plan key={JSON.stringify([plan.projectId, plan.revision, target?.itemId, target?.version])}
-      plan={plan} address={address} live={status === 'live'} target={target} t={t}
+      plan={plan} address={address} live={writable && status === 'live'} target={target} t={t}
       choose={choose} prepareDraft={prepareDraft} />}
-    {!target?.itemId && <Preferences t={t} prepareDraft={prepareDraft} />}
+    {writable && !target?.itemId && <Preferences t={t} prepareDraft={prepareDraft} />}
     {value.state === 'ready' && !target?.plan && !target?.itemId &&
-      <TrainingHistory value={value} address={address} target={target} choose={choose} live={status === 'live'}
+      <TrainingHistory value={value} address={address} target={target} choose={choose} live={writable && status === 'live'}
         t={t} sessionId={sessionId} useResource={useResource} retryPage={retryPage} appendFeedback={appendFeedback} />}
   </div>
 }

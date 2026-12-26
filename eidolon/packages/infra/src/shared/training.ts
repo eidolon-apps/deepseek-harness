@@ -2,9 +2,63 @@
 
 import type { Branded } from '@deepseek-ai/dsh-brand'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
+import type { WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
 
-/** Identifies this project's record in its original directory without exposing a filesystem path. */
-export type EidolonTrainingProjectId = Branded<'EidolonTrainingProjectId'>
+/** Host-assigned identity independent of a Session, directory, or project title. */
+export type PlaygroundProjectId = Branded<'PlaygroundProjectId'>
+
+/** Stable Playground identity or an older, directory-bound C1 link. */
+export type EidolonTrainingProjectId = Branded<'EidolonTrainingProjectId'> | PlaygroundProjectId
+
+/** Only currently authorized Session links are exposed. */
+export interface PlaygroundProject {
+  readonly projectId: PlaygroundProjectId
+  readonly title: string
+  readonly revision: number
+  readonly linkedSessionIds: readonly SessionId[]
+  readonly archived: boolean
+}
+
+/** The active Session determines the workspace on the Host. */
+export interface PlaygroundSession { readonly sessionId: SessionId }
+
+/** A query cannot modify the linked Sessions. */
+export interface PlaygroundSelection extends PlaygroundSession { readonly projectId: PlaygroundProjectId }
+
+/** Only the current Session can be linked or unlinked. */
+export type PlaygroundManagement =
+  | { readonly sessionId: SessionId; readonly workspaceId: WorkspaceId; readonly action: 'create'; readonly title: string; readonly operationId: string }
+  | { readonly sessionId: SessionId; readonly workspaceId: WorkspaceId; readonly action: 'link' | 'unlink'; readonly projectId: PlaygroundProjectId; readonly revision: number }
+
+/** No project information is disclosed on failed authorization or stale input. */
+export interface PlaygroundFailure {
+  readonly state: 'forbidden' | 'unavailable' | 'unassigned' | 'conflict' | 'mismatch' | 'archived'
+}
+
+/** Workspace directory, optionally naming the project affected by a management operation. */
+export type PlaygroundProjects = PlaygroundFailure | {
+  readonly state: 'ready'
+  readonly workspaceId: WorkspaceId
+  readonly workspaceName: string
+  readonly projects: readonly PlaygroundProject[]
+  readonly projectId?: PlaygroundProjectId
+}
+
+/** Published content decision, independent of revisions used for concurrency control. */
+export interface PlaygroundVersion {
+  readonly kind: 'created' | 'plan' | 'brief' | 'baseline' | 'standard' | 'report' | 'run' | 'submitted' | 'end' | 'report-end'
+  readonly taskId?: string
+  readonly runId?: string
+  readonly version?: number
+  readonly status?: 'done' | 'failed' | 'stopped'
+  readonly commitId: string
+  readonly created: string
+  readonly title: string
+  readonly archived: boolean
+}
+
+/** Reachable project versions in reverse publication order. */
+export type PlaygroundHistory = PlaygroundFailure | { readonly state: 'ready'; readonly versions: readonly PlaygroundVersion[] }
 
 /** Stable name within a project's plan. Each item has its own sequence of versions. */
 export type EidolonWorkId = Branded<'EidolonWorkId'>
@@ -75,6 +129,7 @@ export interface EidolonTrainingTarget {
 export interface EidolonTrainingSnapshotInput {
   readonly sessionId: SessionId
   readonly projectId?: EidolonTrainingProjectId
+  readonly commitId?: string
   readonly version?: number
   readonly runId?: string
 }

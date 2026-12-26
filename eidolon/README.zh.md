@@ -12,7 +12,7 @@
 | --- | --- |
 | [`packages/infra`](packages/infra/README.zh.md) | 连接 Eidolon Infra 账号、为 agent 提供 `eidolon` 命令，并通过对话训练模型的 DSH 插件 |
 | [`evals/dialogue`](evals/dialogue/README.zh.md) | 由真实模型与模拟用户进行的对话，用来检查 agent 如何引导一次训练 |
-| [离线回放](evals/replay/run.mjs) | 构建 DSH 并在独立 SDK home 中安装插件后，将 `EIDOLON_LIVE_SDK` 指向该目录，在仓库根目录运行 `node eidolon/evals/replay/run.mjs`。四轮会话覆盖材料缺失、独立交付标准、拒绝提交和重新打开会话。使用模拟站点身份 |
+| [离线回放](evals/replay/run.mjs) | 构建 DSH 并在独立 SDK home 中安装插件后，将 `EIDOLON_LIVE_SDK` 指向该目录。从仓库根目录运行 `node eidolon/evals/replay/run.mjs` 检查旧会话、拒绝与重开。再运行 `node eidolon/evals/replay/projects.mjs` 检查三个会话与两个项目的关联、有效写入、过期修订和重启。两组均无需账号凭据 |
 | [站点联调](evals/live/run.mjs) | 脚本化模型用合成记录驱动 DSH SDK profile 和单次审批。显式开启计算后，在已连接的开发站点运行 |
 
 ## 开发
@@ -57,6 +57,7 @@ DSH 只有在根目录执行过 `pnpm install` 和 `pnpm run build` 之后才能
 
 将插件安装包添加到独立的 `sdk` profile。把 `EIDOLON_LIVE_SDK` 指向这个 DSH home，把 `EIDOLON_LIVE_INFRA` 指向已连接的账号插件 home，登录文件保留在原处。从仓库根目录运行[联调脚本](evals/live/run.mjs)。请只使用获准处理合成数据的开发账号。
 
+- 加 `--projects` 时，脚本通过 DSH 的工作区和 Remote 接口在三个会话与两个项目间建立四条关联。核对项目 A 的历史与回执，确认项目 B 未变化，且工作目录没有新增旧版记录。省略该选项会验证原有目录模式。
 - 不加 `--compute` 时，脚本检查账号并准备任务。加上 `--reports --compute` 后，脚本用同一批记录提交两项报告，重连后分别核对结果和资源释放。
 - `--compute --lose-receipt` 训练一个分类器，检查原调用能否找回。再加 `--reload` 可在独立容器中只读加载模型，预测两条新输入。`--compute --cancel` 分别通过训练工具和 DSH 后台任务取消两次训练。脚本每次运行新建一个测试项目，停止作业后会保留文件。
 

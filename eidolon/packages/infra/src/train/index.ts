@@ -21,6 +21,7 @@ import { registerApproval } from './approval.ts'
 import { describeProject } from './context.ts'
 import { TrainingError } from './error.ts'
 import { keepFolder } from './kept.ts'
+import { usesPlayground } from './project-target.ts'
 import { Project } from './record.ts'
 import { EidolonTraining } from './remote.ts'
 import { Reports } from './reports.ts'
@@ -76,6 +77,7 @@ const RULES = `# Model evaluation and training
 
 When the user wants to define or diagnose a learning task, prepare examples, reproduce an experiment, evaluate existing results or train, improve or try a model, load the eidolon-training skill before replying or looking at their files. In such a conversation:
 - The message that ends your turn has at most four short sentences in the user's own words, together at most 150 Chinese characters or 90 English words, without headings, lists, or tables: answer what they just said, say the one or two findings that matter now, and give one next step. Leave the rest out and give it when they ask.
+- In a Workspace, use only the projectId and projectRevision explicitly sent together in the current user message. Pass both to every training tool. Never infer them from the working directory or past messages. When a change advances the project revision, ask the user to send the new target before further work. A plan has its own revision.
 - Record requested changes in the same turn and explain their effect. A proposal, a selection and approval to execute are separate decisions.
 - One message has at most two questions, counting every question mark. When more is open, ask the two that change the plan most and choose the rest yourself. Ask nothing that the data or the brief already tells.
 - State a number only when a tool returned it.
@@ -90,7 +92,7 @@ When the user wants to define or diagnose a learning task, prepare examples, rep
  */
 export function apply(ctx: Context, config: Config): void {
   const { home = dshHomePath('eidolon-train'), maxViewBytes, maxReportBytes, reportSeconds, ...resources } = config
-  const runs = new Runs(ctx.eidolonInfra, ctx.jobs, { home, ...resources })
+  const runs = new Runs(ctx.eidolonInfra, ctx.jobs, { home, maxViewBytes, ...resources })
   const reports = new Reports(ctx.eidolonInfra, ctx.jobs, { home, maxViewBytes, maxReportBytes, reportSeconds, ...resources })
   const folderOf = (agent: Agent): string => ctx.workingDirectory.get(agent.session)
   registerTools(ctx, runs, folderOf)
@@ -120,6 +122,7 @@ export function apply(ctx: Context, config: Config): void {
     text: ({ agent }) => {
       if (agent === undefined) return ''
       try {
+        if (usesPlayground(ctx, agent)) return ''
         const project = Project.read(folderOf(agent))
         return project === undefined ? '' : describeProject(project)
       } catch (_unreadable) {
@@ -131,6 +134,7 @@ export function apply(ctx: Context, config: Config): void {
   // A run goes on while DSH is closed. The first agent in its folder follows it again and is told how it ended.
   ctx.on('agent/created', ({ agent }) => {
     try {
+      if (usesPlayground(ctx, agent)) return
       const project = Project.read(folderOf(agent))
       if (project !== undefined) runs.resume(project, { owner: agent.id })
     } catch (error) { ctx.logger.warn('eidolon-train: could not check for a training that has not ended', error) }

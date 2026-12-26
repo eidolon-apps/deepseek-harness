@@ -23,9 +23,9 @@ English | [中文](README.zh.md)
 <a id="records"></a>
 ## Tasks and runs
 
-**C1 today.** The [project record](../../packages/infra/src/train/record.ts) in `.eidolon/project.jsonl` under the working directory stores a multi-item plan, item revisions and reports alongside one classifier brief history, baselines and run results. The [submission check](../../packages/infra/src/train/runs.ts) rejects new training during an active classifier run. Independent reports have their own run records. Local orders and per-row results reside in plugin storage. Site volumes and paths locate models. See [project lifetime](../project/README.md#lifecycle).
+**In a workspace.** Native Workspace groups sessions. Each Playground project owns tasks and results. Projects can share a directory and link to multiple sessions in either direction. Training tools and the side pane share a [SQLite domain](persistence/README.md#store). [Submission checks](../../packages/infra/src/train/runs.ts) track active training per project. Separate reports have their own runs. A volume and path locate each model on the site.
 
-**Multi-project design.** Workspace groups native sessions. A Playground project groups independently maintained tasks and results within one workspace. Several projects can share a directory. Sessions and projects link many to many. Eidolon uses native DSH Storage Domain with file SQLite for projects, tasks, experiments, runs and their history. Keep [read-only recognition and explicit import](persistence/README.md#legacy) for C1. Storage and link changes below are proposed.
+**Legacy directories.** Ungrouped sessions can still use `.eidolon/project.jsonl` via the [existing record API](../../packages/infra/src/train/record.ts). Existing directories do not become workspace projects automatically. [Explicit import](persistence/README.md#legacy) is planned.
 
 The design separates a decision from the executions that supply its evidence. Consider a detector that decides when to stop playback. Changing the chat model leaves the detector under evaluation at the same version.
 
@@ -79,7 +79,7 @@ Record the teacher version, input sources, generation conditions, human review a
 
 [DSH](../../../docs/architecture.md) provides Sessions, tool execution and background jobs. The [plugin configuration](../../packages/infra/cordis.patch.yml) divides the work between two plugins. The [account plugin](../../packages/infra/src/index.ts) manages the site connection through `ctx.cliAccounts`. The [training plugin](../../packages/infra/src/train/index.ts) registers tools, a skill, project context and run tracking. The design extends these two plugins and leaves the DSH loop, Session format and default configuration intact.
 
-C1 uses `ctx.systemPrompt.context` for plan, brief and run summaries from the current directory. It also attempts directory-based tracking recovery when creating an agent. In multi-project mode remove implicit selection from both paths. Use user-sent targets and recorded reads for model decisions. Retain [train_plan and train_report](../../packages/infra/src/train/work-tools.ts) and the [training skill](../../packages/infra/skills/eidolon-training/SKILL.md). Read evidence by explicit project and revision. Resume tracking only for outstanding runs and their original owners.
+Ungrouped sessions retain C1 directory summaries and recovery. Workspace sessions skip both. [Target checks](../../packages/infra/src/train/project-target.ts) match the reference in the user message, tool arguments, workspace, initiating session, current link and project revision. Viewing the pane adds no model context. [Plan and report tools](../../packages/infra/src/train/work-tools.ts) reuse native recording and approval for the selected project and task version. Recovery checks the initiator and original order.
 
 | Integration | Existing behavior and design constraints |
 | --- | --- |

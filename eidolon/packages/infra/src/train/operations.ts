@@ -182,7 +182,7 @@ export function status(source: string | Project | undefined, runs: Runs, id: str
     const { result } = run.end
     return { versions, runs: all.map(summary), detail: { ...summary(run), ...result } }
   }
-  runs.resume(project, follower)
+  if (!project.sessionId || project.sessionId === run.authorization?.sessionId) runs.resume(project, follower)
   const progress = runs.progress(project, run.id)
   return {
     versions, runs: all.map(summary),

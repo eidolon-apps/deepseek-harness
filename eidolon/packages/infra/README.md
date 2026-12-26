@@ -26,6 +26,14 @@ Eidolon Infra is compatible with the Modal client, so `eidolon` runs the `modal`
 
 Every other command goes to the client unchanged.
 
+## Use Playground projects in a workspace
+
+Open Playground in the side pane of a Web workspace session. The workspace determines which projects are available. Service quality and Escalation can share a directory. Creating a project links the current session. Link existing projects through the management list. Inspect authorized sessions from the project. Previewing other projects preserves the conversation and draft. Unlinking retains sent messages, project history and work already submitted to the site.
+
+Choose a linked project for this request and check the project reference in your draft before sending it. The reference sends `projectId` and `projectRevision` with the message. Training tools require a matching target in the current user message. Reopen and check the project after a revision, session move or link change. You can also discuss without writing. Remote work requires separate approval. Historical versions are read-only.
+
+**Storage.** The Host stores projects, links, tasks, experiments, run receipts and version references in a native DSH SQLite domain. The default is `eidolon/projects.sqlite` under the DSH data directory. One Host service writes each store. Connect other clients to that Host. Disabling the plugin preserves the database, sessions and allocated remote resources. The account plugin retains credentials.
+
 ## From a goal to a report
 
 Try asking “Did support use the wrong policy or miss a handoff? I just want two reports.” Even without a table, you can agree on the checks, the definition of an error and the evidence each task needs. If you only have the policy records, finish that report first. The handoff task stays available until you have the transfer records.
@@ -70,15 +78,15 @@ The plugin checks each version before submission.
 - The plugin recomputes classes from training rows at submission. It sends `classes` when there are at most 200 distinct answers, each on one line of at most 120 characters, with at least two rows per answer on average. Otherwise it sends `null`.
 - The plugin rejects byte-for-byte copies of the source table in the training code. Only prediction receives acceptance inputs, without answers. The agent can see training logs. Acceptance reports progress and generic failures only. Other tool calls that name the folder holding the divided rows are refused.
 - Exceeding a limit means `missed`. An error rate within the limit is `unclear` until its 95% upper confidence bound also fits. The manual review rate uses the observed percentage.
-- The brief is added to every request, so it holds after a long conversation, in a new one, and on the next day.
+- Workspace sessions read briefs through the project reference sent by the user. Browsing another project leaves model input unchanged. Ungrouped legacy sessions retain their directory-based brief summaries.
 
-Each training run has its own Eidolon Infra app and stores its results separately on the project volume. Closing DSH leaves submitted training running. The next agent in the same folder follows the original call. Packages from `requirements.txt` are installed on the first run and reused after that.
+Each training run has its own Eidolon Infra app and stores results separately on the project volume. Closing DSH leaves submitted training running. Verify the original project and run when resuming. Packages from `requirements.txt` install on first use and are reused later.
 
-The record is `.eidolon/project.jsonl` in the project folder. Orders, results and divided rows stay in the plugin’s `home`. Each new order contains a local fingerprint of the project, original directory, run, brief, data split and code. This fingerprint stays on the Host.
+Legacy directory records reside in `.eidolon/project.jsonl`. New projects have independent IDs. Copying a folder leaves session links and history in place. The plugin’s `home` holds orders, results and divided rows. An order’s fingerprint verifies the local run and inputs.
 
 ### Training workspace
 
-In a Web or desktop Session, select **+** in the right sidebar and choose **Training** for the latest brief. The entry appears when the client can read the Host’s plugin inventory and confirm that `eidolon-train` is enabled and running. Choose a run in **Run history** to see its brief and results. The acceptance verdict covers every limit.
+In the Web or Desktop session side pane, select **+** and open **Playground**. The entry appears when the client can read the Host plugin list and confirm that `eidolon-train` is enabled and running. Select a run in **Run history** to see the brief and results for that run. The combined verdict covers all acceptance limits.
 
 Successful tool results with a saved destination open the specified brief version or run. A copied or replaced project cannot open a same-named run through that link. Choose **View current project** to switch explicitly. Older results without a destination offer **Open current training workspace**.
 
@@ -88,14 +96,14 @@ Select mistakes, write a suggestion and check **Draft preview**. **Add to chat d
 
 Use **Refresh** to reread the summary. The visible tab also refreshes on reconnection and training job changes in this Session. **No live progress** means the Host cannot confirm whether the run ended. Reading never starts or resumes training. **×** stops tab updates and leaves jobs and approvals unchanged.
 
-Custom clients can call `eidolonTraining.snapshot({ sessionId })` first. For a historical selection, pass the returned `project.id` as `projectId` alongside `version` or `runId`. A run ID alone now returns `mismatch`.
+Custom clients call `eidolonTraining.projects({ sessionId })` with the bound session. Use `manageProject` for explicit creation or changes to that session’s links, `followProjects` to observe directory changes and `history` to list published versions. Pass session and project IDs to `snapshot` with an optional historical `commitId`. Include the original project identity when querying old runs. Denied requests expose no project content.
 
 ## What leaves this computer
 
 | What | Where it goes | When |
 | --- | --- | --- |
-| Session ID and, for a selection, an opaque project ID, version, run ID or page offset | The connected DSH Host | When reading a summary, requesting a page or rechecking a selection |
-| Project ID, selected goal and method as written, row counts, versions, resource limits, run IDs, times, progress and aggregate scores including any recorded baseline | The authenticated DSH owner’s client, which may be on another device | When the tab opens or refreshes for an authorized Session with a verified local working directory |
+| Workspace, session and project IDs, selected revisions, project titles, link actions, run IDs or page offsets | Connected DSH Host | Queries, subscriptions, project creation, link changes or checking selected records |
+| Project names, linked session IDs, goals and methods as written, versions, row counts, resource limits, run status and aggregate metrics | Authenticated DSH owner client, possibly on another device | Subscribing to projects or inspecting authorized details. Local files also require a verified working directory |
 | Plan text, task versions, selections, file names, column names, report counts, digests and Infra artifact locations | The same owner’s client | When the tab reads a plan or report |
 | Self-test mistake count and source record numbers, input, expected answer, prediction and optional confidence. Long text is shortened | The same owner’s client | Only when reviewing mistakes or rechecking selected pages before adding a draft |
 | The rows that the brief names, the class names, and the training code. Self-test and acceptance rows go without their answers | Eidolon Infra | After the user confirms the card of a run |
@@ -105,7 +113,7 @@ Custom clients can call `eidolonTraining.snapshot({ sessionId })` first. For a h
 
 Shared viewers cannot request summaries or examples. Summaries omit source rows, local directory paths, training code, logs and error details. Keep sensitive information out of file names, column names and plan text. Reading the tab does not contact Eidolon Infra or the conversation’s model provider. Sending a draft shares its text with the conversation’s model provider.
 
-The `eidolon-train-…` volume keeps the model, code, logs and predictions. Stopping an app leaves both training and report volumes intact. The plugin’s local `home` stores orders containing submitted data, results and receipts. Keep these files private. The project’s `.eidolon` directory holds the shared work history. Removing the local orders and results prevents resuming their jobs on this Host. Removing the project’s `.eidolon` directory deletes its local history. These actions leave remote volumes in place.
+The site volume `eidolon-train-…` keeps models, training code, logs and predictions. Stopping an app leaves training and report volumes intact. The plugin’s local `home` stores orders containing submitted data, results and receipts. Keep these files private. Removing them prevents this Host from resuming their jobs. To back up workspace projects, stop the project service first and include the SQLite database and its journal files. Removing `.eidolon` from a directory removes legacy history. Workspace projects and site volumes remain.
 
 ## Configuration
 

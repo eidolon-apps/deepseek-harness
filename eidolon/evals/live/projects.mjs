@@ -1,0 +1,58 @@
+/** Test-only owner client in the isolated SDK profile. All project operations travel through the native Gateway. */
+import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
+
+/**
+ * @param ctx - the fixture plugin's Context in a fresh SDK home.
+ * @param request - prepare three SDK Sessions or inspect their authorized projects.
+ * @returns synthetic, owner-visible data for the assertions in the caller.
+ */
+export async function projectStep(ctx, request) {
+  const [first, second, third] = request.sessions
+  const peer = ctx.get('connection').createPeer({ principal: { kind: 'owner' } })
+  const invoke = async (method, input) => {
+    const response = await ctx.get('typertGateway').invoke({ peer, namespace: 'eidolonTraining', method, args: { input } })
+    assert(['ready', 'empty'].includes(response.state), `Unexpected ${method} state: ${response.state}`)
+    return response
+  }
+  try {
+    if (request.action === 'prepare') {
+      const registry = ctx.get('workspaceRegistry')
+      const workspace = await registry.create(process.cwd(), 'Synthetic project evaluation')
+      for (const id of request.sessions) await workspace.attachSession(id)
+      const workspaceId = workspace.id
+      const make = async (sessionId, title) => {
+        const created = await invoke('manageProject', { workspaceId, sessionId, title, action: 'create', operationId: randomUUID() })
+        const projectId = created.projectId
+        const { revision } = created.projects.find(row => row.projectId === projectId)
+        await invoke('manageProject', { workspaceId, sessionId: second, projectId, revision, action: 'link' })
+        return projectId
+      }
+      const a = await make(first, 'A')
+      const b = await make(third, 'B')
+      return { workspaceId, a, b }
+    }
+    assert.equal(request.action, 'read')
+    const { a, b } = request
+    const list = await invoke('projects', { sessionId: second })
+    const membership = id => list.projects.find(row => row.projectId === id)
+    assert.deepEqual(membership(a).linkedSessionIds, [first, second])
+    assert.deepEqual(membership(b).linkedSessionIds, [third, second])
+    const history = async id => (await invoke('history', { sessionId: second, projectId: id })).versions
+    const versions = await history(a)
+    const head = { projectId: a, commitId: versions[0].commitId }
+    const snapshot = await invoke('snapshot', { sessionId: first, ...head })
+    const original = await invoke('snapshot', { sessionId: second, ...head })
+    assert.equal(original.state, snapshot.state)
+    assert.deepEqual(original.plan?.items.map(({ id, run }) => [id, run]), snapshot.plan?.items.map(({ id, run }) => [id, run]))
+    assert.deepEqual(original.runs?.map(row => row.id), snapshot.runs?.map(row => row.id))
+    assert.deepEqual(await invoke('snapshot', { sessionId: second, projectId: b }), { state: 'empty' })
+    assert.equal((await history(b)).length, 1)
+    assert.equal(membership(b).revision, 2)
+    assert.deepEqual(await invoke('snapshot', { sessionId: first, projectId: a, commitId: versions.at(-1).commitId }), { state: 'empty' })
+    const current = await invoke('projects', { sessionId: first })
+    const revision = current.projects.find(row => row.projectId === a).revision
+    if (revision !== membership(a).revision) return { changed: true }
+    return { revision, snapshot, history: versions }
+  } finally { await peer.dispose() }
+}

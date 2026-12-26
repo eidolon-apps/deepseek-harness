@@ -1,10 +1,12 @@
 /** Submits approved runs to Eidolon Infra, follows them, and records how they end. */
 
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { isAbsolute, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { isDeepStrictEqual } from 'node:util'
 import { z } from 'zod'
+import { withFileLock } from '@deepseek-ai/dsh-atomic-write'
 import type { JobHandle, JobHooks, JobId, JobOutcome, JobRegistry, JobSpec } from '@deepseek-ai/dsh-jobs'
 import type { ToolExecution } from '@deepseek-ai/dsh-tools'
 import type { EidolonInfra, ProgramOutcome } from '../service.ts'
@@ -14,6 +16,7 @@ import { readCode, type Code } from './code.ts'
 import { TrainingError } from './error.ts'
 import { destination, type Identity } from './identity.ts'
 import { Project, type Run, type RunResult } from './record.ts'
+import { releaseDigest } from './release.ts'
 import { handOverBelow, judge, report, type Judged, type Prediction } from './score.ts'
 import { localBinding, validateLocalSelfTest } from './self-test.ts'
 import { verifiedParts, type Example, type Parts } from './split.ts'
@@ -48,6 +51,8 @@ const outcome = z.object({
 export interface RunSettings {
   /** Folder outside every project for orders, results, and the divided rows. */
   readonly home: string
+  /** Maximum size of a local release receipt. Required for project-backed executions. */
+  readonly maxViewBytes?: number
   readonly cpuCores: number
   readonly cpuMemoryMiB: number
   readonly gpuCores: number
@@ -72,7 +77,9 @@ export interface Prepared { readonly table: Table; readonly parts: Parts; readon
 /** The runs of every project this Host has open. */
 export class Runs {
   private readonly followed = new Map<string, Followed>()
-  private readonly cards = new WeakMap<ToolExecution['token'], { local: string; identity: Identity }>()
+  private readonly cards = new WeakMap<ToolExecution['token'], {
+    local: string; identity: Identity; revision: number | undefined; sessionId: string | undefined
+  }>()
 
   /**
    * @param infra - runs the launcher.
@@ -122,7 +129,7 @@ export class Runs {
     const { brief } = this.prepare(project, version)
     const local = localBinding(project, brief, nextRun(project))
     const identity = await destination(this.infra, exec.signal)
-    this.cards.set(exec.token, { local, identity })
+    this.cards.set(exec.token, { local, identity, revision: project.projectRevision, sessionId: project.sessionId })
     return { brief, identity }
   }
 
@@ -136,7 +143,7 @@ export class Runs {
    * @throws {TrainingError} when the card is absent or stale, or the brief can no longer run.
    */
   async startApproved(
-    readProject: () => Project | undefined, version: number, follower: Follower, exec: Pick<ToolExecution, 'token' | 'signal'>,
+    readProject: () => Project | undefined, version: number, follower: Follower, exec: Pick<ToolExecution, 'token' | 'signal' | 'callId'>,
   ): Promise<{ project: Project; run: string; job: JobId }> {
     const card = this.cards.get(exec.token)
     this.cards.delete(exec.token)
@@ -148,10 +155,38 @@ export class Runs {
     const project = readProject()
     if (project === undefined) throw new TrainingError('the approved project is no longer here', 'BRIEF_OUTDATED')
     const { brief } = project
-    if (brief === undefined || version !== brief.version || card.local !== localBinding(project, brief, nextRun(project))) {
+    if (brief === undefined || version !== brief.version || card.revision !== project.projectRevision
+      || card.sessionId !== project.sessionId || card.local !== localBinding(project, brief, nextRun(project))) {
       throw new TrainingError('the training request no longer matches the confirmation card; ask for confirmation again', 'BRIEF_OUTDATED')
     }
-    return { project, ...this.start(project, version, follower, identity) }
+    if (project.projectRevision === undefined) return { project, ...this.start(project, version, follower, identity) }
+    const { sessionId } = project
+    if (!sessionId) throw new TrainingError('Open the linked Session to start training.', 'BRIEF_OUTDATED')
+    const directory = join(this.settings.home, project.id)
+    mkdirSync(directory, { recursive: true, mode: 0o700 })
+    return withFileLock(join(directory, 'training'), async () => {
+      const current = project.reopen()
+      if (current.id !== project.id || current.projectRevision !== card.revision) {
+        throw new TrainingError('The project changed. Review the latest decision before training.', 'BRIEF_OUTDATED')
+      }
+      const { request, order, path } = this.prepareOrder(project, version, identity)
+      const run = request.id
+      if (existsSync(path)) throw new TrainingError('This order already exists. Reconcile the previous run.', 'RECORD_DAMAGED')
+      const authorization = {
+        sessionId, callId: exec.callId, site: identity.site, workspace: identity.workspace,
+        scopeDigest: createHash('sha256').update(order).digest('hex'),
+      }
+      project.append({ ...request, authorization })
+      await project.commit()
+      try {
+        writeFileSync(path, order, { mode: 0o600, flag: 'wx', flush: true })
+        project.checkDispatch()
+        return { project, run, job: this.follow(project, run, 'start', follower) }
+      } catch (cause) {
+        await this.end(project, run, { status: 'failed', error: 'not started: the approved order could not be dispatched' })
+        throw new TrainingError('No call was submitted. Check the project and request a new card.', 'BRIEF_OUTDATED', { cause })
+      }
+    }, { signal: exec.signal })
   }
 
   /**
@@ -163,6 +198,15 @@ export class Runs {
    * @returns the run's id and its job.
    */
   start(project: Project, version: number, follower: Follower, identity: Identity): { run: string; job: JobId } {
+    if (project.projectRevision !== undefined) throw new TrainingError('Request a training confirmation card.', 'BRIEF_OUTDATED')
+    const { request, order, path } = this.prepareOrder(project, version, identity)
+    mkdirSync(join(this.settings.home, project.id), { recursive: true, mode: 0o700 })
+    writeFileSync(path, order, { mode: 0o600 })
+    project.append(request)
+    return { run: request.id, job: this.follow(project, request.id, 'start', follower) }
+  }
+
+  private prepareOrder(project: Project, version: number, identity: Identity) {
     const { brief, code, parts } = this.prepare(project, version)
     const { method, minutes = 0 } = brief.draft
     const gpus = method?.gpus ?? 0
@@ -171,17 +215,43 @@ export class Runs {
     const memory = method?.memory_gib === undefined ? (gpus === 0 ? settings.cpuMemoryMiB : settings.gpuMemoryMiB * gpus) : method.memory_gib * 1024
     const input = ({ id, input: text }: Example) => ({ id, input: text })
     const path = this.orderPath(project, run)
-    mkdirSync(join(settings.home, project.id), { recursive: true, mode: 0o700 })
-    writeFileSync(path, JSON.stringify({
+    const order = JSON.stringify({
       run, identity, local: localBinding(project, brief, run), app: `eidolon-train-${project.id}-${run}`, volume: volumeName(project), seconds: minutes * 60, python: PYTHON,
       gpus, cpu: gpus === 0 ? settings.cpuCores : settings.gpuCores * gpus, memory,
       env: settings.modelHub === undefined ? {} : { HF_ENDPOINT: settings.modelHub },
       requirements: code.requirements, code: code.files,
       args: { ...method?.params, classes: brief.facts.classes === undefined ? null : Object.keys(brief.facts.classes) },
       train: parts.train, dev: parts.dev.map(input), test: parts.test.map(input),
-    }), { mode: 0o600 })
-    project.append({ kind: 'run', id: run, version, minutes, gpus, memory_gib: memory / 1024 })
-    return { run, job: this.follow(project, run, 'start', follower) }
+    })
+    const request = { kind: 'run', id: run, version, minutes, gpus, memory_gib: memory / 1024 } as const
+    return { request, order, path }
+  }
+
+  private checkOrder(project: Project, run: Run): void {
+    if (project.projectRevision === undefined) return
+    const { authorization } = run
+    if (!authorization || authorization.sessionId !== project.sessionId) {
+      throw new TrainingError('Follow or stop training in the initiating Session.', 'BRIEF_OUTDATED')
+    }
+    try {
+      const bytes = readFileSync(this.orderPath(project, run.id))
+      if (createHash('sha256').update(bytes).digest('hex') === authorization.scopeDigest) return
+    } catch (cause) {
+      throw new TrainingError('Cannot read the original training order. Check the original Host.', 'RECORD_DAMAGED', { cause })
+    }
+    throw new TrainingError('This training order differs from the approved request.', 'RECORD_DAMAGED')
+  }
+
+  /** No deployed app exists when a launch is explicitly denied or stopped before submission. */
+  private confirmedRelease(project: Project, run: string, requireCall: boolean): { releaseDigest?: string } {
+    if (project.projectRevision === undefined) return {}
+    const path = realpathSync.native(this.orderPath(project, run))
+    const markers = ['.submitting', '.app', '.call']
+    if (!requireCall && !markers.some(suffix => existsSync(path.replace(/\.json$/u, suffix)))) return {}
+    const limit = this.settings.maxViewBytes
+    const digest = limit && releaseDigest(path, limit, requireCall)
+    if (!digest) throw new TrainingError('The original deployment has no verified release receipt. Reconcile it before retrying.', 'INFRA_FAILED')
+    return { releaseDigest: digest }
   }
 
   /**
@@ -192,6 +262,7 @@ export class Runs {
   resume(project: Project, follower: Follower): void {
     const { active } = project
     if (active === undefined || this.followed.has(this.key(project, active.id)) || !this.infra.available()) return
+    this.checkOrder(project, active)
     this.follow(project, active.id, 'follow', follower)
   }
 
@@ -212,6 +283,7 @@ export class Runs {
    */
   async stop(project: Project, run: Run): Promise<void> {
     if (run.end !== undefined) throw new TrainingError(`${run.id} has ended already`, 'RUN_NOT_FOUND')
+    this.checkOrder(project, run)
     const followed = this.followed.get(this.key(project, run.id))
     if (!followed) return this.release(project, run.id)
     return this.cancel(project, run.id, followed)
@@ -225,6 +297,7 @@ export class Runs {
   }
 
   private async release(project: Project, run: string, seconds?: number): Promise<void> {
+    this.checkOrder(project, project.run(run))
     let stopped = false
     try {
       const { exitCode } = await this.infra.python([LAUNCHER, 'stop', this.orderPath(project, run)], {
@@ -235,7 +308,7 @@ export class Runs {
     } catch (cause) {
       throw new TrainingError(`Eidolon Infra did not confirm the stop, so ${run} may still run. Check it with train_status.`, 'INFRA_FAILED', { cause })
     }
-    this.end(project, run, { status: 'stopped', ...seconds === undefined ? {} : { seconds } })
+    await this.end(project, run, { status: 'stopped', ...this.confirmedRelease(project, run, false), ...seconds === undefined ? {} : { seconds } })
   }
 
   /**
@@ -267,6 +340,7 @@ export class Runs {
       run: (handle: JobHandle): JobHooks => {
         // Starts after `followed` holds this run, so that the first progress line has somewhere to go.
         const worker = Promise.resolve().then(() => this.watch(project, run, command, handle, stop.signal))
+          .catch((): JobOutcome => ({ status: 'failed', detail: `Could not verify the outcome of ${run}. Reconcile it with train_status.` }))
         const followed: Followed = { progress: { stage: command === 'start' ? 'preparing' : 'checking' }, stop, worker }
         this.followed.set(key, followed)
         const settled = worker.then(async (result): Promise<JobOutcome> => {
@@ -294,6 +368,8 @@ export class Runs {
     let finished = false
     let accepting = false
     let submitting = false
+    let acknowledgement: Promise<boolean> | undefined
+    const path = this.orderPath(project, run)
     const onLine = (line: string): void => {
       const said = progress.safeParse(parseJson(line))
       if (!said.success) {
@@ -305,7 +381,13 @@ export class Runs {
       if (stage === 'acceptance') accepting = true
       const training = !accepting && stage === 'training'
       const data: Progress = { stage, seconds, line: training ? said.data.line : undefined }
-      if (data.stage === 'submitted' && !project.run(run).submitted) project.append({ kind: 'submitted', id: run })
+      if (data.stage === 'submitted' && !project.run(run).submitted) {
+        const marker = path.replace(/\.json$/u, '.call')
+        const call = existsSync(marker) ? readFileSync(marker, 'utf8').trim() : ''
+        project.append({ kind: 'submitted', id: run, ...call ? { call } : {} })
+        // The process callback cannot await storage. Keep the tracker responsible for completing the receipt.
+        acknowledgement = project.commit().then(() => true, () => false)
+      }
       if (data.stage === 'finished') finished = true
       const followed = this.followed.get(this.key(project, run))
       if (followed !== undefined) followed.progress = { ...followed.progress, ...data }
@@ -314,9 +396,14 @@ export class Runs {
     let ended: ProgramOutcome | undefined
     if (signal.aborted) return { status: 'killed', detail: `Tracking stopped. Check ${run} with train_status.` }
     try {
-      ended = await this.infra.python([LAUNCHER, command, this.orderPath(project, run)], { onLine, signal })
+      this.checkOrder(project, project.run(run))
+      if (command === 'start') project.checkDispatch()
+      ended = await this.infra.python([LAUNCHER, command, path], { onLine, signal })
     } catch (_launchFailure) {
       // The client error can contain private data. The markers below still distinguish an uncertain submission.
+    }
+    if (acknowledgement && !await acknowledgement) {
+      return { status: 'failed', detail: `Could not record the site response. Reconcile ${run} with train_status before retrying.` }
     }
     if (signal.aborted) return { status: 'killed', detail: `no longer following ${run}, which continues on Eidolon Infra` }
     if (!finished || ended?.exitCode !== 0) {
@@ -324,28 +411,28 @@ export class Runs {
       if (accepting) why = 'The acceptance result was not received. Check this run with train_status.'
       else if (ended?.exitCode === 3) why = 'the user has to sign in on the Eidolon Infra plugin page'
       // The durable marker precedes deployment. A lost response to spawn is not evidence that the call failed.
-      const path = this.orderPath(project, run)
       const uncertain = submitting || project.run(run).submitted || existsSync(path.replace(/\.json$/u, '.submitting')) || existsSync(path.replace(/\.json$/u, '.call'))
       if (command === 'start' && !uncertain) {
-        this.end(project, run, { status: 'failed', error: `not started: ${why}` })
+        await this.end(project, run, { status: 'failed', error: `not started: ${why}` })
         return { status: 'failed', detail: `${run} did not start`, result: why }
       }
       return { status: 'failed', detail: `lost sight of ${run}, which may still run; check it with train_status`, result: why }
     }
     // Read again: another conversation may have written since.
-    return this.settle(Project.open(project.folder), run, accepting)
+    return this.settle(project.reopen(), run, accepting)
   }
 
   /** Score a finished run and record it. */
-  private settle(project: Project, run: string, accepting: boolean): JobOutcome {
+  private async settle(project: Project, run: string, accepting: boolean): Promise<JobOutcome> {
     let found: z.infer<typeof outcome>
     try { found = this.outcome(project, run) ?? {} } catch (error) {
       if (!(error instanceof TrainingError)) throw error
-      this.end(project, run, { status: 'failed', error: error.message })
+      await this.end(project, run, { status: 'failed', error: error.message })
       return { status: 'failed', detail: `${run} could not be judged`, result: error.message }
     }
     const { seconds } = found
-    const time = seconds === undefined ? {} : { seconds }
+    const proof = this.confirmedRelease(project, run, found.error === undefined)
+    const time = seconds === undefined ? proof : { seconds, ...proof }
     const brief = project.briefs.find(({ version }) => version === project.run(run).version)
     if (found.error !== undefined || found.dev === undefined || found.test === undefined || brief === undefined) {
       let error = 'Acceptance failed. Check predict.py and its predictions on self-test inputs.'
@@ -353,16 +440,16 @@ export class Runs {
       else if (!accepting && found.error !== 'acceptance') {
         error = [found.error ?? 'no result', found.detail ?? ''].filter(part => part !== '').join('\n')
       }
-      this.end(project, run, { status: 'failed', ...time, error })
+      await this.end(project, run, { status: 'failed', ...time, error })
       return { status: 'failed', detail: `${run} failed`, result: error }
     }
     let result: RunResult
     try { result = this.scoreRun(project, run, brief, found.dev, found.test) } catch (error) {
       if (!(error instanceof TrainingError)) throw error
-      this.end(project, run, { status: 'failed', ...time, error: `trained, but not judged: ${error.message}` })
+      await this.end(project, run, { status: 'failed', ...time, error: `trained, but not judged: ${error.message}` })
       return { status: 'failed', detail: `${run} could not be judged`, result: error.message }
     }
-    this.end(project, run, { status: 'done', ...time, result })
+    await this.end(project, run, { status: 'done', ...time, result })
     return { status: 'completed', detail: `${run} finished`, result: JSON.stringify({ run, version: brief.version, ...time, ...result }) }
   }
 
@@ -400,9 +487,11 @@ export class Runs {
   }
 
   /** Record how a run ended, once. */
-  private end(project: Project, id: string, how: { status: 'done' | 'failed' | 'stopped'; seconds?: number; error?: string; result?: RunResult }): void {
-    const now = Project.open(project.folder)
-    if (now.run(id).end === undefined) now.append({ kind: 'end', id, ...how })
+  private async end(project: Project, id: string, how: { status: 'done' | 'failed' | 'stopped'; seconds?: number; error?: string; result?: RunResult; releaseDigest?: string }): Promise<void> {
+    const now = project.reopen()
+    if (now.run(id).end !== undefined) return
+    now.append({ kind: 'end', id, ...how })
+    await now.commit()
   }
 
   private key(project: Project, run: string): string { return `${project.id}/${run}` }

@@ -6,7 +6,7 @@
 
 ## 概要
 
-**架构决定，尚待产品接入。** Project、Task、Experiment、Run 及其版本统一使用 DSH Storage Domain 和原生 SQLite 后端。一个项目可以跨多个会话保存决定，并从某次运行找回当时的标准、材料和方法。DSH 保留原工作区、会话日志和 Jobs，Infra 负责执行与大型产物。当前 C1 仍按目录读写。
+**已接入的范围。** 工作区中的 Playground 通过 DSH Storage Domain 和原生 SQLite 持久化项目、会话关联、任务、实验、运行和版本。DSH 继续管理工作区、会话日志与 Jobs。Infra 执行作业并保存大型产物。下文还规定了后续的跨项目引用、版本回退与 C1 显式导入。
 
 ## 目录
 
@@ -47,9 +47,9 @@
 | --- | --- |
 | `cordis:group` | 设置 `group: true`，在 `isolate` 中分别隔离 `storage`、`storageDomain` 和 `storage.backend.sqlite` 三个服务键。使用与其他组不冲突的条目 ID |
 | `@deepseek-ai/dsh-storage` | 挂载组内原生存储服务。只隔离 `storageDomain` 会与外层重复挂载同一种数据形式 |
-| `@deepseek-ai/dsh-storage-sqlite` | 组内只注册文件型 `sqlite` 后端。沿用后端的建库、文件权限、版本和日志模式。校验实际生效的路径，防止指向其他配置的库 |
-| `@deepseek-ai/dsh-storage-domain` | 组内 `backend: sqlite`，无需覆盖外层 `routes`。组内服务未就绪、后端不符、路径错误或打开失败时，项目功能不可用，明确报告原因 |
-| Eidolon 项目服务 | 参照 [Workspace](../../../../packages/workspace/workspace/src/index.ts) 在组内用 `ctx.storageDomain.open` 打开一次。对外提供带权限检查的项目操作，训练工具和右栏的 Remote 共用它。账号、Workspace 和 Session 依然使用外层原服务 |
+| `@deepseek-ai/dsh-storage-domain` | 组内配置 `backend: sqlite`。保持外层 `routes`。打开项目域时检查实际生效的存储服务和后端 |
+| [Eidolon 项目服务](../../../packages/infra/src/train/projects/index.ts) | 在组内通过 `ctx.plugin` 注册 `@deepseek-ai/dsh-storage-sqlite`。沿用后端配置、文件权限、版本和日志模式。数据库路径与写锁共用同一份配置 |
+| `ctx.storageDomain.open` | 获得写锁后打开一次[项目域](../../../packages/infra/src/train/projects/schema.ts)。[训练工具](../../../packages/infra/src/train/project-target.ts)和[右栏 Remote](../../../packages/infra/src/train/project-access.ts)各自核验权限后复用同一服务。账号、Workspace 和 Session 仍使用外层服务 |
 
 **选择依据。** [领域插件](../../../../packages/storage/storage-domain/src/index.ts)也支持 `routes.eidolon_projects: sqlite`。但[配置补丁](../../../../vendor/include/src/patch.ts)整体替换 `config`。缺少路由会写入默认后端，缺少已声明的后端会影响整套领域服务挂载。隔离组可避免插件安装和禁用改变现有配置。移除插件保留数据库，换路径或后端不会迁移数据。禁止在已有数据打不开时另建空项目库。
 

@@ -23,7 +23,8 @@ const fields = z.strictObject({
   files: z.array(file).refine(unique), missing: z.array(text), dependsOn: ids,
   input: z.array(column).refine(unique), answer: column.optional(), current: column.optional(),
 })
-const item = fields.extend({ version: positive }).refine(value =>
+/** Stored work item, including its immutable version number. */
+export const item = fields.extend({ version: positive }).refine(value =>
   (!value.answer || !value.input.includes(value.answer))
   && (!value.current || (value.current !== value.answer && !value.input.includes(value.current))))
 const amend = fields.partial().required({ id: true }).extend({
@@ -38,7 +39,12 @@ const at = z.iso.datetime()
 const target = { at, id, version: positive }
 const plan = z.strictObject({ kind: z.literal('plan'), at, revision: positive, goal: text, items: z.array(item), selectedIds: ids })
 const standard = z.strictObject({ kind: z.literal('standard'), ...target })
+/** Approval facts bound to the exact order and initiating Session. */
+export const authorization = z.strictObject({
+  sessionId: z.string().min(1), callId: z.string().min(1), site: z.string().min(1), workspace: z.string().min(1), scopeDigest: digest,
+})
 const start = z.strictObject({
+  authorization: authorization.optional(),
   kind: z.literal('report'), ...target, run, local: digest, orderHash: digest, implementation: digest,
   digests: z.array(digest).min(1), seconds: positive, cpu: z.number().positive(), memory: positive,
 })
@@ -54,7 +60,7 @@ export const reportScores = z.strictObject({
       && scores.correct + scores.wrong === scores.compared))
 
 const finish = z.strictObject({
-  kind: z.literal('report-end'), ...target, run,
+  kind: z.literal('report-end'), ...target, run, releaseDigest: digest.optional(),
   outcome: z.discriminatedUnion('status', [
     z.strictObject({ status: z.literal('done'), seconds: z.number().nonnegative(), scores: reportScores }),
     z.strictObject({ status: z.enum(['failed', 'stopped']) }),

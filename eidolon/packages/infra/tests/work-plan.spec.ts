@@ -1,5 +1,6 @@
 /** Keyless Session replay for proposals, scoped approvals and independent remote reports. */
 
+import { randomUUID } from 'node:crypto'
 import { cpSync, existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -14,6 +15,8 @@ import { describeProject } from '../src/train/context.ts'
 import { Project } from '../src/train/record.ts'
 import { Reports } from '../src/train/reports.ts'
 import { registerWorkTools } from '../src/train/work-tools.ts'
+import { projectReference } from '../src/shared/project-target.ts'
+import { projectHost } from './project-host.ts'
 import { Jobs } from './support/jobs.ts'
 
 const task = {
@@ -52,7 +55,7 @@ async function host() {
   const jobs = new Jobs()
   const commands: string[] = []
   const control = {
-    workspace: account.workspace, hold: false, lost: false, stopFails: false, mismatch: '', unreadable: false, available: true,
+    beforeReceipt: Promise.resolve(), workspace: account.workspace, hold: false, lost: false, stopFails: false, mismatch: '', unreadable: false, available: true,
   }
   const python: EidolonInfra['python'] = async ([program, action, path], { signal, onLine }) => {
     if (program.endsWith('identity.py')) {
@@ -83,6 +86,7 @@ async function host() {
       await new Promise<void>(resolve => signal.addEventListener('abort', () => resolve(), { once: true }))
       return { exitCode: null, stderr: 'private-aborted' }
     }
+    await control.beforeReceipt
     const report = order.current ? { ...scores, correct: 1, wrong: 1, compared: 2 } : scores
     if (control.mismatch === 'counts') report.rows = 100
     if (control.mismatch === 'reload') report.reloaded = false
@@ -125,7 +129,7 @@ async function host() {
   const project = () => Project.read(folder)!
   const item = (id: string, version = 1) => reports.summary(project())!.items.find(value => value.id === id && value.version === version)
   const orderPath = () => join(settings.home, project().id, item('policy')!.run + '.json')
-  return { ask, control, commands, jobs, logs, plan, report, project, item, orderPath }
+  return { agent, session, ask, control, commands, jobs, logs, plan, report, project, item, orderPath }
 }
 
 it('delivers a standard from words and a model reference without accessing files or Infra', async () => {
@@ -335,4 +339,85 @@ it('rejects forged ambiguous project history before displaying or executing a re
   expect((await report()).error?.info?.code).toBe('RECORD_DAMAGED')
   expect(ask).not.toHaveBeenCalled()
   expect(commands).toEqual([])
+})
+
+async function playground() {
+  const tools = await host()
+  const { store, registry, workspaceId } = await projectHost(ctx, root)
+  const sessionId = tools.agent.id
+  registry.owners.set(sessionId, workspaceId)
+  ctx.provide('workingDirectory', { get: () => folder, host: () => undefined })
+  const make = (name: string) => store.create({ sessionId, workspaceId, name, operationId: randomUUID() })
+  const a = await make('A')
+  const b = await make('B')
+  const prompt = { text: projectReference(a) }
+  Object.assign(tools.session, {
+    id: sessionId,
+    deriveMessages: () => [{ role: 'user', source: { kind: 'user' }, content: [{ type: 'text', text: prompt.text }] }],
+  })
+  const select = (project = a) => {
+    const current = store.get(project.projectId)!
+    prompt.text = projectReference(current)
+    return { projectId: current.projectId, projectRevision: current.revision }
+  }
+  return { ...tools, a, b, store, registry, sessionId, prompt, select }
+}
+
+it('requires the unique user-sent project and revision and retains immutable decisions without creating C1 files', async () => {
+  const { a, b, store, registry, sessionId, plan, logs, prompt, select } = await playground()
+  const target = select()
+  const denied = { name: 'TrainingError', code: 'BRIEF_OUTDATED' }
+  expect((await plan(data)).error?.info).toEqual(denied)
+  expect((await plan({ ...data, ...target, projectId: b.projectId })).error?.info).toEqual(denied)
+  prompt.text += ' ' + projectReference(b)
+  expect((await plan({ ...data, ...target })).error?.info).toEqual(denied)
+  prompt.text = 'please continue'
+  expect((await plan({ ...data, ...target })).error?.info).toEqual(denied)
+  select()
+  expect((await plan({ ...data, ...target })).error).toBeUndefined()
+  expect(logs.at(-1)?.meta).toEqual({ eidolonTraining: { projectId: a.projectId, version: 1, plan: true } })
+  expect((await plan({ revision: 1, goal: 'Second', ...target })).error?.info).toEqual(denied)
+  const previous = store.get(a.projectId)!
+  expect((await plan({ revision: 1, goal: 'Second', ...select() })).error).toBeUndefined()
+  expect(store.get(a.projectId, previous.commitId)?.entries).toHaveLength(1)
+  expect(store.get(a.projectId)?.entries).toHaveLength(2)
+  expect(store.get(b.projectId)?.entries).toEqual([])
+  registry.archivedSessionIds.push(sessionId)
+  expect((await plan({ ...select() })).error?.info).toEqual(denied)
+  expect(existsSync(join(folder, '.eidolon'))).toBe(false)
+})
+
+it('publishes the approved report order once and pins its receipt even after unlinking', async () => {
+  const { a, b, store, sessionId, plan, report, select, commands, jobs, control, ask } = await playground()
+  const gate = Promise.withResolvers<void>()
+  control.beforeReceipt = gate.promise
+  expect((await plan({ ...data, ...select() })).error).toBeUndefined()
+  const published = vi.spyOn(store, 'publishReceipt')
+  const send = await report({ ...start, ...select() })
+  expect(send.error).toBeUndefined()
+  expect(ask).toHaveBeenCalledWith(expect.objectContaining({
+    reason: expect.stringContaining(`Workspace "Workspace" · Project "A" · ${a.projectId} · r2`),
+  }))
+  expect(commands).toEqual(['start'])
+  await store.link({ projectId: a.projectId, revision: store.get(a.projectId)!.revision, sessionId, linked: false })
+  gate.resolve()
+  expect(await jobs.outcomes[0]).toMatchObject({ status: 'completed' })
+  expect(published).toHaveBeenCalledOnce()
+  expect(store.get(a.projectId)?.entries.map(row => row.kind)).toEqual(['plan', 'report', 'report-end'])
+  expect(store.get(a.projectId)?.entries.at(-1)).toMatchObject({ releaseDigest: expect.stringMatching(/^[a-f0-9]{64}$/u) })
+  expect(store.get(b.projectId)?.entries).toEqual([])
+  expect(existsSync(join(folder, '.eidolon'))).toBe(false)
+})
+
+it('revokes a pending confirmation when its Session is unlinked before dispatch', async () => {
+  const { a, store, sessionId, plan, report, select, commands, jobs, ask } = await playground()
+  await plan({ ...data, ...select() })
+  ask.mockImplementationOnce(async () => {
+    await store.link({ projectId: a.projectId, revision: 2, sessionId, linked: false })
+    return 'allowed-once'
+  })
+  expect((await report({ ...start, ...select() })).error?.info).toEqual({ name: 'TrainingError', code: 'BRIEF_OUTDATED' })
+  expect(commands).toEqual([])
+  expect(jobs.outcomes).toEqual([])
+  expect(store.get(a.projectId)?.entries).toHaveLength(1)
 })

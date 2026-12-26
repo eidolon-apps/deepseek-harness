@@ -17,6 +17,7 @@ Follow [entry](playground/README.md#start), [scope](playground/README.md#scope) 
 - [How models collaborate](#loop)
 - [Twelve requirements and acceptance checks](#requirements)
 - [Initial scope and validation sequence](#delivery)
+- [Multi-project development and acceptance](#implementation)
 - [What counts as delivery](#outcomes)
 
 -----
@@ -99,9 +100,21 @@ Review each decision separately. Linked chapters cover evidence, limits and vali
 | C3 · Evaluation and delivery across tasks | Use audio events to test timing and device limits. Use retrieval to test ranking. Try, compare or batch a reloadable result | Replay comparable conditions and locate regressions without writing to real devices. Separately authorize and verify a private endpoint, live request, rollback and shutdown |
 | C4 · Complete initial coverage | Exercise generation, preference, forecasting, vision, sequential decisions and research reproduction with user code or evaluators | Verify a baseline, sufficient input, missing evidence, recovery and a reusable artifact for each family. Track combinations per site and keep unverified ones as research options |
 
-**Core features first.** Keep the native DSH conversation and use the Playground side pane for inspection, links and review. Verify [native DSH SQLite storage and legacy import](architecture/persistence/README.md#delivery) before connecting tools, the pane and Infra end to end. Use two projects sharing one directory and three sessions to test overlapping links, version history and recovery. Drafts stay with their sessions and results stay with the originating project.
+<a id="implementation"></a>
+## Multi-project development and acceptance
 
-**Parallel ownership.** Product and evaluation define units, decisions, counterexamples and score versions. Infra checks connection, permissions, jobs and release in parallel. Client design uses those inputs and artifacts for empty, waiting, result and failure states. After agreement, training and delivery verify saving and loading the same model separately. Integration reconciles site receipts, evaluations, UI and historical replay. Use `eidolon_dev` and prefer changes within `eidolon/`.
+**First verify one complete workflow.** Support contains projects A and B. Session S2 links to both, while S1 and S3 each link to one. S2 submits an approved evaluation or training run to A and browses B. S1 inspects A’s result. After reopening DSH, that run still identifies its task, experiment, data and evidence. Users may start with data, evaluation criteria or a request at any stage.
+
+| Order | Deliverable | Acceptance and failure handling |
+| --- | --- | --- |
+| 1 · Parallel, storage | [Native DSH SQLite domain](architecture/persistence/README.md#store) for projects, tasks, experiments, runs and history | Test restart, competing edits, unpublished data, disposal and a second writer. Keep previous criteria on old results. Stop affected writes on failed reads |
+| 1 · Parallel, Host | Validate [sessions and projects](project/README.md#links) within a workspace. Support two-way navigation, one write target and common records for tools and UI | Recover four links and remove only A’s link to S2. Reject cross-workspace access, revoked access, stale links and stale edits without disclosing or overwriting data |
+| 1 · Parallel, interaction | [Chat and side pane](playground/README.md#views) support creation, links, preview, target selection and history | Keep the native composer and session draft. Verify empty, narrow, keyboard, dark, error and concurrent updates. Browsing starts no jobs |
+| 2 · Integrate execution | Use versioned projects in existing tools and Jobs. Run through Connect on Infra and track original receipts | Persist intent before dispatch. Verify site call, outcome, model or report and actual release. Reconcile on disconnect. Preserve ownership after unlinking |
+| 3 · Compatibility and delivery | [Read and explicitly import C1](architecture/persistence/README.md#legacy), install the package, replay old sessions and inspect the actual client | Preserve directory records. Check repeated import and prevent copies from claiming original runs. Distinguish live evidence, synthetic inputs and unverified paths |
+| 4 · Resume C2 | Reuse the project and version model for teacher generation, student training, independent reload and evaluation before C3 and C4 | Trace data and method changes. Compare only equivalent evidence. Preserve tasks and explain unavailability when the site is offline |
+
+Review each stage against its evidence. Work on `eidolon_dev` and prefer changes under `eidolon/`. Reconcile project records, transcripts and site receipts. Test both multi-turn clarification and direct selection of data, methods and constraints by experts.
 
 -----
 

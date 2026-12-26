@@ -15,6 +15,9 @@ import { TrainingHero, type HeroActions } from './Playground.tsx'
 import { TrainingAction, trainingTurn, type TrainingActionInjected } from './TrainingAction.tsx'
 import { TrainingTab, TrainingTitle, type TrainingInjected } from './TrainingTab.tsx'
 import { en, NS, zh } from './locales.ts'
+import { projectRule, projectSource, SentProject, SOURCE } from './ProjectReference.tsx'
+import { ProjectDock } from './ProjectBrowser.tsx'
+import { ProjectDirectory, ProjectHistory, projectsFor } from './projects.ts'
 import { TrainingResources } from './resource.ts'
 
 const ID = '@eidolon-apps/dsh-infra'
@@ -68,7 +71,7 @@ function followTraining(ctx: Context): void {
       return
     }
     ui ??= ctx.inject([
-      'remote', 'remote:eidolonTraining', 'resources', 'slots', 'locale', 'uiSession', 'sessions', 'sidebarRightTabs', 'sidebarRight',
+      'remote', 'remote:eidolonTraining', 'resources', 'slots', 'locale', 'uiSession', 'sessions', 'sidebarRightTabs', 'sidebarRight', 'uiWorkspace', 'inputTriggers',
     ], scope => { register(scope, connection) })
   }
   const refresh = () => { void check().catch((error: unknown) => { ctx.logger.warn(error) }) }
@@ -82,6 +85,9 @@ function followTraining(ctx: Context): void {
 
 function register(ctx: Context, connection: ConnectionHandle): void {
   const source = new TrainingResources(ctx.remote.eidolonTraining, connection.generation)
+  const directory = new ProjectDirectory(ctx.remote.eidolonTraining, connection.generation)
+  ctx.effect(() => ctx.resources.register(directory), 'eidolon: project directory')
+  ctx.effect(() => ctx.resources.register(new ProjectHistory(ctx.remote.eidolonTraining)), 'eidolon: project history')
   const pages = new ErrorPages(ctx.remote.eidolonTraining)
   ctx.effect(() => ctx.resources.register(pages), 'eidolon: self-test errors')
   ctx.effect(() => ctx.resources.register(source), 'eidolon: training snapshots')
@@ -96,6 +102,7 @@ function register(ctx: Context, connection: ConnectionHandle): void {
   ctx.effect(() => ctx.slots.inject('sidebar.right.pane.tab', () => ctx.slots.register({
     name: 'sidebar.right.pane.tab', key: ID, locale: NS,
     inject: (sessionId): TrainingInjected => ({
+      ...projectsFor(ctx, sessionId, directory),
       refresh: address => { source.refresh(address) },
       retryPage: address => { pages.retry(address) },
       appendFeedback: feedbackFor(ctx, sessionId, connection.generation),
@@ -107,13 +114,22 @@ function register(ctx: Context, connection: ConnectionHandle): void {
   }, TrainingTitle)), 'eidolon: training title')
   ctx.inject(['uiConversation', 'sidebarRight', 'slots'], scope => {
     const sidebar = scope.sidebarRight
+    scope.effect(() => scope.inputTriggers.registerSource(projectSource(scope)), 'eidolon: project reference serializer')
+    scope.effect(() => scope.uiConversation.userText.register(projectRule), 'eidolon: project references in sent messages')
+    scope.effect(() => scope.slots.inject('conversation.user.text.node', () => scope.slots.register({
+      name: 'conversation.user.text.node', key: SOURCE, locale: NS,
+    }, SentProject)), 'eidolon: sent project chip')
+    scope.effect(() => scope.slots.inject('conversation.input.dock', () => scope.slots.register({
+      name: 'conversation.input.dock', id: ID, locale: NS,
+    }, ProjectDock)), 'eidolon: draft project target')
     scope.effect(() => scope.slots.inject('conversation.hero.options', () => scope.slots.register({
       name: 'conversation.hero.options', id: ID, locale: NS,
       inject: (sessionId): HeroActions => ({
         prepareDraft: draftFor(scope, sessionId, connection.generation),
         openWorkspace: () => {
+          if (sidebar.mounted.getSnapshot() !== sessionId) return
           source.refreshFromChat(sessionId)
-          sidebar.openTabIn(sessionId, KIND)
+          sidebar.openTab(KIND)
         },
       }),
     }, TrainingHero)), 'eidolon: training and evaluation starters')
@@ -122,9 +138,10 @@ function register(ctx: Context, connection: ConnectionHandle): void {
       name: 'conversation.chat.turnTail', id: ID, locale: NS,
       inject: (sessionId): TrainingActionInjected => ({
         openTraining: training => {
+          if (sidebar.mounted.getSnapshot() !== sessionId) return
           source.refreshFromChat(sessionId, training)
-          if (training) sidebar.openTabIn(sessionId, KIND, { params: { sessionId, training } })
-          else sidebar.openTabIn(sessionId, KIND)
+          if (training) sidebar.openTab(KIND, { params: { sessionId, training } })
+          else sidebar.openTab(KIND)
         },
       }),
     }, TrainingAction)), 'eidolon: open training from chat')

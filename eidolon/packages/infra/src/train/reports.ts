@@ -8,10 +8,12 @@ import { z } from 'zod'
 import type { JobHandle, JobId, JobOutcome, JobRegistry } from '@deepseek-ai/dsh-jobs'
 import type { ToolExecution } from '@deepseek-ai/dsh-tools'
 import type { EidolonInfra } from '../service.ts'
+import { projectCard } from './approval.ts'
 import { TrainingError } from './error.ts'
 import { destination, destinationLabel, type Identity } from './identity.ts'
 import { planView, readyItem, reportScores, type ReportOutcome, type ReportStart, type WorkItem, type WorkVersion } from './plan.ts'
 import { Project, readLocalBytes, readLocalFile } from './record.ts'
+import { releaseDigest } from './release.ts'
 import { isTrackerTeardown, type Follower, type RunSettings } from './runs.ts'
 
 declare module '@deepseek-ai/dsh-jobs' {
@@ -26,7 +28,6 @@ const result = z.object({
   run: z.string(), local: z.string(), error: z.string().optional(),
   seconds: z.number().nonnegative().optional(), report: reportScores.optional(),
 })
-const release = z.object({ app: z.string().min(1), call: z.string().min(1).nullable(), state: z.literal('STOPPED'), tasks: z.literal(0) })
 const progress = z.object({ stage: z.string() })
 
 interface Settings extends Pick<RunSettings, 'home' | 'cpuCores' | 'cpuMemoryMiB'> {
@@ -50,16 +51,6 @@ function stale(): never {
 
 function mismatch(): never {
   throw new TrainingError('The report order or receipt does not match this project and version. Check the original workspace.', 'RECORD_DAMAGED')
-}
-
-/** A completed computation needs both the expected call and a stopped app without active containers. */
-function released(path: string, maxBytes: number, requireCall: boolean): boolean {
-  const file = (suffix: string) => path.replace(/\.json$/u, suffix)
-  const receipt = release.safeParse(parse(readLocalFile(file('.release.json'), maxBytes))).data
-  if (!receipt) return false
-  if (existsSync(file('.app')) && receipt.app !== readLocalFile(file('.app'), maxBytes)) return false
-  if (requireCall || existsSync(file('.call'))) return receipt.call === readLocalFile(file('.call'), maxBytes)
-  return receipt.call === null
 }
 
 function binding(project: Project, item: WorkItem, run: string, digests: readonly string[], implementation: string): string {
@@ -109,7 +100,7 @@ function prepare(project: Project, item: WorkItem, settings: Settings, account: 
   return { submission, order }
 }
 
-/** Read and write only directory-bound project records. A read never starts a call. */
+/** Bind a report to its original project, DSH approval and site. A read never starts a call. */
 export class Reports {
   private readonly cards = new WeakMap<ToolExecution['token'], { run: string; revision: number; orderHash: string }>()
   private readonly active = new Map<string, Tracker>()
@@ -170,10 +161,10 @@ export class Reports {
     const files = item.files.map(file => JSON.stringify(file)).join(', ')
     const compare = item.current ? ` · ${item.current} = ${item.answer}` : ''
     const keys = item.input.join(', ')
-    return {
+    return projectCard(project, {
       en: `${details} per container, up to two containers. Send all columns of ${files} to ${destination}. Group by ${keys || 'all columns except reference and prediction'}${compare}. Clean, save and reload on Infra. Up to ${String(seconds)} s per function. No training.`,
       zh: `${details}，按每个容器计，最多两个容器。将 ${files} 的全部列发送到 ${destination}。按${keys || '除答案和预测外的全部列'}分组${compare}，在站点清洗、保存并重载。每个函数最多 ${String(seconds)} 秒，不训练。`,
-    }
+    })
   }
 
   /**
@@ -184,7 +175,7 @@ export class Reports {
    * @param follower - owner of the job.
    * @returns one job id. Only this path can submit a report.
    */
-  start(project: Project, item: WorkItem, account: Identity, exec: ToolExecution, follower: Follower): JobId {
+  async start(project: Project, item: WorkItem, account: Identity, exec: ToolExecution, follower: Follower): Promise<JobId> {
     const approved = this.cards.get(exec.token)
     this.cards.delete(exec.token)
     if (!approved || approved.revision !== project.work.revision) stale()
@@ -192,7 +183,15 @@ export class Reports {
     const { order, submission } = prepare(project, item, this.settings, account, approved.run)
     if (approved.orderHash !== submission.orderHash) stale()
     exec.signal.throwIfAborted()
-    return this.track(project, submission, follower, order)
+    if (project.sessionId) {
+      submission.authorization = {
+        sessionId: project.sessionId, callId: exec.callId, site: account.site, workspace: account.workspace,
+        scopeDigest: submission.orderHash,
+      }
+    }
+    const started = this.track(project, submission, follower, order)
+    await started.published
+    return started.job
   }
 
   private recordOrder(project: Project, submission: ReportStart, order: string): void {
@@ -215,7 +214,7 @@ export class Reports {
    */
   resume(project: Project, value: WorkVersion, follower: Follower): JobId | undefined {
     const submission = this.openOrder(project, value)
-    if (!this.active.has(submission.run)) return this.track(project, submission, follower)
+    if (!this.active.has(submission.run)) return this.track(project, submission, follower).job
   }
 
   /**
@@ -241,6 +240,9 @@ export class Reports {
   private openOrder(project: Project, value: WorkVersion): ReportStart {
     const { start, item, outcome } = value
     if (!start || outcome) throw new TrainingError('This item has no open report to follow or stop.', 'RUN_NOT_FOUND')
+    if (project.sessionId && start.authorization?.sessionId !== project.sessionId) {
+      throw new TrainingError('Follow or stop this report in the initiating Session.', 'BRIEF_OUTDATED')
+    }
     if (!this.infra.available()) throw new TrainingError('Reconnect to the original Eidolon Infra site to check this call.', 'INFRA_FAILED')
     try {
       const bytes = readLocalBytes(this.path(project, start), this.settings.maxReportBytes * 2 + this.settings.maxViewBytes)
@@ -253,16 +255,23 @@ export class Reports {
     return start
   }
 
-  private track(project: Project, submission: ReportStart, follower: Follower, order?: string): JobId {
+  private track(project: Project, submission: ReportStart, follower: Follower, order?: string) {
     const { run, id, version } = submission
     const command = order === undefined ? 'follow' : 'start'
-    return this.jobs.start({
+    let published = Promise.resolve()
+    const job = this.jobs.start({
       ...follower, kind: 'report', label: `${id} v${String(version)} on Eidolon Infra`,
       run: handle => {
         // Job admission can fail. Persist the submission only after DSH has accepted the job.
-        if (order !== undefined) this.recordOrder(project, submission, order)
+        if (order !== undefined) {
+          this.recordOrder(project, submission, order)
+          published = project.commit().then(() => project.checkDispatch())
+        }
         const controller = new AbortController()
-        const worker = Promise.resolve().then(() => this.watch(project, submission, command, handle, controller.signal))
+        const worker = published.then(
+          () => this.watch(project, submission, command, handle, controller.signal),
+          (): JobOutcome => ({ status: 'failed', detail: 'The project decision was not verified. No report was sent.' }),
+        )
         const tracker: Tracker = { controller, worker }
         this.active.set(run, tracker)
         const done = worker.then(async (outcome): Promise<JobOutcome> => {
@@ -280,6 +289,7 @@ export class Reports {
         }
       },
     })
+    return { job, published }
   }
 
   private async watch(project: Project, submission: ReportStart, command: 'start' | 'follow', handle: JobHandle, signal: AbortSignal): Promise<JobOutcome> {
@@ -309,12 +319,15 @@ export class Reports {
         const { report, seconds, error } = receipt
         const item = project.work.versions.find(entry => entry.start?.run === run)?.item
         if (error === undefined && report && seconds !== undefined && item && (item.deliverable === 'baseline') === (report.compared !== undefined)) {
-          if (!released(path, this.settings.maxViewBytes, true)) return pending(submission)
-          this.end(project, submission, { status: 'done', scores: report, seconds })
+          const proof = releaseDigest(path, this.settings.maxViewBytes, true)
+          if (!proof) return pending(submission)
+          await this.end(project, submission, { status: 'done', scores: report, seconds }, proof)
           return { status: 'completed', detail: `${id} v${String(version)} finished`, result: JSON.stringify({ id, version, run, report, seconds }) }
         }
       }
-      this.end(project, submission, { status: 'failed' })
+      const proof = releaseDigest(path, this.settings.maxViewBytes, submitted)
+      if (project.sessionId && submitted && !proof) return pending(submission)
+      await this.end(project, submission, { status: 'failed' }, proof)
       return { status: 'failed', detail: `${id} v${String(version)} failed. Check the site and selected columns before revising the plan.` }
     } catch (_failure) {
       // The launcher may already have submitted the call. Its stderr can contain private data.
@@ -334,8 +347,9 @@ export class Reports {
         onLine: line => { if (progress.safeParse(parse(line)).data?.stage === 'stopped') stopped = true },
       })
       const submitted = ['.app', '.submitting', '.call'].some(suffix => existsSync(path.replace(/\.json$/u, suffix)))
-      if (exitCode === 0 && stopped && (!submitted || released(path, this.settings.maxViewBytes, false))) {
-        this.end(project, submission, { status: 'stopped' })
+      const proof = submitted ? releaseDigest(path, this.settings.maxViewBytes, false) : undefined
+      if (exitCode === 0 && stopped && (!submitted || proof)) {
+        await this.end(project, submission, { status: 'stopped' }, proof)
         return
       }
     } catch (cause) {
@@ -344,8 +358,8 @@ export class Reports {
     throw new TrainingError('Stop not confirmed. Follow the original report before retrying.', 'INFRA_FAILED')
   }
 
-  private end(project: Project, submission: ReportStart, outcome: ReportOutcome): void {
-    const current = this.read(project.folder)
+  private async end(project: Project, submission: ReportStart, outcome: ReportOutcome, proof?: string): Promise<void> {
+    const current = project.sessionId ? project.reopen() : this.read(project.folder)
     if (!current || current.viewId !== project.viewId) mismatch()
     const { run, id, version } = submission
     const item = current.work.versions.find(entry => entry.start?.run === run)
@@ -355,7 +369,8 @@ export class Reports {
       if (item.outcome.status !== outcome.status) mismatch()
       return
     }
-    current.append({ kind: 'report-end', run, id, version, outcome })
+    current.append({ kind: 'report-end', run, id, version, outcome, ...current.sessionId && proof ? { releaseDigest: proof } : {} })
+    await current.commit()
   }
 }
 

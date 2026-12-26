@@ -7,6 +7,7 @@ import type { EidolonWorkItem } from '../shared/training.ts'
 import { TrainingError } from './error.ts'
 import { json, locatedOutput, navigate } from './output.ts'
 import { readyItem, revisePlan, workHistory } from './plan.ts'
+import { projectParameters, toolProject } from './project-target.ts'
 import { Project } from './record.ts'
 import type { Reports } from './reports.ts'
 
@@ -57,7 +58,8 @@ function evidence(item: EidolonWorkItem): string {
  * @param folderOf - current directory of the calling Agent.
  */
 export function registerWorkTools(ctx: Context, reports: Reports, folderOf: (agent: Agent) => string): void {
-  const projectFor = (exec: ToolExecution) => findProject(reports.read(folderOf(requireAgent(exec))))
+  const read = (exec: ToolExecution, folder: string) => toolProject(ctx, exec, folder, () => reports.read(folder))
+  const projectFor = (exec: ToolExecution) => findProject(read(exec, folderOf(requireAgent(exec))))
   ctx.on('tools/pre-execute', async (exec, next) => {
     const decision = await next()
     if (exec.name !== 'train_report' || decision.kind !== 'allow') return decision
@@ -74,6 +76,7 @@ export function registerWorkTools(ctx: Context, reports: Reports, folderOf: (age
     name: 'train_plan',
     description: 'Read the current work plan with no arguments. To propose or change independent items, give its revision (0 initially). A new plan needs a goal and each new item needs id, title, question, unit, criteria and deliverable. Preserve omitted fields. Clear optional text with an empty string. Only select items the user chose. Planning reads no source files and never authorizes execution.',
     parameters: {
+      ...projectParameters,
       revision: { type: 'integer', description: 'Expected current revision for edits.' },
       goal: { type: 'string', description: 'Shared objective. Changing it revises every item.' },
       items: { type: 'array', items: change },
@@ -83,14 +86,15 @@ export function registerWorkTools(ctx: Context, reports: Reports, folderOf: (age
     presentCall: args => args.revision === undefined
       ? { card: 'generic', kind: 'read', title: 'Read the work plan' }
       : { card: 'generic', kind: 'edit', title: 'Update the work plan' },
-    execute: (args, exec) => {
+    execute: async ({ projectId: _project, projectRevision: _expected, ...args }, exec) => {
       const folder = folderOf(requireAgent(exec))
-      let project = reports.read(folder)
+      let project = read(exec, folder)
       if (Object.keys(args).length > 0) {
         const update = revisePlan(project?.work ?? workHistory([]), args)
         exec.signal.throwIfAborted()
         project ??= Project.open(folder)
         project.append(update)
+        await project.commit()
       }
       if (!project) return json({ revision: 0, items: [] })
       const plan = reports.summary(project)
@@ -108,6 +112,7 @@ export function registerWorkTools(ctx: Context, reports: Reports, folderOf: (age
     name: 'train_report',
     description: 'Read one exact item or deliver a selected version. Start saves a standard locally. For data or baseline it requests confirmation to send all columns of the listed CSV, TSV, JSON or JSONL files to connected Infra. It groups by input, isolates missing and conflicting records, keeps one per group, and optionally checks recorded predictions against references. It never trains, runs a model or publishes. Follow checks an existing call without resubmitting. Stop requires confirmed release.',
     parameters: {
+      ...projectParameters,
       id: { type: 'string', required: true },
       version: { type: 'integer', required: true },
       action: { type: 'string', required: true, enum: ['read', 'start', 'follow', 'stop'] },
@@ -125,16 +130,18 @@ export function registerWorkTools(ctx: Context, reports: Reports, folderOf: (age
       let job
       if (action === 'start') {
         const item = readyItem(project.work, id, version)
-        if (item.deliverable === 'standard') project.append({ kind: 'standard', id: item.id, version })
-        else {
+        if (item.deliverable === 'standard') {
+          project.append({ kind: 'standard', id: item.id, version })
+          await project.commit()
+        } else {
           const destination = await reports.destination(exec.signal)
           project = projectFor(exec)
-          job = reports.start(project, readyItem(project.work, id, version), destination, exec, follower)
+          job = await reports.start(project, readyItem(project.work, id, version), destination, exec, follower)
         }
       } else if (action === 'follow') job = reports.resume(project, value, follower)
       else if (action === 'stop') {
         await reports.stop(project, value)
-        const after = projectFor(exec)
+        const after = project.sessionId ? project.reopen() : projectFor(exec)
         if (after.viewId !== project.viewId) throw new TrainingError('The working directory changed. Check the original project.', 'BRIEF_OUTDATED')
         project = after
       }

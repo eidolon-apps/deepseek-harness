@@ -1,0 +1,133 @@
+/** Project reads and explicit Session link operations under the current DSH invocation. */
+
+import type { Context } from '@deepseek-ai/cordis'
+import type {} from '@deepseek-ai/dsh-api-remote-access'
+import { HarnessError } from '@deepseek-ai/dsh-error'
+import type { SessionId } from '@deepseek-ai/dsh-session/types'
+import type {} from '@deepseek-ai/dsh-session-persistence'
+import type {} from '@deepseek-ai/dsh-workspace'
+import type { Workspace, WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
+import { z } from 'zod'
+import type {
+  PlaygroundFailure, PlaygroundHistory, PlaygroundManagement, PlaygroundProjectId, PlaygroundProjects, PlaygroundSelection,
+} from '../shared/training.ts'
+import { isProjectId } from '../shared/project-target.ts'
+import type { ProjectSnapshot } from './projects/index.ts'
+import { Project } from './record.ts'
+
+/** A live project service is required for every Playground access. */
+export function projectStore(ctx: Context): Context['eidolonProjects'] {
+  const store = ctx.get('eidolonProjects')
+  if (!store) throw new AccessFailure('unavailable')
+  return store
+}
+
+class AccessFailure extends HarnessError {
+  constructor(readonly state: PlaygroundFailure['state']) { super('Cannot access this project.', 'PROJECT_ACCESS_FAILED') }
+}
+
+function failure(error: unknown): PlaygroundFailure {
+  if (error instanceof AccessFailure) return { state: error.state }
+  if (error instanceof HarnessError) {
+    if (error.code === 'PROJECT_CONFLICT') return { state: 'conflict' }
+    if (error.code === 'PROJECT_NOT_FOUND' || error.code === 'PROJECT_UNLINKED') return { state: 'mismatch' }
+  }
+  // Foreign diagnostics may contain database paths, account data or private materials.
+  return { state: 'unavailable' }
+}
+
+/** Recheck identity and current Workspace ownership before writes and before returning any content. */
+function workspace(ctx: Context, sessionId: SessionId, signal: AbortSignal, expected?: WorkspaceId, write = false): Workspace {
+  const peer = ctx.invocation?.peer
+  if (peer?.principal.kind !== 'owner' || !sessionId.trim() || !ctx.remoteAccess.allows({ kind: 'session', id: sessionId })) {
+    throw new AccessFailure('forbidden')
+  }
+  if (peer.signal.aborted || signal.aborted) throw new AccessFailure('unavailable')
+  const registry = ctx.get('workspaceRegistry')
+  const current = registry?.resolveBySession(sessionId)
+  if (!registry || !current) throw new AccessFailure('unassigned')
+  if (!ctx.remoteAccess.allows({ kind: 'workspace', id: current.id })) throw new AccessFailure('forbidden')
+  if (expected !== undefined && current.id !== expected) throw new AccessFailure('mismatch')
+  if (write && registry.archivedSessionIds.includes(sessionId)) throw new AccessFailure('archived')
+  return current
+}
+
+async function exists(ctx: Context, id: SessionId, signal: AbortSignal): Promise<boolean> {
+  if (ctx.sessions.get(id)?.id === id) return true
+  const stored = await ctx.get('sessionPersistence')?.stat(id, { signal })
+  return stored?.header.id === id && stored.formatStatus !== 'migration-required'
+}
+
+async function verified(ctx: Context, id: SessionId, signal: AbortSignal, write = false): Promise<Workspace> {
+  const current = workspace(ctx, id, signal, undefined, write)
+  if (!await exists(ctx, id, signal)) throw new AccessFailure('unavailable')
+  return workspace(ctx, id, signal, current.id, write)
+}
+
+function selected(ctx: Context, owner: Workspace, id: PlaygroundProjectId, commitId?: string): ProjectSnapshot {
+  if (!isProjectId(id) || (commitId !== undefined && !z.uuid().safeParse(commitId).success)) throw new AccessFailure('mismatch')
+  const value = projectStore(ctx).get(id, commitId)
+  if (value?.workspaceId !== owner.id || (commitId !== undefined && value.commitId !== commitId)) throw new AccessFailure('mismatch')
+  return value
+}
+
+/** Owner-only Workspace directory and optional explicit management command for the current Session. */
+export async function directoryFor(
+  ctx: Context, sessionId: SessionId, signal: AbortSignal, command?: PlaygroundManagement,
+): Promise<PlaygroundProjects> {
+  try {
+    const owner = await verified(ctx, sessionId, signal, command !== undefined)
+    if (command && command.workspaceId !== owner.id) return { state: 'mismatch' }
+    const store = projectStore(ctx)
+    const checkAccess = () => {
+      workspace(ctx, sessionId, signal, owner.id, true)
+      projectStore(ctx)
+    }
+    let acted: PlaygroundProjectId | undefined
+    if (command?.action === 'create') {
+      const name = command.title.trim()
+      if (!name || name.length > 160 || /[\p{Cc}\p{Cf}]/u.test(name) || !z.uuid().safeParse(command.operationId).success) {
+        return { state: 'mismatch' }
+      }
+      acted = (await store.create({ workspaceId: owner.id, sessionId, name, operationId: command.operationId, checkAccess })).projectId
+    } else if (command) {
+      const { projectId, revision } = command
+      if (!Number.isSafeInteger(revision) || revision <= 0) return { state: 'mismatch' }
+      if (selected(ctx, owner, projectId).archived) return { state: 'archived' }
+      acted = (await store.link({ projectId, revision, sessionId, linked: command.action === 'link', checkAccess })).projectId
+    }
+    const current = workspace(ctx, sessionId, signal, owner.id, command !== undefined)
+    const projects = store.list(current.id).map(row => ({
+      projectId: row.projectId, title: row.name, revision: row.revision, archived: row.archived,
+      linkedSessionIds: row.linkedSessionIds.filter(id =>
+        ctx.remoteAccess.allows({ kind: 'session', id }) && ctx.get('workspaceRegistry')?.resolveBySession(id)?.id === current.id),
+    }))
+    return {
+      state: 'ready', workspaceId: current.id, workspaceName: current.title, projects,
+      ...acted === undefined ? {} : { projectId: acted },
+    }
+  } catch (error) { return failure(error) }
+}
+
+/** Read only published decisions of one project owned by the authorized Workspace. */
+export async function projectHistory(ctx: Context, input: PlaygroundSelection, signal: AbortSignal): Promise<PlaygroundHistory> {
+  try {
+    const owner = await verified(ctx, input.sessionId, signal)
+    selected(ctx, owner, input.projectId)
+    const versions = projectStore(ctx).history(input.projectId).map(({ name, ...fields }) => ({ ...fields, title: name }))
+    return { state: 'ready', versions }
+  } catch (error) { return failure(error) }
+}
+
+/** No directory access or mutation is needed to preview a published decision. */
+export async function preview(
+  ctx: Context, sessionId: SessionId, projectId: PlaygroundProjectId, signal: AbortSignal,
+  commitId?: string, folder?: string,
+): Promise<Project | PlaygroundFailure> {
+  try {
+    const owner = await verified(ctx, sessionId, signal)
+    const snapshot = selected(ctx, owner, projectId, commitId)
+    const refuse = (): never => { throw new AccessFailure('forbidden') }
+    return Project.fromSnapshot(folder, { ...snapshot, publish: refuse, reopen: refuse })
+  } catch (error) { return failure(error) }
+}

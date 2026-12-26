@@ -1,8 +1,9 @@
 /** Replay a recorded work plan and rejected report with the installed SDK bundle, without credentials. */
 import assert from 'node:assert/strict'
-import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempDisposableSync, readFileSync, readdirSync, realpathSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempDisposableSync, readFileSync, readdirSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { basename, join, resolve } from 'node:path'
+import { basename, join } from 'node:path'
+import { profileFor } from './profile.mjs'
 import { DeepSeekHarness } from '../../../packages/sdk/client/lib/index.js'
 import {
   assertPersistedSessionVersion, assertSessionFixtureVersion, latestPersistedSessionPaths, normalizeSessionSnapshots,
@@ -21,27 +22,9 @@ const prompts = recorded.filter(row => row.type === 'user/message' && row.data.s
 const tools = recorded.filter(row => row.type === 'tool/call')
 assert.equal(prompts.length, 4)
 assert.equal(tools.length, prompts.length)
-assert(process.env.EIDOLON_LIVE_SDK, 'Set EIDOLON_LIVE_SDK to an isolated SDK home with the packed plugin installed')
-const source = resolve(process.env.EIDOLON_LIVE_SDK, 'profiles/sdk')
 using sandbox = mkdtempDisposableSync(join(tmpdir(), 'eidolon-replay-'))
 const home = realpathSync(sandbox.path)
-const profile = join(home, 'profiles/sdk')
-mkdirSync(profile, { recursive: true })
-copyFileSync(join(source, 'package.json'), join(profile, 'package.json'))
-cpSync(join(source, 'node_modules'), join(profile, 'node_modules'), { recursive: true })
-const cwd = join(home, 'project')
-mkdirSync(cwd)
-const calls = join(home, 'calls')
-const step = join(home, 'step.json')
-const options = {
-  profile: 'sdk', dshHome: home, cwd, processCwd: cwd, patches: [join(import.meta.dirname, 'patch.yml')],
-  provider: 'eidolon-live', model: 'script', approvalRequests: true, initializeTimeoutMs: 60_000,
-  env: {
-    PATH: process.env.PATH, HOME: home, TZ: 'UTC', DSH_AGENTS_HOME: join(home, '.agents'),
-    DSH_TELEMETRY_DISABLED: '1', EIDOLON_CALLS: calls, DSH_SNAPSHOT_FILE: fixture,
-    ...recording ? { EIDOLON_LIVE_STEP: step } : {},
-  },
-}
+const { options, step, calls, cwd } = profileFor(home, fixture, recording)
 const id = 'eidolon-synthetic'
 const workspace = join(import.meta.dirname, 'workspace.expected')
 const table = read(join(workspace, 'refunds.csv'))

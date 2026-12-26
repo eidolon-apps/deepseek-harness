@@ -1,5 +1,6 @@
 /** Training result references are opaque outside this plugin and never come from tool text. */
 import type { SidebarRightNavigationParams } from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
+import { isProjectId } from '../shared/project-target.ts'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { EidolonTrainingProjectId, EidolonTrainingSnapshot, EidolonTrainingTarget, EidolonWorkId } from '../shared/training.ts'
 
@@ -17,7 +18,7 @@ declare module '@deepseek-ai/dsh-client-ui-sidebar-right/client' {
 export function readTarget(value: unknown): EidolonTrainingTarget | undefined {
   if (!value || typeof value !== 'object' || !('projectId' in value) || !('version' in value)) return
   const { projectId: id, version } = value
-  if (typeof id !== 'string' || !/^[0-9a-f]{64}$/u.test(id)
+  if (typeof id !== 'string' || (!isProjectId(id) && !/^[0-9a-f]{64}$/u.test(id))
     || typeof version !== 'number' || !Number.isSafeInteger(version) || version < 1) return
   const projectId = id as EidolonTrainingProjectId
   if ('plan' in value) {

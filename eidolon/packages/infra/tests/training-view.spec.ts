@@ -1,5 +1,6 @@
 /** Session access, project privacy and lifecycle of the read-only training workspace. */
 
+import { randomUUID } from 'node:crypto'
 import { cpSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -17,6 +18,7 @@ import { revisePlan } from '../src/train/plan.ts'
 import { Project, RECORD_FOLDER, type RunResult } from '../src/train/record.ts'
 import { Runs } from '../src/train/runs.ts'
 import { localBinding } from '../src/train/self-test.ts'
+import { projectHost } from './project-host.ts'
 import { Jobs } from './support/jobs.ts'
 import { ScriptedInfra } from './support/scripted-infra.ts'
 
@@ -172,7 +174,7 @@ it('opens a plan without a classifier and binds it to the Session directory with
 it('declares the Session resource and refuses unbound, shared, or denied calls before looking up a Session', async () => {
   const { caller, get, stat, allows, owner, read } = await host()
   const markers = [...remoteMethods(ctx.eidolonTraining)]
-  expect(markers.map(marker => marker.method).sort()).toEqual(['selfTestErrors', 'snapshot'])
+  expect(markers.map(marker => marker.method).sort()).toEqual(['followProjects', 'history', 'manageProject', 'projects', 'selfTestErrors', 'snapshot'])
   for (const marker of markers) expect(marker.resources?.session?.({ sessionId })).toBe(sessionId)
   const guest = ctx.connection.createPeer({ principal: { kind: 'training-viewer' } })
   expect(await ctx.eidolonTraining.snapshot({ sessionId }, owner.signal)).toEqual({ state: 'forbidden' })
@@ -521,4 +523,62 @@ it('refuses records redirected through a linked project directory or file', asyn
   mkdirSync(join(folder, RECORD_FOLDER))
   symlinkSync(join(other, RECORD_FOLDER, 'project.jsonl'), record, 'file')
   expect(await read()).toEqual({ state: 'unavailable' })
+})
+
+it('scopes project reads, membership and updates to the authorized Session and expected Workspace', async () => {
+  const { caller, owner, get, allows } = await host()
+  const { registry, store, workspaceId, other } = await projectHost(ctx, folder)
+  const session = { sessionId }
+  const remote = caller()
+  const { signal } = owner
+  const guest = ctx.connection.createPeer({ principal: { kind: 'training-viewer' } })
+  const create = { ...session, workspaceId, action: 'create' as const, title: 'A', operationId: randomUUID() }
+  expect(await caller(guest).manageProject(create, signal)).toEqual({ state: 'forbidden' })
+  expect(await remote.projects(session, signal)).toEqual({ state: 'unassigned' })
+  registry.owners.set(sessionId, workspaceId)
+  expect(await remote.manageProject({ ...create, workspaceId: other }, signal)).toEqual({ state: 'mismatch' })
+  expect(store.list(workspaceId)).toEqual([])
+  const stream = remote.followProjects(session, signal)[Symbol.asyncIterator]()
+  expect((await stream.next()).value).toMatchObject({ state: 'ready', projects: [] })
+  const result = await remote.manageProject(create, signal)
+  if (result.state !== 'ready' || !result.projectId) throw new Error('missing created project')
+  const { projectId } = result
+  const target = { ...session, projectId }
+  const first = { projectId, title: 'A', revision: 1, linkedSessionIds: [sessionId] }
+  expect((await stream.next()).value).toMatchObject({ state: 'ready', projects: [first] })
+  expect(await remote.manageProject(create, signal)).toEqual(result)
+  const second = SessionId('second')
+  registry.owners.set(second, workspaceId)
+  get.mockImplementation(id => ({ id }))
+  expect(await remote.manageProject({ sessionId: second, workspaceId, projectId, action: 'link', revision: 1 }, signal))
+    .toMatchObject({ state: 'ready', projects: [{ linkedSessionIds: [sessionId, second], revision: 2 }] })
+  expect((await stream.next()).value).toMatchObject({ projects: [{ revision: 2 }] })
+  expect(await remote.manageProject({ ...target, workspaceId, action: 'unlink', revision: 1 }, signal)).toEqual({ state: 'conflict' })
+  expect(await remote.manageProject({ ...target, workspaceId, action: 'unlink', revision: 2 }, signal))
+    .toMatchObject({ state: 'ready', projects: [{ linkedSessionIds: [second], revision: 3 }] })
+  const history = await remote.history(target, signal)
+  if (history.state !== 'ready') throw new Error('missing history')
+  expect(history.versions).toMatchObject([{ kind: 'created', title: 'A' }])
+  expect(await remote.snapshot({ ...target, commitId: history.versions[0]!.commitId }, signal)).toEqual({ state: 'empty' })
+  expect(await remote.snapshot({ ...target, commitId: randomUUID() }, signal)).toEqual({ state: 'mismatch' })
+  expect(store.get(projectId)?.revision).toBe(3)
+  registry.owners.set(second, other)
+  expect(await remote.projects(session, signal)).toMatchObject({ projects: [{ linkedSessionIds: [] }] })
+  expect(await remote.history({ sessionId: second, projectId }, signal)).toEqual({ state: 'mismatch' })
+  registry.archivedSessionIds.push(sessionId)
+  expect(await remote.manageProject({ ...target, workspaceId, action: 'link', revision: 3 }, signal)).toEqual({ state: 'archived' })
+  allows.mockReturnValue(false)
+  expect(await remote.history(target, signal)).toEqual({ state: 'forbidden' })
+  await stream.return?.()
+})
+
+it('preserves an explicit C1 link in a Workspace without claiming the directory or opening C1 by default', async () => {
+  const { caller, owner } = await host()
+  const { registry, store, workspaceId } = await projectHost(ctx, folder)
+  registry.owners.set(sessionId, workspaceId)
+  history()
+  const projectId = Project.read(folder)!.viewId
+  expect(await caller().snapshot({ sessionId }, owner.signal)).toEqual({ state: 'empty' })
+  expect(await caller().snapshot({ sessionId, projectId }, owner.signal)).toMatchObject({ state: 'ready', project: { id: projectId } })
+  expect(store.list(workspaceId)).toEqual([])
 })

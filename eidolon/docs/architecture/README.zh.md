@@ -23,9 +23,9 @@
 <a id="records"></a>
 ## 任务与运行
 
-**C1 现状。** [项目记录](../../packages/infra/src/train/record.ts)在工作目录的 `.eidolon/project.jsonl` 中保存多项方案、各项版本和报告，以及一条分类训练任务书历史、基线和运行结果。项目内已有活跃的分类训练时，[提交检查](../../packages/infra/src/train/runs.ts)会拒绝新训练。独立报告有各自的运行记录。本机执行单和逐行结果另存于插件数据目录，模型由站点卷和路径定位。参见[项目生命周期](../project/README.zh.md#lifecycle)。
+**工作区内。** 原生 Workspace 管理会话分组。Playground 项目独立管理一组任务和成果。一个目录可以有多个项目，项目与会话多对多关联。训练工具和右栏复用同一个 [SQLite 存储域](persistence/README.zh.md#store)。[提交检查](../../packages/infra/src/train/runs.ts)按项目核对活动训练，独立报告有各自的运行记录。模型由站点卷和路径定位。
 
-**多项目设计。** Workspace 管理原生会话分组。Playground Project 是工作区内可独立维护的一组任务和成果。同一目录可以有多个项目，项目和会话多对多关联。Eidolon 通过 DSH 原生 Storage Domain 把项目、任务、实验、运行和业务版本存入文件型 SQLite。C1 保留[只读识别和显式导入](persistence/README.zh.md#legacy)。后文的存储和关联行为是待实现方案。
+**旧版目录记录。** 未分组的会话仍可通过[原有记录接口](../../packages/infra/src/train/record.ts)使用 `.eidolon/project.jsonl`。已有目录不会自动变成工作区项目。[显式导入](persistence/README.zh.md#legacy)属于后续工作。
 
 设计把一次业务决策与产生证据的执行分开。以判断播放期间是否要停播为例，用户换了对话模型，正在验证的触发器仍是原来的版本。
 
@@ -79,7 +79,7 @@
 
 [DSH 架构](../../../docs/architecture.zh.md)提供会话、工具执行和后台任务。现有[插件配置](../../packages/infra/cordis.patch.yml)把职责分给两个插件。[账号插件](../../packages/infra/src/index.ts)通过 `ctx.cliAccounts` 管理站点连接，[训练插件](../../packages/infra/src/train/index.ts)注册工具、skill（技能）、项目上下文和运行跟踪。训练扩展沿用这两个入口，保持 DSH 的主循环、会话格式和默认配置不变。
 
-C1 通过 `ctx.systemPrompt.context` 提供当前目录的方案、分类任务书与运行摘要，并在创建 Agent 时按目录尝试恢复跟踪。多项目模式必须移除这两个入口对目录的隐式选择。只有经用户发送的目标和已记录的查询结果才参与模型决策。保留 [train_plan 和 train_report](../../packages/infra/src/train/work-tools.ts) 及[训练技能](../../packages/infra/skills/eidolon-training/SKILL.md)，按目标项目和明确版本取证。恢复跟踪只认原项目的未结运行和发起身份。
+未分组会话沿用 C1 的目录摘要和按目录恢复。工作区会话跳过这两个入口。[目标检查](../../packages/infra/src/train/project-target.ts)核对用户消息中的项目引用、工具参数、工作区、发起会话、有效关联和项目修订。查看右栏不会给模型添加材料。[方案和报告工具](../../packages/infra/src/train/work-tools.ts)沿用原生记录与审批，按项目和任务版本工作。恢复时核验发起身份与原始执行单。
 
 | 接入位置 | 现有行为与设计约束 |
 | --- | --- |

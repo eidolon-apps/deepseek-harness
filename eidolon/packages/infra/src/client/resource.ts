@@ -8,7 +8,8 @@ import type { ResourceOpenContext, ResourceProvider } from '@deepseek-ai/dsh-cli
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
 import type {} from '@eidolon-apps/dsh-infra/remote'
-import type { EidolonTrainingSnapshot, EidolonTrainingSnapshotInput, EidolonTrainingTarget } from '../shared/training.ts'
+import type { EidolonTrainingSnapshot, EidolonTrainingSnapshotInput, EidolonTrainingTarget, PlaygroundProjectId } from '../shared/training.ts'
+import { isProjectId } from '../shared/project-target.ts'
 import { readTarget, targetKey } from './target.ts'
 
 type TrainingValue = EidolonTrainingSnapshot | { readonly state: 'disconnected' }
@@ -26,10 +27,16 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
  * @param sessionId - Session from the Sidebar slot.
  * @param directory - local cache partition only. The Host resolves the actual directory.
  * @param target - requested plan, item, brief or run, absent for the current workspace.
+ * @param project - explicit project head or pinned version, independent of chat navigation.
  * @returns the resource address.
  */
-export function trainingAddress(sessionId: SessionId, directory: string, target?: EidolonTrainingTarget): string {
+export function trainingAddress(
+  sessionId: SessionId, directory: string, target?: EidolonTrainingTarget,
+  project?: { projectId: PlaygroundProjectId; revision: number; commitId?: string | undefined },
+): string {
+  if (project) directory = JSON.stringify([directory, project.revision])
   const base = PREFIX + encodeURIComponent(sessionId) + '/' + encodeURIComponent(directory)
+  if (project && !target) return base + '/' + project.projectId + (project.commitId ? '/commit/' + project.commitId : '')
   if (target?.plan || target?.itemId) return base + '/' + target.projectId
   return target ? base + '/' + targetKey(target) : base
 }
@@ -41,7 +48,10 @@ function parseAddress(address: string): EidolonTrainingSnapshotInput | undefined
   try {
     const sessionId = decodeURIComponent(session) as SessionId
     if (projectId === undefined) return { sessionId }
-    if (version === undefined && /^[0-9a-f]{64}$/u.test(projectId)) {
+    if (version === 'commit' && isProjectId(projectId) && runId && isProjectId(runId)) {
+      return { sessionId, projectId, commitId: runId }
+    }
+    if (version === undefined && (isProjectId(projectId) || /^[0-9a-f]{64}$/u.test(projectId))) {
       return { sessionId, projectId: projectId as EidolonTrainingTarget['projectId'] }
     }
     if (!version || !/^[1-9]\d*$/u.test(version)) return

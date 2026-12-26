@@ -21,13 +21,14 @@ it('packs everything the installed plugin reads', () => {
   expect(paths.filter(path => /^(tests|scripts|src|python\/eidolon_cli)\/|\.tsbuildinfo$/u.test(path))).toEqual([])
 })
 
-it('exposes only cancellable summary and self-test reads, with no directory or acceptance arguments', () => {
+it('publishes strict, cancellable project and training methods without client directory or acceptance arguments', () => {
   const methods = [trainingRemote.methods['eidolonTraining/selfTestErrors'], trainingRemote.methods['eidolonTraining/snapshot']]
-  expect(Object.keys(trainingRemote.methods).sort()).toEqual(['eidolonTraining/selfTestErrors', 'eidolonTraining/snapshot'])
+  const names = ['followProjects', 'history', 'manageProject', 'projects', 'selfTestErrors', 'snapshot']
+  expect(Object.keys(trainingRemote.methods).sort()).toEqual(names.map(name => `eidolonTraining/${name}`))
   expect(TYPERT).toMatchObject({
     package: trainingRemote.package,
     face: 'host',
-    invocations: methods.map(method => ({ id: method.id, cancellation: { parameter: 'signal' }, parameters: [{ codec: { mode: 'strict' } }] })),
+    invocations: names.map(name => ({ id: `${trainingRemote.package}#eidolonTraining/${name}`, cancellation: { parameter: 'signal' }, parameters: [{ codec: { mode: 'strict' } }] })),
   })
   const session = { sessionId: 'demo' }
   const target = { projectId: 'a'.repeat(64), runId: 'run-2', version: 1 }
@@ -45,4 +46,20 @@ it('exposes only cancellable summary and self-test reads, with no directory or a
       expect(() => input.parse({ input: { ...request, [key]: undefined } })).toThrow()
     }
   }
+})
+
+it('rejects missing or mixed management inputs at the Remote boundary', () => {
+  const input = trainingRemote.methods['eidolonTraining/manageProject'].input({ strict: true }).create()
+  const common = { sessionId: 'acting', workspaceId: 'expected' }
+  const create = { ...common, action: 'create', title: 'A', operationId: 'operation' }
+  const link = { ...common, action: 'link', projectId: 'project', revision: 1 }
+  for (const request of [create, link, { ...link, action: 'unlink' }]) {
+    expect(input.parse({ input: request })).toEqual({ input: request })
+    for (const key of Object.keys(request)) expect(() => input.parse({ input: { ...request, [key]: undefined } })).toThrow()
+    for (const key of ['cwd', 'directory', 'file', 'targetSessionId', 'linkedSessionIds']) {
+      expect(() => input.parse({ input: { ...request, [key]: 'x' } })).toThrow()
+    }
+  }
+  expect(() => input.parse({ input: { ...create, ...link } })).toThrow()
+  expect(() => input.parse({ input: { ...link, action: 'delete' } })).toThrow()
 })

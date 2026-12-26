@@ -6,8 +6,29 @@ import type { PreToolDecision } from '@deepseek-ai/dsh-tools'
 import type { Brief } from './brief.ts'
 import { TrainingError } from './error.ts'
 import { destinationLabel, type Identity } from './identity.ts'
+import { toolProject } from './project-target.ts'
 import { Project } from './record.ts'
 import type { Runs } from './runs.ts'
+
+function title(value: string): string {
+  return JSON.stringify(value).replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}<>&`\[\]*]/gu, character =>
+    `\\u{${character.codePointAt(0)!.toString(16)}}`)
+}
+
+/**
+ * @param project - a Host-resolved project and its Workspace.
+ * @param text - action, recipient and limits shown for the operation.
+ * @returns the same card with an explicit target when operating in Playground.
+ */
+export function projectCard(project: Project, text: { en: string; zh: string }): { en: string; zh: string } {
+  const { names } = project
+  if (!names) return text
+  const target = `${project.viewId} · r${String(project.projectRevision)}`
+  return {
+    en: `Workspace ${title(names.workspace)} · Project ${title(names.project)} · ${target}. ${text.en}`,
+    zh: `工作区 ${title(names.workspace)} · 项目 ${title(names.project)} · ${target}。${text.zh}`,
+  }
+}
 
 /** Name of the tool that the card belongs to. */
 export const RUN_TOOL = 'train_run'
@@ -43,10 +64,11 @@ export function registerApproval(ctx: Context, runs: Runs, folderOf: (agent: Age
     const decision = await next()
     if (exec.name !== RUN_TOOL || decision.kind !== 'allow' || exec.agent === undefined) return decision
     const { version } = exec.arguments as { readonly version?: unknown }
-    const project = Project.read(folderOf(exec.agent))
+    const folder = folderOf(exec.agent)
+    const project = toolProject(ctx, exec, folder, () => Project.read(folder))
     if (project === undefined) throw new TrainingError('write the brief before starting training', 'BRIEF_NOT_READY')
     const { brief, identity } = await runs.forApproval(project, Number(version), exec)
-    const text = approvalText(brief, identity)
+    const text = projectCard(project, approvalText(brief, identity))
     return { kind: 'ask', reason: text.en, displayReason: text }
   })
 }

@@ -6,7 +6,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-**Architecture decision pending integration.** Use DSH Storage Domain and its native SQLite backend for Project, Task, Experiment, Run and their versions. Projects span sessions. A run leads back to the criteria, materials and method used at the time. DSH retains workspaces, session logs and Jobs. Infra handles execution and large artifacts. C1 still uses directory records.
+**Current integration.** In a workspace, Playground uses DSH Storage Domain and native SQLite for projects, session links, tasks, experiments, runs and versions. DSH owns workspaces, session logs and Jobs. Infra executes work and stores large artifacts. Cross-project references, restoring decisions and explicit C1 imports are planned.
 
 ## Table of contents
 
@@ -47,9 +47,9 @@ English | [中文](README.zh.md)
 | --- | --- |
 | `cordis:group` | Set `group: true` and isolate the three service keys `storage`, `storageDomain` and `storage.backend.sqlite` in `isolate`. Use distinct entry IDs |
 | `@deepseek-ai/dsh-storage` | Mount the native storage service locally. Isolating only `storageDomain` duplicates the form on the outer hub |
-| `@deepseek-ai/dsh-storage-sqlite` | Register only file-backed `sqlite` in the group. Reuse its database setup, permissions, version and journal mode. Check the effective path against the intended database |
-| `@deepseek-ai/dsh-storage-domain` | Set `backend: sqlite` inside the group and preserve outer `routes`. Report unavailable project functionality for missing services, unexpected backend, wrong path or open failure |
-| Eidolon project service | Follow [Workspace](../../../../packages/workspace/workspace/src/index.ts) and call `ctx.storageDomain.open` once inside the group. Expose authorized project operations to training tools and the pane’s Remote. Account, workspace and session services remain in the parent |
+| `@deepseek-ai/dsh-storage-domain` | Set `backend: sqlite` in the group. Leave outer `routes` intact. Check the active services and backend when opening the domain. |
+| [Eidolon project service](../../../packages/infra/src/train/projects/index.ts) | Register `@deepseek-ai/dsh-storage-sqlite` in the group with `ctx.plugin`. Reuse backend configuration, file permissions, versioning and journal mode. Configure the path once for the database and writer lock. |
+| `ctx.storageDomain.open` | Open the [project domain](../../../packages/infra/src/train/projects/schema.ts) once under the writer lock. [Training tools](../../../packages/infra/src/train/project-target.ts) and [side pane Remote](../../../packages/infra/src/train/project-access.ts) check access before sharing the service. Account, Workspace and Session retain their outer services. |
 
 **Why scope the services.** The [domain plugin](../../../../packages/storage/storage-domain/src/index.ts) also supports `routes.eidolon_projects: sqlite`. A [configuration patch](../../../../vendor/include/src/patch.ts) replaces the complete `config`. A missing route selects the default backend. A missing declared backend can prevent the entire facility from mounting. The group preserves existing configuration during installation and removal. Uninstalling retains the database. A path or backend change does not migrate data. Never initialize a replacement when existing data cannot be opened.
 
