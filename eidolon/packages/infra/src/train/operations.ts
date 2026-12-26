@@ -3,6 +3,7 @@
 import { cpSync, existsSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { ToolArgsError } from '@deepseek-ai/dsh-tools'
 import { answerWith, type Baseline } from './baseline.ts'
 import { amend, changes, openPoints, revise, type Amendment, type Brief, type Facts, type Filter } from './brief.ts'
 import { readCode } from './code.ts'
@@ -11,14 +12,15 @@ import { TrainingError } from './error.ts'
 import { inspect, monthOf, type Inspection } from './inspect.ts'
 import { Project, type Run } from './record.ts'
 import { briefPath, type Follower, type Runs } from './runs.ts'
-import { judge, report, unconfirmable, type Report } from './score.ts'
-import { divide } from './split.ts'
+import { judge, report, unconfirmable, type Judged, type Report } from './score.ts'
+import { divideForProject, verifiedParts } from './split.ts'
 import { readTable } from './table.ts'
 
 const TEMPLATE_FOLDER = fileURLToPath(new URL('../../skills/eidolon-training/templates/', import.meta.url))
 /** Folders of training code that a project can start from. */
 export const TEMPLATES = ['text-classify-small'] as const
-const MOST_SHOWN_ROWS = 10
+/** Maximum number of self-test examples on a workspace page. */
+export const MOST_SHOWN_ROWS = 10
 const LONGEST_CELL = 2000
 const LONGEST_INPUT = 300
 const SHORT_CELL = 40
@@ -28,21 +30,16 @@ const cut = (text: string, most: number): string => text.length > most ? `${text
 /**
  * Check a table.
  * @param folder - the project folder.
- * @param args - the file, optional filters and task columns, and row numbers to show in full.
- * @returns the inspection, with the requested rows.
+ * @param args - the file, optional filters and task columns, and training row numbers to preview.
+ * @param project - the training record used to locate the previewed version.
+ * @returns aggregate source statistics or a preview of the current brief's training split.
  */
 export function inspectTable(
   folder: string, args: { file: string; input?: readonly string[]; answer?: string; filters?: readonly Filter[]; rows?: readonly number[] },
-): Inspection & { shown?: { row: number; cells: Record<string, string> }[] } {
+  project = Project.read(folder),
+): Inspection {
   const table = readTable(resolve(folder, args.file))
-  const { input, answer, filters } = args
-  const found = inspect(table, { ...filters === undefined ? {} : { filters }, ...input === undefined ? {} : { input }, ...answer === undefined ? {} : { answer } })
-  if (args.rows === undefined) return found
-  const shown = args.rows.slice(0, MOST_SHOWN_ROWS).flatMap((number) => {
-    const row = table.rows[number - 1]
-    return row === undefined ? [] : [{ row: number, cells: Object.fromEntries(Object.entries(row.cells).map(([key, cell]) => [key, cut(cell, LONGEST_CELL)])) }]
-  })
-  return { ...found, shown }
+  return inspect(table, args, project)
 }
 
 interface Difference { field: string; from?: unknown; to?: unknown }
@@ -81,13 +78,14 @@ export type BriefChange = Omit<Amendment, 'method'> & {
 /**
  * Record the next version of the brief. A template is copied into the project folder once; a folder of that name that
  * exists already is used as it is, so that edited code is never overwritten.
- * @param folder - the project folder.
+ * @param source - the current project or its folder.
  * @param args - what to change.
  * @returns the new version with what changed and what is open.
  * @throws {TrainingError} when nothing changes, the version to start from is unknown, or a value is not allowed.
  */
-export function writeBrief(folder: string, args: BriefChange): BriefWritten {
-  const project = Project.open(folder)
+export function writeBrief(source: string | Project, args: BriefChange): BriefWritten {
+  const project = typeof source === 'string' ? Project.open(source) : source
+  const { folder } = project
   const latest = project.brief
   const { based_on: basedOn, method: { template, ...method } = {}, ...rest } = args
   const change: Amendment = { ...rest, ...args.method === undefined ? {} : { method } }
@@ -102,8 +100,8 @@ export function writeBrief(folder: string, args: BriefChange): BriefWritten {
   if (method.code !== undefined) method.code = briefPath(folder, method.code)
   const draft = amend(from?.draft, change)
   const table = readTable(resolve(folder, draft.data.file))
-  const { facts: ofTable, parts } = divide(table, draft.data, project.id)
-  const facts = { ...ofTable, ...draft.method === undefined ? {} : { code: readCode(resolve(folder, draft.method.code)).digest } }
+  const { facts: ofTable, parts } = divideForProject(table, draft.data, project)
+  const facts = { ...ofTable, ...draft.method === undefined ? {} : { code: readCode(resolve(folder, draft.method.code), table.digest).digest } }
   const changed = from === undefined ? undefined : differences(from, { draft, facts })
   if (from !== undefined && from === latest && changed?.length === 0 && JSON.stringify(from.draft.suggested) === JSON.stringify(draft.suggested)) {
     throw new TrainingError(`nothing differs from version ${String(from.version)}`, 'BRIEF_INVALID')
@@ -129,22 +127,21 @@ export function writeBrief(folder: string, args: BriefChange): BriefWritten {
 
 /**
  * Measure a way to answer without a trained model on the self-test rows, and remember it for later comparisons.
- * @param folder - the project folder.
+ * @param source - the current project or its folder.
  * @param baseline - the way to answer.
  * @returns its scores against the newest version's limits.
  * @throws {TrainingError} without a brief.
  */
-export function measureBaseline(folder: string, baseline: Baseline): { on: 'self-test'; version: number } & Report {
-  const project = Project.open(folder)
-  const { brief } = project
+export function measureBaseline(source: string | Project, baseline: Baseline): { on: 'self-test'; version: number } & Report {
+  const project = typeof source === 'string' ? Project.open(source) : source
+  const { brief, folder } = project
   if (brief === undefined) throw new TrainingError('write the brief first: the limits decide what is measured', 'BRIEF_NOT_READY')
   const table = readTable(resolve(folder, brief.draft.data.file))
-  if (baseline.kind === 'column' && !table.columns.includes(baseline.column)) {
-    throw new TrainingError(`the table has no column "${baseline.column}"; it has ${table.columns.join(', ')}`, 'BRIEF_INVALID')
-  }
-  const { dev } = divide(table, brief.draft.data, project.id).parts
+  const { dev } = verifiedParts(table, brief, project).parts
+  const predictions = answerWith(baseline, table, dev, brief.draft.data.answer)
+  const scores = report(brief.draft.standard, judge(dev, predictions, undefined))
   project.append({ kind: 'baseline', baseline })
-  return { on: 'self-test', version: brief.version, ...report(brief.draft.standard, judge(dev, answerWith(baseline, table, dev), undefined)) }
+  return { on: 'self-test', version: brief.version, ...scores }
 }
 
 function summary(run: Run): Record<string, unknown> {
@@ -160,14 +157,14 @@ function summary(run: Run): Record<string, unknown> {
 
 /**
  * Report the project's versions and runs, and one run in detail.
- * @param folder - the project folder.
+ * @param source - the project, when present, or its folder.
  * @param runs - the runs this Host follows.
  * @param id - the run to detail; the newest when absent.
  * @param follower - who hears the end of a run that nobody follows yet.
  * @returns what is recorded; for a run that has not ended, where it is now.
  */
-export function status(folder: string, runs: Runs, id: string | undefined, follower: Follower): Record<string, unknown> {
-  const project = Project.read(folder)
+export function status(source: string | Project | undefined, runs: Runs, id: string | undefined, follower: Follower): Record<string, unknown> {
+  const project = typeof source === 'string' ? Project.read(source) : source
   if (project?.brief === undefined) return { note: 'This folder has no training project yet.' }
   const { briefs } = project
   const versions = briefs.map((brief, index) => {
@@ -199,18 +196,61 @@ export function status(folder: string, runs: Runs, id: string | undefined, follo
 }
 
 /**
- * Show where a finished run answered the self-test wrongly.
- * @param folder - the project folder.
- * @param runs - reads the run's answers.
- * @param args - the run, an optional right answer to narrow to, and how many rows to show.
- * @returns counts of each mix-up, wrong rows of all rows by month when the table has dates, and example rows with their
- *   other columns.
+ * @param rows - predictions judged on the self-test partition.
+ * @param answer - optional right answer to narrow the examples to.
+ * @returns wrong predictions made without manual review.
  */
-export function errors(folder: string, runs: Runs, args: { run?: string; answer?: string; limit?: number }): Record<string, unknown> {
-  const project = Project.open(folder)
+export function mistakes(rows: readonly Judged[], answer?: string): Judged[] {
+  return rows.filter(row => !row.manual && row.output !== row.answer && (answer === undefined || row.answer === answer))
+}
+
+/**
+ * @param row - a self-test example.
+ * @returns the same short preview used in the training tool.
+ */
+function shortInput(row: Judged): string { return cut(row.input, LONGEST_INPUT) }
+
+/**
+ * @param value - a self-test answer or prediction.
+ * @returns a bounded preview with an ellipsis for longer values.
+ */
+function shortAnswer(value: string): string { return cut(value, LONGEST_CELL) }
+
+/**
+ * @param row - one self-test mistake selected for review.
+ * @returns the bounded example without unrelated columns or aggregate results.
+ */
+export function previewMistake(row: Judged) {
+  return {
+    row: row.id, input: shortInput(row), right: shortAnswer(row.answer), model: shortAnswer(row.output),
+    ...row.confidence === undefined || row.confidence < 0 || row.confidence > 1 ? {} : { confidence: row.confidence },
+  }
+}
+
+/**
+ * Show where a finished run answered the self-test wrongly.
+ * @param source - the current project or its folder.
+ * @param runs - reads the run's answers.
+ * @param args - the run, optional source record numbers, right answer and example limit.
+ * @returns only matching mistakes for a row selection, otherwise a summary and examples with their other columns.
+ * @throws {ToolArgsError} when the selected row numbers exceed one page.
+ */
+export function errors(
+  source: string | Project, runs: Runs, args: { run?: string; rows?: readonly number[]; answer?: string; limit?: number },
+): Record<string, unknown> {
+  if (args.rows !== undefined && args.rows.length > MOST_SHOWN_ROWS) {
+    throw new ToolArgsError([`request up to ${String(MOST_SHOWN_ROWS)} source records per call`])
+  }
+  const project = typeof source === 'string' ? Project.open(source) : source
   const run = project.run(args.run)
   const { rows, table, brief } = runs.selfTest(project, run)
-  const wrong = rows.filter(row => !row.manual && row.output !== row.answer && (args.answer === undefined || row.answer === args.answer))
+  const wrong = mistakes(rows, args.answer)
+  if (args.rows !== undefined) {
+    const requested = new Set(args.rows)
+    const matches = wrong.filter(row => requested.has(row.id))
+    const limit = Math.max(0, args.limit ?? MOST_SHOWN_ROWS)
+    return { run: run.id, version: brief.version, on: 'self-test', examples: matches.slice(0, limit).map(previewMistake) }
+  }
   const pairs = [...Map.groupBy(wrong, row => `${row.answer} -> ${row.output}`)].map(([pair, same]) => [pair, same.length] as const)
   const shown = new Set([...brief.draft.data.input, brief.draft.data.answer])
   const month = monthOf(table)
@@ -223,7 +263,7 @@ export function errors(folder: string, runs: Runs, args: { run?: string; answer?
         .map(([key, same]) => [key, `${String(same.filter(row => wrong.includes(row)).length)} of ${String(same.length)}`])),
     },
     examples: wrong.slice(0, args.limit ?? MOST_SHOWN_ROWS).map(row => ({
-      row: row.id, input: cut(row.input, LONGEST_INPUT), right: row.answer, model: row.output,
+      row: row.id, input: shortInput(row), right: row.answer, model: row.output,
       ...row.confidence === undefined ? {} : { confidence: row.confidence },
       other_columns: Object.fromEntries(Object.entries(table.rows[row.id - 1]?.cells ?? {}).filter(([key, cell]) => !shown.has(key) && cell.length <= SHORT_CELL)),
     })),

@@ -1,17 +1,23 @@
 /** Session access, project privacy and lifecycle of the read-only training workspace. */
 
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { cpSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
 import * as Connection from '@deepseek-ai/dsh-client-connection'
 import { SessionId } from '@deepseek-ai/dsh-session/types'
+import type { ToolDefinition, ToolRunContext } from '@deepseek-ai/dsh-tools'
+import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import { remoteMethods, type PeerScope, type RemoteInvocation } from '@deepseek-ai/dsh-typert-protocol'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { amend, type Brief } from '../src/train/brief.ts'
 import * as training from '../src/train/index.ts'
+import { writeBrief, type BriefChange } from '../src/train/operations.ts'
 import { Project, RECORD_FOLDER, type RunResult } from '../src/train/record.ts'
 import { Runs } from '../src/train/runs.ts'
+import { localBinding } from '../src/train/self-test.ts'
+import { Jobs } from './support/jobs.ts'
+import { ScriptedInfra } from './support/scripted-infra.ts'
 
 declare module '@deepseek-ai/dsh-typert-protocol' {
   interface PrincipalMap {
@@ -36,7 +42,7 @@ afterEach(async () => {
 })
 
 async function loadTraining() {
-  const register = vi.fn()
+  const register = vi.fn<(tool: ToolDefinition) => void>()
   const python = vi.fn()
   const start = vi.fn()
   ctx.provide('eidolonInfra', { python, available: () => true })
@@ -74,7 +80,9 @@ async function host() {
   ctx.provide('sessionPersistence', { stat })
   ctx.provide('remoteAccess', { allows })
   const plugin = await loadTraining()
-  const read = (runId?: string) => caller().snapshot({ sessionId, ...runId === undefined ? {} : { runId } }, owner.signal)
+  const read = (runId?: string) => caller().snapshot({
+    sessionId, ...runId === undefined ? {} : { runId, projectId: Project.read(folder)!.viewId },
+  }, owner.signal)
   return { ...plugin, owner, caller, read, get, allows, stat, projection, getProjections, getProjectionsFromCache }
 }
 
@@ -135,9 +143,9 @@ it('keeps the CLI training tools available without Remote services', async () =>
 
 it('declares the Session resource and refuses unbound, shared, or denied calls before looking up a Session', async () => {
   const { caller, get, stat, allows, owner, read } = await host()
-  const [marker] = remoteMethods(ctx.eidolonTraining)
-  expect(marker?.method).toBe('snapshot')
-  expect(marker?.resources?.session?.({ sessionId })).toBe(sessionId)
+  const markers = [...remoteMethods(ctx.eidolonTraining)]
+  expect(markers.map(marker => marker.method).sort()).toEqual(['selfTestErrors', 'snapshot'])
+  for (const marker of markers) expect(marker.resources?.session?.({ sessionId })).toBe(sessionId)
   const guest = ctx.connection.createPeer({ principal: { kind: 'training-viewer' } })
   expect(await ctx.eidolonTraining.snapshot({ sessionId }, owner.signal)).toEqual({ state: 'forbidden' })
   expect(await caller(guest).snapshot({ sessionId }, guest.signal)).toEqual({ state: 'forbidden' })
@@ -189,6 +197,7 @@ it('returns the latest brief before any run without reading data or code', async
   Project.open(folder).append({ kind: 'brief', brief: brief() })
   expect(await read()).toEqual({
     state: 'ready', runs: [], project: {
+      id: Project.read(folder)!.viewId, latestVersion: 1,
       version: 1, standardVersion: 1, versions: [1], goal: 'Give a yes/no answer for 10 cases', method: 'Model A/1',
       minutes: 5, gpus: 1, memoryGiB: 16, train: 70, dev: 10, test: 20,
     },
@@ -214,6 +223,7 @@ it('reads progress and aggregate history without starting, resuming, following o
   expect(progress).toHaveBeenCalledTimes(1)
   const selected = await read('run-1')
   expect(selected).toMatchObject({
+    project: { version: 1, latestVersion: 2, versions: [2, 1] },
     selected: {
       id: 'run-1', version: 1, status: 'done', seconds: 44, acceptanceUse: 2,
       acceptance: {
@@ -247,6 +257,213 @@ it('distinguishes a removed Session folder from an existing empty folder', async
   const { read } = await host()
   rmSync(folder, { recursive: true })
   expect(await read()).toEqual({ state: 'unavailable' })
+})
+
+it('opens the requested version only and refuses mismatches, duplicate runs, and a copied or recreated project', async () => {
+  const { caller, owner, read, projection } = await host()
+  history()
+  const project = Project.read(folder)!
+  const target = { sessionId, projectId: project.viewId, version: 1 }
+  expect(target.projectId).toMatch(/^[0-9a-f]{64}$/u)
+  const snapshot = (input: Parameters<training.EidolonTraining['snapshot']>[0]) => caller().snapshot(input, owner.signal)
+  expect(await snapshot(target)).toMatchObject({
+    state: 'ready', project: { id: target.projectId, version: 1, latestVersion: 2 }, selected: { id: 'run-3', version: 1 },
+  })
+  expect(await snapshot({ sessionId, runId: 'run-1' })).toEqual({ state: 'mismatch' })
+  expect(await snapshot({ ...target, runId: 'run-4' })).toEqual({ state: 'mismatch' })
+  expect(await snapshot({ ...target, version: 3 })).toEqual({ state: 'mismatch' })
+  project.append({ kind: 'brief', brief: brief(3) })
+  const third = await snapshot({ ...target, version: 3 })
+  expect(third).toMatchObject({ state: 'ready', project: { version: 3, latestVersion: 3 } })
+  expect(third).not.toHaveProperty('selected')
+
+  const copy = join(folder, 'copy')
+  cpSync(join(folder, RECORD_FOLDER), join(copy, RECORD_FOLDER), { recursive: true })
+  projection.values.workingDirectory = copy
+  expect(await snapshot({ ...target, runId: 'run-1' })).toEqual({ state: 'mismatch' })
+  expect(await read()).toMatchObject({ state: 'ready', project: { id: Project.read(copy)!.viewId } })
+  projection.values.workingDirectory = folder
+  project.append({ kind: 'run', id: 'run-1', version: 1, minutes: 2, gpus: 0, memory_gib: 4 })
+  expect(await snapshot(target)).toEqual({ state: 'unavailable' })
+  rmSync(record)
+  expect(await snapshot(target)).toEqual({ state: 'mismatch' })
+  history()
+  expect(await snapshot({ ...target, runId: 'run-1' })).toEqual({ state: 'mismatch' })
+})
+
+const change: BriefChange = {
+  goal: 'Route cases', data: 'cases.csv', input: ['text'], answer: 'answer', split_by_time: 'time',
+  main: { metric: 'wrong' }, limits: [{ metric: 'wrong', max: 20, chosen_by: 'user' }],
+  method: { summary: 'Small classifier', code: 'method', gpus: 0 }, minutes: 3,
+}
+
+function cases() {
+  const rows = Array.from({ length: 100 }, (_, i) => {
+    const id = i + 1
+    const day = new Date(Date.UTC(2026, 0, id)).toISOString().slice(0, 10)
+    const input = id > 85 ? 'acceptance-private' : 'case'
+    return [input + String(id), id % 2 === 0 ? 'a' : 'b', day, 'private-other-column'].join(',')
+  })
+  writeFileSync(join(folder, 'cases.csv'), ['text,answer,time,other', ...rows].join('\n'))
+  mkdirSync(join(folder, 'method'))
+  for (const name of ['train.py', 'predict.py']) writeFileSync(join(folder, 'method', name), '# offline fixture\n')
+  writeFileSync(join(folder, 'method', 'requirements.txt'), 'scikit-learn==1.10.0\n')
+}
+
+/** Complete a run using the existing in-process fake, without starting the launcher. */
+async function completed() {
+  cases()
+  const home = join(folder, 'orders')
+  const jobs = new Jobs()
+  const infra = new ScriptedInfra()
+  infra.oracle = input => input === 'case85' ? 'x'.repeat(2100) : 'wrong'
+  const runs = new Runs(infra, jobs, { home, cpuCores: 2, cpuMemoryMiB: 4096, gpuCores: 4, gpuMemoryMiB: 24576 })
+  writeBrief(folder, change)
+  const project = Project.read(folder)!
+  runs.start(project, 1, {})
+  await expect(jobs.outcomes[0]).resolves.toMatchObject({ status: 'completed' })
+  const input = { sessionId, projectId: project.viewId, version: 1, runId: 'run-1', offset: 0 }
+  const prefix = join(home, project.id, input.runId)
+  return { input, project, order: prefix + '.json', result: prefix + '.result.json', table: join(folder, 'cases.csv') }
+}
+
+it('puts only a scoped destination in presentation metadata and leaves model text and nested values unchanged', async () => {
+  const { register } = await loadTraining()
+  const tools = new Map(register.mock.calls.map(([tool]) => [tool.name, tool]))
+  async function invoke(name: string, args: object, nested = false) {
+    const tool = tools.get(name)!
+    const exec = { agent: { id: 'offline' }, callId: 'call', rootCallId: nested ? 'root' : 'call' } as unknown as ToolRunContext
+    const value = await tool.execute(args, exec) as JsonValue
+    return { value, message: tool.output.render(args, value), meta: tool.output.presentationMeta?.(args, value) }
+  }
+  expect((await invoke('train_status', {})).meta).toBeNull()
+  const { input } = await completed()
+  const { projectId, runId } = input
+  const runTarget = { eidolonTraining: { projectId, runId, version: 1 } }
+  const updated = await invoke('train_brief', { minutes: 4 })
+  const briefTarget = { eidolonTraining: { projectId, version: 2 } }
+  expect(updated.meta).toEqual(briefTarget)
+  expect((await invoke('train_baseline', { kind: 'constant', answer: 'a' })).meta).toEqual(briefTarget)
+  expect((await invoke('train_inspect', { file: 'cases.csv' })).meta).toEqual(briefTarget)
+  expect((await invoke('train_errors', { run: runId })).meta).toEqual(runTarget)
+  const summary = await invoke('train_status', { run: runId })
+  const nested = await invoke('train_status', { run: runId }, true)
+  expect(summary.meta).toEqual(runTarget)
+  expect(nested.meta).toBeNull()
+  expect(summary.message).toEqual([{ type: 'text', text: JSON.stringify(nested.value) }])
+  expect(JSON.stringify([nested, summary.message, updated.message])).not.toContain(projectId)
+})
+
+it('reads only a transient self-test page for one exact completed run, with no hidden columns or acceptance data', async () => {
+  const { caller, owner, read, start, python } = await host()
+  const { input } = await completed()
+  writeBrief(folder, { minutes: 4 })
+  const before = readFileSync(record)
+  const reader = vi.spyOn(Runs.prototype, 'selfTest')
+  expect(await read('run-1')).toMatchObject({ selected: { selfTest: { errors: 15 } } })
+  expect(reader).not.toHaveBeenCalled()
+  const page = (offset: number) => caller().selfTestErrors({ ...input, offset }, owner.signal)
+  const first = await page(0)
+  const last = await page(10)
+  if (first.state !== 'ready' || last.state !== 'ready') throw new Error(JSON.stringify([first, last]))
+  expect(first).toMatchObject({ offset: 0, total: 15 })
+  expect(last).toMatchObject({ offset: 10, total: 15 })
+  expect(first.rows).toHaveLength(10)
+  expect(last.rows).toHaveLength(5)
+  expect(first.rows[0]).toMatchInlineSnapshot(`
+    {
+      "confidence": 0.95,
+      "input": "case71",
+      "model": "wrong",
+      "right": "b",
+      "row": 71,
+    }
+  `)
+  expect([...first.rows, ...last.rows].map(item => item.row)).toEqual(Array.from({ length: 15 }, (_, i) => i + 71))
+  expect(last.rows.at(-1)?.model).toBe('x'.repeat(2000) + '…')
+  expect(JSON.stringify([first, last])).not.toMatch(/private|cases\.csv|other_columns|epoch|model_path/u)
+  expect(await page(15)).toEqual({ state: 'mismatch' })
+  expect(readFileSync(record)).toEqual(before)
+  expect(start).not.toHaveBeenCalled()
+  expect(python).not.toHaveBeenCalled()
+})
+
+it('requires owner and Session access, a local directory, exact run and version, and a valid offset before reading rows', async () => {
+  const { owner, caller, allows, projection } = await host()
+  history()
+  const input = { sessionId, projectId: Project.read(folder)!.viewId, runId: 'run-1', version: 1, offset: 0 }
+  const reader = vi.spyOn(Runs.prototype, 'selfTest')
+  const page = (args = input) => caller().selfTestErrors(args, owner.signal)
+  const guest = ctx.connection.createPeer({ principal: { kind: 'training-viewer' } })
+  expect(await caller(guest).selfTestErrors(input, guest.signal)).toEqual({ state: 'forbidden' })
+  allows.mockReturnValueOnce(false)
+  expect(await page()).toEqual({ state: 'forbidden' })
+  expect(await caller().selfTestErrors(input, AbortSignal.abort())).toEqual({ state: 'unavailable' })
+  for (const runId of ['run-2', 'run-3', 'run-4', 'run-99', '../run-1']) {
+    expect(await page({ ...input, runId })).toEqual({ state: 'mismatch' })
+  }
+  for (const offset of [-1, 0.5, Number.MAX_SAFE_INTEGER + 1]) expect(await page({ ...input, offset })).toEqual({ state: 'mismatch' })
+  expect(await page({ ...input, version: 2 })).toEqual({ state: 'mismatch' })
+  const other = join(folder, 'copy')
+  cpSync(join(folder, RECORD_FOLDER), join(other, RECORD_FOLDER), { recursive: true })
+  projection.values.workingDirectory = other
+  expect(await page()).toEqual({ state: 'mismatch' })
+  expect(reader).not.toHaveBeenCalled()
+  expect(await page({ ...input, projectId: Project.read(other)!.viewId })).toEqual({ state: 'unavailable' })
+})
+
+it('refuses missing bindings, changed data, and inconsistent results while keeping the summary available', async () => {
+  const { caller, owner, read } = await host()
+  const { input, order, table, result, project } = await completed()
+  const page = () => caller().selfTestErrors(input, owner.signal)
+  const original = readFileSync(order, 'utf8')
+  const saved = JSON.parse(original) as { local?: string }
+  expect(saved.local).toBe(localBinding(project, project.brief!, input.runId))
+  delete saved.local
+  writeFileSync(order, JSON.stringify(saved))
+  expect(await page()).toEqual({ state: 'unavailable' })
+  expect(await read()).toMatchObject({ state: 'ready', selected: { status: 'done' } })
+  writeFileSync(order, original)
+  const outcome = JSON.parse(readFileSync(result, 'utf8')) as { dev: { id: number; output: string }[] }
+  const item = outcome.dev[0]!
+  item.output = 'b'
+  writeFileSync(result, JSON.stringify(outcome))
+  expect(await page()).toEqual({ state: 'unavailable' })
+  item.output = 'wrong'
+  item.id = 99
+  writeFileSync(result, JSON.stringify(outcome))
+  expect(await page()).toEqual({ state: 'unavailable' })
+  item.id = 71
+  writeFileSync(result, JSON.stringify(outcome))
+  expect(await page()).toMatchObject({ state: 'ready' })
+  writeFileSync(table, readFileSync(table, 'utf8').replace('case71', 'changed-private-input'))
+  expect(await page()).toEqual({ state: 'unavailable' })
+})
+
+it('refuses links, oversized files, and an untrusted replacement table even when its bytes match', async () => {
+  const { caller, owner } = await host()
+  const { input, order, result, table } = await completed()
+  const page = () => caller().selfTestErrors(input, owner.signal)
+  for (const path of [order, result, table]) {
+    const other = path + '.copy'
+    renameSync(path, other)
+    symlinkSync(other, path)
+    expect(await page()).toEqual({ state: 'unavailable' })
+    rmSync(path)
+    linkSync(other, path)
+    expect(await page()).toEqual({ state: 'unavailable' })
+    rmSync(path)
+    writeFileSync(path, ' '.repeat(4 * 1024 * 1024 + 1) + readFileSync(other, 'utf8'))
+    expect(await page()).toEqual({ state: 'unavailable' })
+    renameSync(other, path)
+  }
+  expect(await page()).toMatchObject({ state: 'ready' })
+  cpSync(table, join(folder, 'replacement.csv'))
+  const original = readFileSync(record, 'utf8')
+  writeFileSync(record, original.replace('cases.csv', 'replacement.csv'))
+  expect(await page()).toEqual({ state: 'unavailable' })
+  writeFileSync(record, original.replace('cases.csv', '../outside.csv'))
+  expect(await page()).toEqual({ state: 'unavailable' })
 })
 
 it('refuses oversized records in the workspace and preserves ordinary tool reads', async () => {

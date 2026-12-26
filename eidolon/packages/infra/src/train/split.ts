@@ -1,8 +1,9 @@
 /** Divides the rows into training, self-test, and acceptance. */
 
 import { createHash } from 'node:crypto'
-import type { Draft, Facts, Filter } from './brief.ts'
+import { CLASS_LENGTH, type Brief, type Draft, type Facts, type Filter } from './brief.ts'
 import { TrainingError } from './error.ts'
+import type { Project } from './record.ts'
 import type { Row, Table } from './table.ts'
 
 /** A row as the training code sees it. */
@@ -24,8 +25,19 @@ export interface Parts {
 
 /** Share of the rows in the self-test and, again, in acceptance. */
 const HELD_OUT = 0.15
-/** With more distinct answers the column holds free text, not classes. */
+/** Inferred labels must recur on average and fit the brief's class field. */
 const MOST_CLASSES = 200
+const PARTS = ['train', 'dev', 'test'] as const
+
+function trainingClasses(train: readonly Example[]): Facts['classes'] {
+  const groups = Map.groupBy(train, ({ answer }) => answer)
+  if (groups.size === 0 || groups.size > MOST_CLASSES || groups.size * 2 > train.length) return undefined
+  for (const answer of groups.keys()) {
+    if (answer.length > CLASS_LENGTH || /[\r\n]/u.test(answer)) return undefined
+  }
+  const counts = [...groups].map(([answer, rows]) => [answer, rows.length] as const)
+  return Object.fromEntries(counts.toSorted((a, b) => b[1] - a[1]))
+}
 
 /**
  * Check a row against the filters.
@@ -59,8 +71,7 @@ export function inputText(row: Row, input: readonly string[]): string {
  * Select and divide the rows a brief names.
  * @param table - the table.
  * @param data - the brief's data part.
- * @param project - the project's id. The same input always falls into the same part of one project, so a changed filter
- *   does not move acceptance rows into training.
+ * @param project - the project's id, which fixes the hash split for each input. Time splits depend on the selected rows.
  * @returns the parts and the facts about them, without the code digest.
  * @throws {TrainingError} when the table lacks a named column.
  */
@@ -82,7 +93,7 @@ export function divide(table: Table, data: Draft['data'], project: string): { pa
     .filter((example) => { const at = place(example); return at >= from && at < to })
     .map(({ id, input, answer }) => ({ id, input, answer }))
   const parts = { train: part(2 * HELD_OUT, 2), dev: part(HELD_OUT, 2 * HELD_OUT), test: part(0, HELD_OUT) }
-  const answers = Map.groupBy(examples, ({ answer }) => answer)
+  const classes = trainingClasses(parts.train)
   const digest = (rows: readonly Example[]) => createHash('sha256').update(JSON.stringify(rows)).digest('hex')
   return {
     parts,
@@ -92,11 +103,84 @@ export function divide(table: Table, data: Draft['data'], project: string): { pa
       train: parts.train.length, dev: parts.dev.length, test: parts.test.length,
       filtered: table.rows.length - chosen.length, empty: chosen.length - examples.length,
       longest: examples.reduce((most, { input }) => Math.max(most, input.length), 0),
-      ...answers.size > MOST_CLASSES
-        ? {}
-        : { classes: Object.fromEntries([...answers].map(([answer, rows]) => [answer, rows.length] as const).toSorted((a, b) => b[1] - a[1])) },
+      ...classes === undefined ? {} : { classes },
     },
   }
+}
+
+/** Check original row identities even when a revision changes the input columns or the time window. */
+function checkHistory(table: Table, data: Draft['data'], current: ReturnType<typeof divide>, project: Project): void {
+  const seen = new Set<string>()
+  const assigned = new Map<number, keyof Parts>()
+  for (const brief of project.briefs) {
+    if (brief.facts.file !== table.digest) continue
+    const { digests } = brief.facts
+    const previousData = brief.draft.data
+    const swapped = data.input.includes(previousData.answer) || previousData.input.includes(data.answer)
+    const same = PARTS.every(part => digests[part] === current.facts.digests[part])
+    if (same && !swapped) continue
+    // Different columns can produce identical row digests but differ in whether their roles have changed.
+    const key = JSON.stringify([digests, swapped])
+    if (seen.has(key)) continue
+    seen.add(key)
+    if (assigned.size === 0) {
+      for (const part of PARTS) for (const row of current.parts[part]) assigned.set(row.id, part)
+    }
+    const previous = same ? current : recordedSplit(table, brief, project)
+    for (const part of PARTS) {
+      if (previous.parts[part].some(({ id }) => assigned.has(id) && assigned.get(id) !== part)) {
+        throw new TrainingError(
+          `This split would reuse rows from version ${String(brief.version)} for a different purpose. Keep its input columns and split settings, or use fresh data.`,
+          'BRIEF_INVALID',
+        )
+      }
+      if (part !== 'train' && swapped && previous.parts[part].some(({ id }) => assigned.has(id))) {
+        throw new TrainingError(
+          `An answer column would also serve as input on held-out rows shared with version ${String(brief.version)}. Use separate columns or fresh data.`,
+          'BRIEF_INVALID',
+        )
+      }
+    }
+  }
+}
+
+function recordedSplit(table: Table, brief: Brief, project: Project): ReturnType<typeof divide> {
+  if (table.digest !== brief.facts.file) {
+    throw new TrainingError(`the table changed after version ${String(brief.version)}; call train_brief again`, 'BRIEF_OUTDATED')
+  }
+  const split = divide(table, brief.draft.data, project.id)
+  if (PARTS.some(part => brief.facts.digests[part] !== split.facts.digests[part] || brief.facts[part] !== split.facts[part])) {
+    throw new TrainingError(`the rows differ from version ${String(brief.version)}; verify the project record`, 'BRIEF_OUTDATED')
+  }
+  return split
+}
+
+/**
+ * Divide a new brief while preserving the use of overlapping rows in this project.
+ * @param table - current file contents.
+ * @param data - proposed selection.
+ * @param project - earlier assignments for the same file digest.
+ * @returns the new split and measured facts.
+ * @throws {TrainingError} for inconsistent assignments or an unverifiable earlier split.
+ */
+export function divideForProject(table: Table, data: Draft['data'], project: Project): ReturnType<typeof divide> {
+  const split = divide(table, data, project.id)
+  checkHistory(table, data, split, project)
+  return split
+}
+
+/**
+ * Rebuild a saved split. Older records can contain class names from held-out answers.
+ * @param table - current file contents.
+ * @param brief - saved selection and digests.
+ * @param project - project whose splits must agree.
+ * @returns verified rows and fresh training-only class counts.
+ * @throws {TrainingError} if the file, split or assignments no longer match.
+ */
+export function verifiedParts(table: Table, brief: Brief, project: Project): ReturnType<typeof divide> {
+  const split = recordedSplit(table, brief, project)
+  checkHistory(table, brief.draft.data, split, project)
+  return split
 }
 
 /** Newest first; an input that repeats takes the place of its newest row. */

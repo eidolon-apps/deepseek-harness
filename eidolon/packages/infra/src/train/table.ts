@@ -32,17 +32,32 @@ export function readTable(path: string): Table {
   try { bytes = readFileSync(path) } catch (error) {
     throw new TrainingError(`cannot read ${path}`, 'DATA_UNREADABLE', { cause: error })
   }
+  return parseTable(path, bytes)
+}
+
+/**
+ * Parse a single verified read, including tables encoded by Excel on Chinese Windows.
+ * @param path - file name used to select the format.
+ * @param bytes - contents of the file.
+ * @returns the parsed rows and a digest of those same bytes.
+ * @throws {TrainingError} for an unsupported or invalid table.
+ */
+export function parseTable(path: string, bytes: Buffer): Table {
   const type = extname(path).toLowerCase()
   const text = decode(bytes)
   let records: Record<string, string>[]
   try {
     if (type === '.csv' || type === '.tsv') records = delimited(text, type === '.tsv' ? '\t' : undefined)
     else if (type === '.jsonl') records = text.split('\n').filter(line => line.trim() !== '').map(line => flat(JSON.parse(line)))
-    else if (type === '.json') records = (JSON.parse(text) as unknown[]).map(flat)
-    else throw new TrainingError(`${type || 'this file type'} is not supported; convert the table to CSV or JSONL first`, 'DATA_UNREADABLE')
+    else if (type === '.json') {
+      const values: unknown = JSON.parse(text)
+      if (!Array.isArray(values)) throw new TrainingError('a JSON table must be an array of records', 'DATA_UNREADABLE')
+      records = values.map(flat)
+    } else throw new TrainingError(`${type || 'this file type'} is not supported; convert the table to CSV or JSONL first`, 'DATA_UNREADABLE')
   } catch (error) {
     if (error instanceof TrainingError) throw error
-    throw new TrainingError(`${path} is not a valid table: ${(error as Error).message}`, 'DATA_UNREADABLE', { cause: error })
+    // Parser messages can quote cells from rows whose purpose is still unknown.
+    throw new TrainingError(`${path} is not a valid table. Check the file format and delimiters.`, 'DATA_UNREADABLE', { cause: error })
   }
   if (records.length === 0) throw new TrainingError(`${path} has no rows`, 'DATA_UNREADABLE')
   return {
@@ -68,7 +83,7 @@ function delimited(text: string, delimiter: string | undefined): Record<string, 
 }
 
 function flat(value: unknown): Record<string, string> {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) throw new Error('every record must be an object')
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) throw new TrainingError('every record must be an object', 'DATA_UNREADABLE')
   return Object.fromEntries(Object.entries(value).map(([key, cell]) =>
     [key, cell === null || cell === undefined ? '' : typeof cell === 'object' ? JSON.stringify(cell) : String(cell).trim()]))
 }

@@ -5,15 +5,17 @@ import { isAbsolute, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { z } from 'zod'
 import type { JobHandle, JobHooks, JobId, JobOutcome, JobRegistry, JobSpec } from '@deepseek-ai/dsh-jobs'
+import type { ToolExecution } from '@deepseek-ai/dsh-tools'
 import type { EidolonInfra, ProgramOutcome } from '../service.ts'
-import { answerWith } from './baseline.ts'
+import { answerWith, checkBaseline } from './baseline.ts'
 import { openPoints, type Brief } from './brief.ts'
 import { readCode, type Code } from './code.ts'
 import { TrainingError } from './error.ts'
 import { Project, type Run, type RunResult } from './record.ts'
 import { handOverBelow, judge, report, type Judged, type Prediction } from './score.ts'
-import { divide, type Example, type Parts } from './split.ts'
-import { readTable, type Table } from './table.ts'
+import { localBinding, validateLocalSelfTest } from './self-test.ts'
+import { verifiedParts, type Example, type Parts } from './split.ts'
+import { parseTable, readTable, type Table } from './table.ts'
 
 declare module '@deepseek-ai/dsh-jobs' {
   interface JobKindMap { training: 'training' }
@@ -63,6 +65,7 @@ export interface Prepared { readonly table: Table; readonly parts: Parts; readon
 /** The runs of every project this Host has open. */
 export class Runs {
   private readonly followed = new Map<string, Followed>()
+  private readonly cards = new WeakMap<ToolExecution['token'], string>()
 
   /**
    * @param infra - runs the launcher.
@@ -87,15 +90,50 @@ export class Runs {
       throw new TrainingError(`version ${String(version)} is not the newest; the newest is ${String(brief?.version ?? 'none')}`, 'BRIEF_OUTDATED')
     }
     if (active !== undefined) throw new TrainingError(`${active.id} has not ended; wait for it or stop it first`, 'RUN_ACTIVE')
-    const open = openPoints(brief)
-    if (open.length > 0 || brief.draft.method === undefined) throw new TrainingError(open.join('; '), 'BRIEF_NOT_READY')
     const table = readTable(resolve(project.folder, brief.draft.data.file))
-    const code = readCode(resolve(project.folder, brief.draft.method.code))
-    const changed = [...table.digest === brief.facts.file ? [] : ['the table'], ...code.digest === brief.facts.code ? [] : ['the training code']]
-    if (changed.length > 0) {
-      throw new TrainingError(`${changed.join(' and ')} changed after version ${String(version)}; call train_brief again so that the user approves what will run`, 'BRIEF_OUTDATED')
+    const { parts, facts } = verifiedParts(table, brief, project)
+    const measured = { ...brief, facts: { ...facts, code: brief.facts.code } }
+    const open = openPoints(measured)
+    if (open.length > 0 || brief.draft.method === undefined) throw new TrainingError(open.join('; '), 'BRIEF_NOT_READY')
+    const baseline = project.baseline
+    if (brief.draft.data.current === undefined && baseline !== undefined) checkBaseline(baseline, table, brief.draft.data.answer)
+    const code = readCode(resolve(project.folder, brief.draft.method.code), table.digest)
+    if (code.digest !== brief.facts.code) {
+      throw new TrainingError(`the training code changed after version ${String(version)}; call train_brief again so that the user approves what will run`, 'BRIEF_OUTDATED')
     }
-    return { brief, table, code, parts: divide(table, brief.draft.data, project.id).parts }
+    return { brief: measured, table, code, parts }
+  }
+
+  /**
+   * Bind the card to one execution. DSH dispatches that execution only after confirmation.
+   * @param project - the project when DSH requests confirmation.
+   * @param version - the proposed version.
+   * @param exec - the registry's single-call identity.
+   * @returns the checked brief to display.
+   */
+  forApproval(project: Project, version: number, exec: Pick<ToolExecution, 'token'>): Brief {
+    const { brief } = this.prepare(project, version)
+    this.cards.set(exec.token, localBinding(project, brief, nextRun(project)))
+    return brief
+  }
+
+  /**
+   * Consume the matching card once before submitting the approved run.
+   * @param project - the project at dispatch.
+   * @param version - confirmed version.
+   * @param follower - who is told when the run ends.
+   * @param exec - the execution DSH approved.
+   * @returns the run and job ids.
+   * @throws {TrainingError} when the card is absent or stale, or the brief can no longer run.
+   */
+  startApproved(project: Project, version: number, follower: Follower, exec: Pick<ToolExecution, 'token'>): { run: string; job: JobId } {
+    const card = this.cards.get(exec.token)
+    this.cards.delete(exec.token)
+    const { brief } = project
+    if (brief === undefined || version !== brief.version || card !== localBinding(project, brief, nextRun(project))) {
+      throw new TrainingError('the training request no longer matches the confirmation card; ask for confirmation again', 'BRIEF_OUTDATED')
+    }
+    return this.start(project, version, follower)
   }
 
   /**
@@ -109,14 +147,14 @@ export class Runs {
     const { brief, code, parts } = this.prepare(project, version)
     const { method, minutes = 0 } = brief.draft
     const gpus = method?.gpus ?? 0
-    const run = `run-${String(project.runs.length + 1)}`
+    const run = nextRun(project)
     const { settings } = this
     const memory = method?.memory_gib === undefined ? (gpus === 0 ? settings.cpuMemoryMiB : settings.gpuMemoryMiB * gpus) : method.memory_gib * 1024
     const input = ({ id, input: text }: Example) => ({ id, input: text })
     const path = this.orderPath(project, run)
     mkdirSync(join(settings.home, project.id), { recursive: true, mode: 0o700 })
     writeFileSync(path, JSON.stringify({
-      run, app: `eidolon-train-${project.id.slice(0, 8)}-${run}`, volume: volumeName(project), seconds: minutes * 60, python: PYTHON,
+      run, local: localBinding(project, brief, run), app: `eidolon-train-${project.id.slice(0, 8)}-${run}`, volume: volumeName(project), seconds: minutes * 60, python: PYTHON,
       gpus, cpu: gpus === 0 ? settings.cpuCores : settings.gpuCores * gpus, memory,
       env: settings.modelHub === undefined ? {} : { HF_ENDPOINT: settings.modelHub },
       requirements: code.requirements, code: code.files,
@@ -174,14 +212,20 @@ export class Runs {
    * Read a finished run's self-test answers.
    * @param project - the project as it was read last.
    * @param run - the run.
+   * @param options - workspace reads require bound local files with a byte limit. Tool reads allow legacy orders.
    * @returns the judged self-test rows and the table they came from.
    * @throws {TrainingError} when the run gave no result or the table changed since.
    */
-  selfTest(project: Project, run: Run): { rows: Judged[]; table: Table; brief: Brief } {
+  selfTest(project: Project, run: Run, options?: { readonly localOnly: true; readonly maxBytes: number }): { rows: Judged[]; table: Table; brief: Brief } {
     const brief = project.briefs.find(({ version }) => version === run.version)
     if (run.end?.result === undefined || brief === undefined) throw new TrainingError(`${run.id} has no results`, 'RUN_NOT_FOUND')
-    const { table, parts } = this.rows(project, brief)
-    const { dev = [] } = this.outcome(project, run.id) ?? {}
+    const local = options?.localOnly ? validateLocalSelfTest(project, brief, run, this.orderPath(project, run.id), options.maxBytes) : undefined
+    const { table, parts } = this.rows(project, brief, local?.table)
+    const { dev } = this.outcome(project, run.id, local?.result) ?? {}
+    const expected = new Set(parts.dev.map(({ id }) => id))
+    if (dev === undefined || dev.length !== expected.size || !dev.every(({ id }) => expected.delete(id))) {
+      throw new TrainingError(`${run.id} has no matching self-test results`, 'RECORD_DAMAGED')
+    }
     return { rows: judge(parts.dev, dev, run.end.result.hand_over_below), table, brief }
   }
 
@@ -212,10 +256,17 @@ export class Runs {
 
   private async watch(project: Project, run: string, command: 'start' | 'follow', handle: JobHandle, signal: AbortSignal): Promise<JobOutcome> {
     let finished = false
+    let accepting = false
     const onLine = (line: string): void => {
       const said = progress.safeParse(parseJson(line))
-      if (!said.success) { handle.append(`${line}\n`, { channel: 'log' }); return }
-      const { data } = said
+      if (!said.success) {
+        if (!accepting) handle.append(`${line}\n`, { channel: 'log' })
+        return
+      }
+      const { stage, seconds } = said.data
+      if (stage === 'acceptance') accepting = true
+      const training = !accepting && stage === 'training'
+      const data: Progress = { stage, seconds, line: training ? said.data.line : undefined }
       if (data.stage === 'submitted') project.append({ kind: 'submitted', id: run })
       if (data.stage === 'finished') finished = true
       const followed = this.followed.get(this.key(project, run))
@@ -230,7 +281,10 @@ export class Runs {
     if (this.followed.get(this.key(project, run))?.stopping === true) return { status: 'killed', detail: `${run} was stopped` }
     if (signal.aborted) return { status: 'killed', detail: `no longer following ${run}, which continues on Eidolon Infra` }
     if (!finished) {
-      const why = ended === undefined ? failure : ended.exitCode === 3 ? 'the user has to sign in on the Eidolon Infra plugin page' : lastLines(ended.stderr)
+      let why = failure
+      if (accepting) why = 'The acceptance result was not received. Check this run with train_status.'
+      else if (ended?.exitCode === 3) why = 'the user has to sign in on the Eidolon Infra plugin page'
+      else if (ended !== undefined) why = lastLines(ended.stderr)
       // Before the submission nothing can run. After it, the run stays active and train_status checks it again.
       if (command === 'start' && !project.run(run).submitted) {
         this.end(project, run, { status: 'failed', error: `not started: ${why}` })
@@ -239,17 +293,26 @@ export class Runs {
       return { status: 'failed', detail: `lost sight of ${run}, which may still run; check it with train_status`, result: why }
     }
     // Read again: another conversation may have written since.
-    return this.settle(Project.open(project.folder), run)
+    return this.settle(Project.open(project.folder), run, accepting)
   }
 
   /** Score a finished run and record it. */
-  private settle(project: Project, run: string): JobOutcome {
-    const found = this.outcome(project, run) ?? {}
+  private settle(project: Project, run: string, accepting: boolean): JobOutcome {
+    let found: z.infer<typeof outcome>
+    try { found = this.outcome(project, run) ?? {} } catch (error) {
+      if (!(error instanceof TrainingError)) throw error
+      this.end(project, run, { status: 'failed', error: error.message })
+      return { status: 'failed', detail: `${run} could not be judged`, result: error.message }
+    }
     const { seconds } = found
     const time = seconds === undefined ? {} : { seconds }
     const brief = project.briefs.find(({ version }) => version === project.run(run).version)
     if (found.error !== undefined || found.dev === undefined || found.test === undefined || brief === undefined) {
-      const error = [found.error ?? 'no result', found.detail ?? ''].filter(part => part !== '').join('\n')
+      let error = 'Acceptance failed. Check predict.py and its predictions on self-test inputs.'
+      if (found.error === 'timeout') error = 'timeout'
+      else if (!accepting && found.error !== 'acceptance') {
+        error = [found.error ?? 'no result', found.detail ?? ''].filter(part => part !== '').join('\n')
+      }
       this.end(project, run, { status: 'failed', ...time, error })
       return { status: 'failed', detail: `${run} failed`, result: error }
     }
@@ -268,29 +331,32 @@ export class Runs {
     const { standard } = brief.draft
     const below = handOverBelow(standard, parts.dev, dev)
     const { current } = brief.draft.data
-    const baseline = current === undefined ? project.baseline : { kind: 'column', column: current } as const
+    const baseline = current === undefined ? project.baselineBeforeRun(run) : { kind: 'column', column: current } as const
     const uses = project.runs.filter(other => other.end?.status === 'done'
       && project.briefs.some(({ version, facts }) => version === other.version && facts.digests.test === brief.facts.digests.test)).length
     return {
       acceptance: report(standard, judge(parts.test, test, below)),
       self_test: report(standard, judge(parts.dev, dev, below)),
-      ...baseline === undefined ? {} : { baseline_on_acceptance: report(standard, judge(parts.test, answerWith(baseline, table, parts.test), undefined)) },
+      ...baseline === undefined ? {} : { baseline_on_acceptance: report(standard, judge(parts.test, answerWith(baseline, table, parts.test, brief.draft.data.answer), undefined)) },
       acceptance_use: uses + 1,
       ...below === undefined ? {} : { hand_over_below: below },
       model: { volume: volumeName(project), path: `${run}/model` },
     }
   }
 
-  private rows(project: Project, brief: Brief): { table: Table; parts: Parts } {
-    const table = readTable(resolve(project.folder, brief.draft.data.file))
-    if (table.digest !== brief.facts.file) throw new TrainingError(`${brief.draft.data.file} changed after version ${String(brief.version)}`, 'BRIEF_OUTDATED')
-    return { table, parts: divide(table, brief.draft.data, project.id).parts }
+  private rows(project: Project, brief: Brief, bytes?: Buffer): { table: Table; parts: Parts } {
+    const path = resolve(project.folder, brief.draft.data.file)
+    const table = bytes === undefined ? readTable(path) : parseTable(path, bytes)
+    return { table, parts: verifiedParts(table, brief, project).parts }
   }
 
   /** What the launcher wrote when the run ended; undefined before that. */
-  private outcome(project: Project, run: string): z.infer<typeof outcome> | undefined {
+  private outcome(project: Project, run: string, contents?: string): z.infer<typeof outcome> | undefined {
     const path = this.orderPath(project, run).replace(/\.json$/u, '.result.json')
-    return existsSync(path) ? outcome.parse(JSON.parse(readFileSync(path, 'utf8'))) : undefined
+    if (contents === undefined && !existsSync(path)) return undefined
+    const parsed = outcome.safeParse(parseJson(contents ?? readFileSync(path, 'utf8')))
+    if (!parsed.success) throw new TrainingError(`${run} has an unreadable result`, 'RECORD_DAMAGED', { cause: parsed.error })
+    return parsed.data
   }
 
   /** Record how a run ended, once. */
@@ -316,6 +382,7 @@ export function briefPath(folder: string, path: string): string {
 }
 
 const volumeName = (project: Project): string => `eidolon-train-${project.id}`
+const nextRun = (project: Project): string => `run-${String(project.runs.length + 1)}`
 const lastLines = (text: string): string => text.trim().split('\n').slice(-8).join('\n')
 
 function parseJson(line: string): unknown {

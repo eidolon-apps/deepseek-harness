@@ -38,7 +38,7 @@ export const inject = ['eidolonInfra', 'jobs', 'skills', 'systemPrompt', 'tools'
 export interface Config {
   /** Folder for orders, results, and the divided rows. Default: `eidolon-train` in the DSH home. */
   home?: string
-  /** Largest project record the read-only workspace may open, in bytes. */
+  /** Maximum bytes per record, order, table or result opened by the read-only workspace. */
   maxViewBytes: number
   /** CPU cores of a run without a GPU. */
   cpuCores: number

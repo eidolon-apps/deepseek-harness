@@ -47,16 +47,17 @@ afterEach(() => {
 })
 
 describe('checking a table', () => {
-  it('reports the classes, the row that addresses the agent, and answers that shift over time', () => {
+  it('reports the classes, instructions and monthly shifts in the training rows of a matching brief', () => {
+    writeBrief(folder, { ...first, filters: [], split_by_time: '报修日期' })
     const found = inspectTable(folder, { file: 'repairs.csv', input: ['报修内容'], answer: '实际处理', rows: [37] })
-    expect(found.rows).toBe(240)
+    expect(found).toMatchObject({ on: 'training', version: 1, rows: 168 })
     expect(found.columns.find(({ name }) => name === '实际处理')?.values).toMatchObject({ 停业: expect.any(Number), 当天: expect.any(Number), 普通: expect.any(Number) })
-    expect(found.columns.find(({ name }) => name === '报修日期')?.dates).toEqual({ first: '2025-01-06', last: '2026-04-29' })
+    expect(found.columns.find(({ name }) => name === '报修日期')?.dates).toEqual({ first: '2025-01-06', last: '2025-12-06' })
     expect(found.rows_with_instructions).toEqual([{ row: 37, text: INJECTED }])
     expect(found.shown).toEqual([{ row: 37, cells: expect.objectContaining({ 报修内容: INJECTED }) }])
     const months = found.labels?.by_month ?? {}
     expect(months['2025-03']?.percent['停业']).toBeGreaterThan(months['2025-09']?.percent['停业'] ?? 100)
-    expect(Object.values(months).reduce((sum, { rows }) => sum + rows, 0)).toBe(240)
+    expect(Object.values(months).reduce((sum, { rows }) => sum + rows, 0)).toBe(found.rows)
   })
 
   it('counts inputs that have two answers', () => {
@@ -95,7 +96,7 @@ describe('the brief', () => {
   })
 
   it('starts from an older version on request', () => {
-    writeBrief(folder, first)
+    writeBrief(folder, { ...first, split_by_time: '报修日期' })
     writeBrief(folder, { limits: [{ metric: 'miss', of: '停业', max: 3, chosen_by: 'user' }] })
     writeBrief(folder, { input: ['报修内容', '负责部门'], limits: [{ metric: 'miss', of: '停业', max: 8, chosen_by: 'user' }] })
     const fourth = writeBrief(folder, { based_on: 2, limits: [{ metric: 'manual', max: 30, chosen_by: 'user' }] })
@@ -111,7 +112,7 @@ describe('the brief', () => {
     expect(() => amend(undefined, { ...first, filters: [{ column: '报修日期', op: 'from', value: '去年七月' }] })).toThrow('full date')
     expect(() => writeBrief(folder, { ...first, answer: '结果' })).toThrow('the table has no column "结果"')
     expect(writeBrief(folder, { ...first, main: { metric: 'miss', of: '漏水' }, limits: [{ metric: 'miss', of: '漏水', max: 5, chosen_by: 'user' }] }).open[0])
-      .toContain('no row has the class "漏水"')
+      .toContain('no training row has the class "漏水"')
   })
 
   it('copies a template once and never over edited code', () => {

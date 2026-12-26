@@ -1,9 +1,10 @@
 /** The project's record: every version of the brief and every run, kept in the project folder. */
 
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { appendFileSync, closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, realpathSync } from 'node:fs'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { z } from 'zod'
+import type { EidolonTrainingProjectId } from '../shared/training.ts'
 import { baselineSchema, type Baseline } from './baseline.ts'
 import { briefSchema, type Brief } from './brief.ts'
 import { TrainingError } from './error.ts'
@@ -62,20 +63,39 @@ export interface Run {
 export const RECORD_FOLDER = '.eidolon'
 const FILE = 'project.jsonl'
 
-/** The workspace reads only a regular file in the Session directory, never a link or a device. */
-function readLocalRecord(folder: string, path: string, maxBytes: number): string {
-  if (!lstatSync(join(folder, RECORD_FOLDER)).isDirectory() || !lstatSync(path).isFile()) {
+/**
+ * Read a bounded regular file for the training workspace.
+ * @param path - a file in its canonical authorized folder.
+ * @param maxBytes - maximum size to read.
+ * @returns bytes from the verified file descriptor, retaining the source encoding.
+ * @throws {TrainingError} on linked, non-regular, oversized or changing files.
+ */
+export function readLocalBytes(path: string, maxBytes: number): Buffer {
+  const directory = dirname(path)
+  if (!lstatSync(directory).isDirectory() || realpathSync.native(directory) !== directory || !lstatSync(path).isFile()) {
     throw new TrainingError('The training record is not a local file', 'RECORD_DAMAGED')
   }
   const file = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
   try {
     const info = fstatSync(file)
-    if (!info.isFile() || info.nlink !== 1) throw new TrainingError('The training record is linked or not a file', 'RECORD_DAMAGED')
+    const current = lstatSync(path)
+    if (!info.isFile() || info.nlink !== 1 || info.dev !== current.dev || info.ino !== current.ino || realpathSync.native(path) !== path) {
+      throw new TrainingError('The training record is linked or not a file', 'RECORD_DAMAGED')
+    }
     if (info.size > maxBytes) throw new TrainingError('The training record exceeds the workspace limit', 'RECORD_DAMAGED')
     const data = Buffer.alloc(info.size + 1)
     if (readSync(file, data) !== info.size) throw new TrainingError('The training record changed during the read', 'RECORD_DAMAGED')
-    return data.toString('utf8', 0, info.size)
+    return data.subarray(0, info.size)
   } finally { closeSync(file) }
+}
+
+/**
+ * @param path - a local record, order or result.
+ * @param maxBytes - workspace size limit per file.
+ * @returns the authorized file decoded as UTF-8.
+ */
+export function readLocalFile(path: string, maxBytes: number): string {
+  return readLocalBytes(path, maxBytes).toString('utf8')
 }
 
 /** The record of one project folder, as read at one moment and appended to since. */
@@ -97,7 +117,7 @@ export class Project {
     const path = join(folder, RECORD_FOLDER, FILE)
     let text: string
     try {
-      text = options?.localOnly === true ? readLocalRecord(folder, path, options.maxViewBytes) : readFileSync(path, 'utf8')
+      text = options?.localOnly === true ? readLocalFile(path, options.maxViewBytes) : readFileSync(path, 'utf8')
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined
       throw error
@@ -112,6 +132,7 @@ export class Project {
     if (unfinished !== undefined && unfinished !== '') throw new TrainingError(`the last line of ${path} is unfinished; remove it`, 'RECORD_DAMAGED')
     const [first] = entries
     if (first?.kind !== 'project') throw new TrainingError(`${path} does not start with the project's id`, 'RECORD_DAMAGED')
+    if (options?.localOnly) checkHistory(entries)
     return new Project(folder, first.id, entries)
   }
 
@@ -129,6 +150,12 @@ export class Project {
     return project
   }
 
+  /** Stable across restarts, distinct for copies of the record and new projects in the same directory. */
+  get viewId(): EidolonTrainingProjectId {
+    const identity = JSON.stringify([this.id, realpathSync.native(this.folder)])
+    return createHash('sha256').update(identity).digest('hex') as EidolonTrainingProjectId
+  }
+
   /** Every version, oldest first. */
   get briefs(): Brief[] { return this.entries.flatMap(item => item.kind === 'brief' ? [item.brief] : []) }
 
@@ -140,15 +167,30 @@ export class Project {
     return this.entries.findLast(item => item.kind === 'baseline')?.baseline
   }
 
+  /**
+   * @param id - the run that froze the baseline for scoring.
+   * @returns the last baseline measured before this run, when present.
+   */
+  baselineBeforeRun(id: string): Baseline | undefined {
+    const index = this.entries.findIndex(item => item.kind === 'run' && item.id === id)
+    if (index < 0) return
+    return this.entries.slice(0, index).findLast(item => item.kind === 'baseline')?.baseline
+  }
+
   /** Every run, oldest first. */
   get runs(): Run[] {
+    const submitted = new Set<string>()
+    const ends = new Map<string, Run['end']>()
+    for (const item of this.entries) {
+      if (item.kind === 'submitted') submitted.add(item.id)
+      if (item.kind === 'end' && !ends.has(item.id)) ends.set(item.id, item)
+    }
     return this.entries.flatMap((item) => {
       if (item.kind !== 'run') return []
       const { id, version, minutes, gpus, memory_gib } = item
       return [{
         id, version, minutes, gpus, memory_gib, created: item.at,
-        submitted: this.entries.some(other => other.kind === 'submitted' && other.id === id),
-        end: this.entries.find(other => other.kind === 'end' && other.id === id) as Run['end'],
+        submitted: submitted.has(id), end: ends.get(id),
       }]
     })
   }
@@ -176,6 +218,22 @@ export class Project {
     const complete = { at: new Date().toISOString(), ...value } as Entry
     appendFileSync(join(this.folder, RECORD_FOLDER, FILE), `${JSON.stringify(complete)}\n`)
     this.entries.push(complete)
+  }
+}
+
+/** A selection must identify exactly one version and one run in an untrusted local record. */
+function checkHistory(entries: readonly Entry[]): void {
+  let latest = 0
+  const runs = new Set<string>()
+  const ended = new Set<string>()
+  for (const [index, item] of entries.entries()) {
+    if (item.kind === 'brief' && item.brief.version === latest + 1) latest++
+    else if (item.kind === 'run' && /^run-[1-9]\d*$/u.test(item.id) && !runs.has(item.id)
+      && Number.isSafeInteger(item.version) && item.version >= 1 && item.version <= latest) runs.add(item.id)
+    else if (item.kind === 'end' && runs.has(item.id) && !ended.has(item.id) && (item.status === 'done') === !!item.result) ended.add(item.id)
+    else if (item.kind !== 'baseline' && item.kind !== 'submitted' && index !== 0) {
+      throw new TrainingError('Ambiguous training history', 'RECORD_DAMAGED')
+    }
   }
 }
 

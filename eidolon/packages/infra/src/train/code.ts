@@ -20,10 +20,11 @@ export interface Code {
 /**
  * Read a folder with training code. Hidden files, `__pycache__`, and links are left out.
  * @param folder - its absolute path.
+ * @param tableDigest - SHA-256 of the unsplit table. Copies must stay outside the code folder.
  * @returns the files and the packages `requirements.txt` names.
  * @throws {TrainingError} when a program is missing or the files are larger than code usually is.
  */
-export function readCode(folder: string): Code {
+export function readCode(folder: string, tableDigest: string): Code {
   let names: string[]
   try {
     names = readdirSync(folder, { recursive: true, withFileTypes: true })
@@ -37,6 +38,9 @@ export function readCode(folder: string): Code {
   const missing = PROGRAMS.filter(name => !names.includes(name))
   if (missing.length > 0) throw new TrainingError(`${folder} has no ${missing.join(' and no ')}`, 'BRIEF_INVALID')
   const contents = names.map(name => [name, readFileSync(join(folder, name))] as const)
+  if (contents.some(([, bytes]) => createHash('sha256').update(bytes).digest('hex') === tableDigest)) {
+    throw new TrainingError('the training code folder contains the source table; move all copies outside the code folder', 'BRIEF_INVALID')
+  }
   if (contents.reduce((sum, [, bytes]) => sum + bytes.length, 0) > MOST_BYTES) {
     throw new TrainingError(`the files in ${folder} are larger than ${String(MOST_BYTES)} bytes; keep only code there`, 'BRIEF_INVALID')
   }

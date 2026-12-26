@@ -4,6 +4,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { defineTool, ToolContextUnavailableError, type ToolExecution } from '@deepseek-ai/dsh-tools'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
+import type { EidolonTrainingTarget } from '../shared/training.ts'
 import { RUN_TOOL } from './approval.ts'
 import { baselineSchema } from './baseline.ts'
 import { MARKABLE, METRICS } from './brief.ts'
@@ -16,6 +17,28 @@ const text = (value: unknown) => [{ type: 'text' as const, text: JSON.stringify(
 /** A tool's result as the plain JSON that the registry records. */
 const json = (value: object): Promise<JsonValue> => Promise.resolve(JSON.parse(JSON.stringify(value)) as JsonValue)
 const output = { schema: { type: 'json' }, render: (_args: unknown, value: unknown) => text(value) } as const
+
+/** Keep navigation out of the model-facing text and the values returned to nested tool callers. */
+function located(exec: ToolExecution, project: Project, version: number, value: object, runId?: string): Promise<JsonValue> {
+  if (exec.callId !== exec.rootCallId) return json(value)
+  const eidolonTraining: EidolonTrainingTarget = { projectId: project.viewId, version, ...runId === undefined ? {} : { runId } }
+  return json({ ...value, eidolonTraining })
+}
+
+function hasTarget(value: JsonValue): value is { [key: string]: JsonValue; eidolonTraining: JsonValue } {
+  return typeof value === 'object' && value !== null && !Array.isArray(value) && Object.hasOwn(value, 'eidolonTraining')
+}
+
+const locatedOutput = {
+  schema: output.schema,
+  render: (_args: unknown, value: JsonValue) => {
+    if (!hasTarget(value)) return text(value)
+    const { eidolonTraining: _navigation, ...body } = value
+    return text(body)
+  },
+  presentationMeta: (_args: unknown, value: JsonValue) => hasTarget(value) ? { eidolonTraining: value.eidolonTraining } : null,
+} as const
+
 const filters = {
   type: 'array', description: 'Keep only rows that match all of these. `from` and `before` compare full dates such as 2025-07-01.',
   items: {
@@ -52,17 +75,22 @@ export function registerTools(ctx: Context, runs: Runs, folderOf: (agent: Agent)
 
   ctx.tools.register(defineTool({
     name: 'train_inspect',
-    description: 'Check a table before deciding anything about it: columns with their values, empty cells, dates, personal information, rows whose text gives you instructions, and, with `input` and `answer`, repeated inputs, inputs with conflicting answers, and how the answers shift by month. Returns counts and a few short examples. Use it instead of reading the file, whose rows would all go to the model provider.',
+    description: 'Check a table for columns, missing values, personal information and instructions. With input and answer, count repeated inputs and conflicting answers. A source report contains only column names and statistics. When the table matches the latest brief, the report covers only training rows and can include values, examples and monthly label shares. Use this tool to inspect the data. Never read the source rows another way.',
     parameters: {
       file: { type: 'string', required: true, description: 'CSV, TSV, JSON, or JSONL file; absolute or relative to the project folder.' },
       input: { type: 'array', items: { type: 'string' }, description: 'Columns the model would read.' },
       answer: { type: 'string', description: 'Column with the right answer.' },
       filters,
-      rows: { type: 'array', items: { type: 'integer' }, description: 'Up to 10 row numbers to show in full.' },
+      rows: { type: 'array', items: { type: 'integer' }, description: 'Up to 10 source row numbers, starting at 1. Only matching training rows can be shown.' },
     },
-    output,
+    output: locatedOutput,
     presentCall: args => ({ card: 'generic', kind: 'read', title: `Check ${args.file}` }),
-    execute: (args, exec) => json(inspectTable(folder(exec), args)),
+    execute: (args, exec) => {
+      const directory = folder(exec)
+      const project = Project.read(directory)
+      const result = inspectTable(directory, args, project)
+      return project && result.version !== undefined ? located(exec, project, result.version, result) : json(result)
+    },
   }))
 
   ctx.tools.register(defineTool({
@@ -107,10 +135,14 @@ export function registerTools(ctx: Context, runs: Runs, folderOf: (agent: Agent)
       },
       based_on: { type: 'integer', description: 'Start from this version instead of the newest, when the user names an older one.' },
     },
-    output,
+    output: locatedOutput,
     presentCall: () => ({ card: 'generic', kind: 'edit', title: 'Write the task brief' }),
     // The schema above admits exactly the fields of an amendment; `params` is checked with the draft.
-    execute: (args, exec) => json(writeBrief(folder(exec), structuredClone(args) as BriefChange)),
+    execute: (args, exec) => {
+      const project = Project.open(folder(exec))
+      const result = writeBrief(project, structuredClone(args) as BriefChange)
+      return located(exec, project, result.version, result)
+    },
   }))
 
   ctx.tools.register(defineTool({
@@ -126,12 +158,14 @@ export function registerTools(ctx: Context, runs: Runs, folderOf: (agent: Agent)
       otherwise: { type: 'string', description: 'For keywords: the answer when no word matches.' },
       answer: { type: 'string', description: 'For constant.' },
     },
-    output,
+    output: locatedOutput,
     presentCall: args => ({ card: 'generic', kind: 'other', title: `Measure a way without training: ${args.kind}` }),
     execute: (args, exec) => {
       const parsed = baselineSchema.safeParse(args)
       if (!parsed.success) throw new TrainingError(`${args.kind} needs ${parsed.error.issues.map(({ path }) => path.join('.')).join(', ')}`, 'BRIEF_INVALID')
-      return json(measureBaseline(folder(exec), parsed.data))
+      const project = Project.open(folder(exec))
+      const result = measureBaseline(project, parsed.data)
+      return located(exec, project, result.version, result)
     },
   }))
 
@@ -139,47 +173,64 @@ export function registerTools(ctx: Context, runs: Runs, folderOf: (agent: Agent)
     name: RUN_TOOL,
     description: 'Ask the user to confirm training the newest version of the brief on Eidolon Infra, and submit it when they confirm. The user sees a card with the method, the hardware, and the time limit. One confirmation pays for one training and its acceptance. Returns at once; you are told when the run ends. A refusal means that the user did not confirm: do not start it another way, and show the card again only when they ask for it.',
     parameters: { version: { type: 'integer', required: true, description: 'The newest version, which the user is asked to confirm.' } },
-    output,
+    output: locatedOutput,
     presentCall: args => ({ card: 'generic', kind: 'execute', title: `Train version ${String(args.version)} on Eidolon Infra` }),
     execute: (args, exec) => {
-      const started = runs.start(Project.open(folder(exec)), args.version, follower(exec))
-      return json({ ...started, note: 'Submitted. It continues when this computer sleeps. You are told when it ends; until then answer questions with train_status.' })
+      const project = Project.read(folder(exec))
+      if (project === undefined) throw new TrainingError('the approved project is no longer here', 'BRIEF_OUTDATED')
+      const started = runs.startApproved(project, args.version, follower(exec), exec)
+      return located(exec, project, args.version, {
+        ...started, note: 'Submitted. It continues when this computer sleeps. You are told when it ends; until then answer questions with train_status.',
+      }, started.run)
     },
   }))
 
   ctx.tools.register(defineTool({
     name: 'train_status',
-    description: 'Report what is recorded for this project: every version of the brief with what it changed, every run with its outcome, and one run in detail. For a run that has not ended: the stage, the seconds used, and the last line of its log. For a finished one: scores on the acceptance rows, which no training code saw, on the self-test rows, and of the way without training. For an unclear limit, `needed` is how many rows would have to count to settle it.',
+    description: 'Report the project history and one run in detail. During a run, show its stage, elapsed seconds and the last progress line from training only. Finished runs include scores for acceptance, self-test and the baseline. For an unclear limit, `needed` gives the number of rows needed to settle it.',
     parameters: { run },
-    output,
+    output: locatedOutput,
     presentCall: () => ({ card: 'generic', kind: 'read', title: 'Look at the training record' }),
-    execute: (args, exec) => json(status(folder(exec), runs, args.run, follower(exec))),
+    execute: (args, exec) => {
+      const project = Project.read(folder(exec))
+      const result = status(project, runs, args.run, follower(exec))
+      if (project?.brief === undefined) return json(result)
+      const run = project.runs.length === 0 ? undefined : project.run(args.run)
+      return located(exec, project, run?.version ?? project.brief.version, result, run?.id)
+    },
   }))
 
   ctx.tools.register(defineTool({
     name: 'train_errors',
-    description: 'Show where a finished run answered the self-test rows wrongly: how often each right answer was taken for which other answer, in which months the mistakes are, and example rows with their other columns.',
+    description: 'Review mistakes from a finished self-test. For a correction, pass the run and requested source row numbers to see only those mistakes. Without rows, get a summary of wrong answers, monthly counts and examples with their other columns.',
     parameters: {
       run,
+      rows: { type: 'array', items: { type: 'integer' }, description: 'Up to 10 source record numbers per call, starting at 1 after the header. Only matching self-test mistakes are returned.' },
       answer: { type: 'string', description: 'Only rows with this right answer.' },
       limit: { type: 'integer', description: 'Examples to show. Default 10.' },
     },
-    output,
+    output: locatedOutput,
     presentCall: () => ({ card: 'generic', kind: 'read', title: 'Look at wrong answers' }),
-    execute: (args, exec) => json(errors(folder(exec), runs, args)),
+    execute: (args, exec) => {
+      const project = Project.open(folder(exec))
+      const run = project.run(args.run)
+      return located(exec, project, run.version, errors(project, runs, args), run.id)
+    },
   }))
 
   ctx.tools.register(defineTool({
     name: 'train_stop',
     description: 'Stop a run on Eidolon Infra. Needs no confirmation. Call it as soon as the user says to stop, before replying.',
     parameters: { run },
-    output,
+    output: locatedOutput,
     presentCall: () => ({ card: 'generic', kind: 'execute', title: 'Stop the training' }),
     execute: async (args, exec) => {
       const project = Project.open(folder(exec))
       const target = args.run === undefined ? project.active ?? project.run() : project.run(args.run)
       await runs.stop(project, target)
-      return { run: target.id, stopped: true, minutes_limit: target.minutes, note: 'Nothing of this run is running any more. Its confirmation is used up.' }
+      return located(exec, project, target.version, {
+        run: target.id, stopped: true, minutes_limit: target.minutes, note: 'Nothing of this run is running any more. Its confirmation is used up.',
+      }, target.id)
     },
   }))
 }

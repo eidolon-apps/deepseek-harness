@@ -87,8 +87,14 @@ def _work(order, job, out, state):
     inputs.mkdir()
     _rows(inputs / "inputs.jsonl", order["test"])
     (inputs / "model").symlink_to(outputs / "model")
-    _step("acceptance", "predict.py", job, out, state)
-    test = _answers(outputs / "predictions.jsonl", order["test"])
+    try:
+        _step("acceptance", "predict.py", job, out, state)
+        test = _answers(outputs / "predictions.jsonl", order["test"])
+    except Failed as error:
+        # Prediction exceptions and parser errors can contain individual acceptance inputs or outputs.
+        if error.reason == "timeout":
+            raise Failed("timeout") from None
+        raise Failed("acceptance") from None
 
     state.save("saving")
     shutil.copytree(outputs / "model", out / "model", dirs_exist_ok=True)
@@ -103,13 +109,17 @@ def _step(stage, entry, job, out, state):
     state.save(stage)
     if state.left() <= 0:
         raise Failed("timeout")
+    # Only the training step may publish its progress or diagnostic text.
+    stream = subprocess.PIPE if stage == "training" else subprocess.DEVNULL
     process = subprocess.Popen(
         [sys.executable, entry], cwd=job / "code", env=env, stdin=subprocess.DEVNULL,
-        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace", start_new_session=True,
+        stdout=stream, stderr=subprocess.STDOUT, text=True, errors="replace", start_new_session=True,
     )
     tail = deque(maxlen=TAIL_LINES)
-    reader = Thread(target=_copy, args=(process.stdout, out / f"{stage}.log", tail), daemon=True)
-    reader.start()
+    reader = None
+    if process.stdout is not None:
+        reader = Thread(target=_copy, args=(process.stdout, out / f"{stage}.log", tail), daemon=True)
+        reader.start()
     try:
         while process.poll() is None:
             if state.left() <= 0:
@@ -120,7 +130,8 @@ def _step(stage, entry, job, out, state):
                 state.save(stage, tail[-1] if tail else "")
     finally:
         _end(process)
-        reader.join(5)
+        if reader is not None:
+            reader.join(5)
     if process.returncode:
         raise Failed("code", _text(tail))
 

@@ -1,13 +1,16 @@
 /** Checks a table before anything is decided about it. */
 
-import { inputText, kept } from './split.ts'
+import { inputText, kept, verifiedParts } from './split.ts'
 import type { Filter } from './brief.ts'
+import type { Project } from './record.ts'
 import type { Row, Table } from './table.ts'
 
 const MOST_VALUES = 12
 const MOST_EXAMPLES = 3
 const LONGEST_EXAMPLE = 160
 const MOST_INSTRUCTIONS = 10
+const MOST_SHOWN_ROWS = 10
+const LONGEST_CELL = 2000
 const MONTH = /^(\d{4})[-/.年](\d{1,2})/u
 /** Counted, never shown. */
 const PERSONAL = {
@@ -35,12 +38,19 @@ export interface ColumnReport {
 
 /** What the table holds and what may be wrong with it. */
 export interface Inspection {
+  /** Only training reports can include cell contents. */
+  readonly on: 'source' | 'training'
+  /** Version that selected the training rows, absent for source statistics. */
+  readonly version?: number
   readonly rows: number
   /** Rows the filters left out. */
   readonly filtered: number
   readonly columns: readonly ColumnReport[]
-  /** Rows whose text addresses the agent, with that text. It is data, not a request. */
+  readonly instruction_count: number
+  /** Examples from the training split only. */
   readonly rows_with_instructions: readonly { readonly row: number; readonly text: string }[]
+  /** Requested training rows after filtering, empty when there is no matching split. */
+  readonly shown?: readonly { readonly row: number; readonly cells: Record<string, string> }[]
   /** Only when input and answer are given. */
   readonly labels?: {
     /** Rows whose input repeats an earlier row. */
@@ -78,32 +88,36 @@ export function monthOf(table: Table): ((row: Row) => string | undefined) | unde
   return column === undefined ? undefined : row => month(row.cells[column] ?? '')
 }
 
-function inspectColumn(name: string, rows: readonly Row[]): ColumnReport {
+function inspectColumn(name: string, rows: readonly Row[], preview: boolean): ColumnReport {
   const filled = rows.map(row => row.cells[name] ?? '').filter(cell => cell !== '')
   const found = counts(filled)
   const distinct = Object.keys(found).length
-  const dates = filled.every(cell => month(cell) !== undefined) ? filled.toSorted() : []
   const personal = Object.fromEntries(Object.entries(PERSONAL)
     .map(([kind, pattern]) => [kind, filled.filter(cell => pattern.test(cell)).length] as const).filter(([, hits]) => hits > 0))
-  const few = distinct <= MOST_VALUES && filled.every(cell => cell.length <= LONGEST_EXAMPLE)
-  return {
+  const summary = {
     name, empty: rows.length - filled.length, distinct, longest: filled.reduce((most, cell) => Math.max(most, cell.length), 0),
-    ...few ? { values: found } : dates.length > 0 ? {} : { examples: Object.keys(found).slice(0, MOST_EXAMPLES).map(shorten) },
-    ...dates.length > 0 ? { dates: { first: dates[0] ?? '', last: dates.at(-1) ?? '' } } : {},
     ...Object.keys(personal).length > 0 ? { personal } : {},
   }
+  if (!preview) return summary
+  if (filled.length > 0 && filled.every(cell => month(cell) !== undefined)) {
+    const dates = filled.toSorted()
+    return { ...summary, dates: { first: dates[0]!, last: dates.at(-1)! } }
+  }
+  if (distinct <= MOST_VALUES && filled.every(cell => cell.length <= LONGEST_EXAMPLE)) return { ...summary, values: found }
+  return { ...summary, examples: Object.keys(found).slice(0, MOST_EXAMPLES).map(shorten) }
 }
 
-function inspectLabels(rows: readonly Row[], columns: readonly ColumnReport[], input: readonly string[], answer: string): Inspection['labels'] {
+function inspectLabels(rows: readonly Row[], columns: readonly ColumnReport[], input: readonly string[], answer: string, preview: boolean): NonNullable<Inspection['labels']> {
   const labelled = rows.filter(row => (row.cells[answer] ?? '') !== '' && inputText(row, input) !== '')
   const groups = [...Map.groupBy(labelled, row => inputText(row, input))]
   const conflicts = groups.filter(([, same]) => new Set(same.map(row => row.cells[answer])).size > 1)
+  const summary = { repeated_inputs: labelled.length - groups.length, conflicts: conflicts.length }
+  if (!preview) return { ...summary, conflict_examples: [] }
   const dated = columns.find(({ dates }) => dates !== undefined)?.name
   const answers = new Set(labelled.map(row => row.cells[answer] ?? ''))
   const months = dated === undefined || answers.size > MOST_VALUES ? undefined : Map.groupBy(labelled, row => month(row.cells[dated] ?? '') ?? '')
   return {
-    repeated_inputs: labelled.length - groups.length,
-    conflicts: conflicts.length,
+    ...summary,
     conflict_examples: conflicts.slice(0, MOST_EXAMPLES).map(([text, same]) => ({
       input: shorten(text), answers: counts(same.map(row => row.cells[answer] ?? '')), rows: same.slice(0, 5).map(({ number }) => number),
     })),
@@ -118,22 +132,53 @@ function inspectLabels(rows: readonly Row[], columns: readonly ColumnReport[], i
   }
 }
 
+function show(rows: readonly Row[], requested: readonly number[]): NonNullable<Inspection['shown']> {
+  const byNumber = new Map(rows.map(row => [row.number, row]))
+  return requested.slice(0, MOST_SHOWN_ROWS).flatMap((number) => {
+    const row = byNumber.get(number)
+    if (row === undefined) return []
+    const cells = Object.fromEntries(Object.entries(row.cells).map(([key, cell]) => [key, cell.slice(0, LONGEST_CELL)]))
+    return [{ row: number, cells }]
+  })
+}
+
 /**
  * Check a table.
  * @param table - the table.
- * @param options - filters to apply first, and the columns that make up the task when they are known.
- * @returns counts, short examples, and what looks wrong.
+ * @param options - optional filters, proposed columns and requested row numbers. None can change the recorded split.
+ * @param project - the current project, absent before the first brief.
+ * @returns anonymous counts before a matching brief, otherwise a report limited to its training rows.
  */
-export function inspect(table: Table, options: { filters?: readonly Filter[]; input?: readonly string[]; answer?: string }): Inspection {
+export function inspect(
+  table: Table, options: { filters?: readonly Filter[]; input?: readonly string[]; answer?: string; rows?: readonly number[] },
+  project?: Project,
+): Inspection {
+  const brief = project?.brief
+  let source = table.rows
+  let version: number | undefined
+  if (project !== undefined && brief?.facts.file === table.digest) {
+    const { train } = verifiedParts(table, brief, project).parts
+    source = train.map(({ id }) => table.rows[id - 1]!)
+    version = brief.version
+  }
+  const preview = version !== undefined
   const { filters = [], input, answer } = options
-  const rows = table.rows.filter(row => kept(row, filters))
-  const columns = table.columns.map(name => inspectColumn(name, rows))
+  const rows = source.filter(row => kept(row, filters))
+  const columns = table.columns.map(name => inspectColumn(name, rows, preview))
+  const instructions: { row: number; text: string }[] = []
+  let count = 0
+  for (const { number, cells } of rows) {
+    const cell = Object.values(cells).find(value => INSTRUCTION.test(value))
+    if (cell === undefined) continue
+    count++
+    if (preview && instructions.length < MOST_INSTRUCTIONS) instructions.push({ row: number, text: shorten(cell) })
+  }
   return {
-    rows: rows.length, filtered: table.rows.length - rows.length, columns,
-    rows_with_instructions: rows.flatMap(({ number, cells }) => {
-      const cell = Object.values(cells).find(value => INSTRUCTION.test(value))
-      return cell === undefined ? [] : [{ row: number, text: shorten(cell) }]
-    }).slice(0, MOST_INSTRUCTIONS),
-    ...input === undefined || answer === undefined ? {} : { labels: inspectLabels(rows, columns, input, answer)! },
+    on: preview ? 'training' : 'source',
+    ...version === undefined ? {} : { version },
+    rows: rows.length, filtered: source.length - rows.length, columns,
+    instruction_count: count, rows_with_instructions: instructions,
+    ...options.rows === undefined ? {} : { shown: show(preview ? rows : [], options.rows) },
+    ...input === undefined || answer === undefined ? {} : { labels: inspectLabels(rows, columns, input, answer, preview) },
   }
 }

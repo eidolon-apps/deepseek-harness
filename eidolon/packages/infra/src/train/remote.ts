@@ -8,9 +8,12 @@ import type {} from '@deepseek-ai/dsh-session-persistence'
 import type { ProjectionSnapshot } from '@deepseek-ai/dsh-session-projection'
 import { Remote, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import type {} from '@deepseek-ai/dsh-working-directory'
-import type { EidolonTrainingSnapshot, EidolonTrainingSnapshotInput } from '../shared/training.ts'
+import type {
+  EidolonTrainingErrors, EidolonTrainingErrorsInput, EidolonTrainingSnapshot, EidolonTrainingSnapshotInput,
+} from '../shared/training.ts'
+import { Project } from './record.ts'
 import type { Runs } from './runs.ts'
-import { readTrainingView } from './view.ts'
+import { readSelfTestErrors, readTrainingView } from './view.ts'
 
 declare module '@deepseek-ai/cordis' {
   interface Context {
@@ -36,19 +39,36 @@ export class EidolonTraining extends TypertRemoteService {
    * @param runs - the training plugin's live progress reader.
    * @param maxViewBytes - maximum bytes to read from a single project record.
    */
-  constructor(ctx: Context, private readonly runs: Pick<Runs, 'progress'>, private readonly maxViewBytes: number) {
+  constructor(ctx: Context, private readonly runs: Pick<Runs, 'progress' | 'selfTest'>, private readonly maxViewBytes: number) {
     super(ctx, 'eidolonTraining')
   }
 
   /**
-   * Read the current brief and the requested run. Omit the run id to select the newest one.
-   * @param input - Session and optional project-local run id.
+   * Read a brief and its run. Unqualified requests open the latest project view.
+   * @param input - Session and optional project-bound selection.
    * @param signal - cancelled when the client releases this request.
    * @returns a read-only summary, or a state with no project data on denial, absence or read failure.
    */
   @Remote({ resources: { session: input => input.sessionId } })
   async snapshot(input: EidolonTrainingSnapshotInput, signal: AbortSignal): Promise<EidolonTrainingSnapshot> {
-    const { sessionId, runId } = input
+    return this.readProject(input, signal, project => readTrainingView(project, this.runs, input))
+  }
+
+  /**
+   * Read one page of wrong predictions after an explicit request for a completed local run.
+   * @param input - Session, exact project, version, run and page offset.
+   * @param signal - cancelled when the client releases this request.
+   * @returns self-test mistakes only, or a state without project data.
+   */
+  @Remote({ resources: { session: input => input.sessionId } })
+  async selfTestErrors(input: EidolonTrainingErrorsInput, signal: AbortSignal): Promise<EidolonTrainingErrors> {
+    return this.readProject(input, signal, project => readSelfTestErrors(project, this.runs, input, this.maxViewBytes))
+  }
+
+  private async readProject<T>(
+    input: EidolonTrainingSnapshotInput, signal: AbortSignal, read: (project: Project | undefined) => T,
+  ): Promise<T | { state: 'forbidden' | 'unavailable' | 'mismatch' }> {
+    const { sessionId, projectId, version, runId } = input
     const invocation = this.ctx.invocation
     if (invocation?.peer.principal.kind !== 'owner' || sessionId.trim() === ''
       || !this.ctx.remoteAccess.allows({ kind: 'session', id: sessionId })) return { state: 'forbidden' }
@@ -65,7 +85,10 @@ export class EidolonTraining extends TypertRemoteService {
       const projection = live === undefined ? stored : this.ctx.sessionProjections.getProjections(live, DIRECTORY_KEYS)
       const folder = directory(projection)
       if (folder === undefined) return { state: 'unavailable' }
-      return readTrainingView(folder, this.runs, this.maxViewBytes, runId)
+      if (projectId === undefined && (version !== undefined || runId !== undefined)) return { state: 'mismatch' }
+      const project = Project.read(folder, { localOnly: true, maxViewBytes: this.maxViewBytes })
+      if (projectId !== undefined && project?.viewId !== projectId) return { state: 'mismatch' }
+      return read(project)
     } catch (_readFailure) {
       // Session, filesystem and record diagnostics can contain local paths and private training data.
       return { state: 'unavailable' }

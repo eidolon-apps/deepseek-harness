@@ -21,16 +21,28 @@ it('packs everything the installed plugin reads', () => {
   expect(paths.filter(path => /^(tests|scripts|src|python\/eidolon_cli)\/|\.tsbuildinfo$/u.test(path))).toEqual([])
 })
 
-it('exposes the same cancellable snapshot on the Host and client, with no directory argument', () => {
-  const method = trainingRemote.methods['eidolonTraining/snapshot']
+it('exposes only cancellable summary and self-test reads, with no directory or acceptance arguments', () => {
+  const methods = [trainingRemote.methods['eidolonTraining/selfTestErrors'], trainingRemote.methods['eidolonTraining/snapshot']]
+  expect(Object.keys(trainingRemote.methods).sort()).toEqual(['eidolonTraining/selfTestErrors', 'eidolonTraining/snapshot'])
   expect(TYPERT).toMatchObject({
     package: trainingRemote.package,
     face: 'host',
-    invocations: [{ id: method.id, cancellation: { parameter: 'signal' }, parameters: [{ codec: { mode: 'strict' } }] }],
+    invocations: methods.map(method => ({ id: method.id, cancellation: { parameter: 'signal' }, parameters: [{ codec: { mode: 'strict' } }] })),
   })
-  const input = method.input({ strict: true }).create()
-  const session = { sessionId: 'demo', runId: 'run-2' }
-  expect(input.parse({ input: session })).toEqual({ input: session })
-  expect(() => input.parse({ input: { ...session, directory: '/another/project' } })).toThrow()
-  expect(() => input.parse({ input: { runId: 'run-1' } })).toThrow()
+  const session = { sessionId: 'demo' }
+  const target = { projectId: 'a'.repeat(64), runId: 'run-2', version: 1 }
+  for (const method of methods) {
+    const input = method.input({ strict: true }).create()
+    const page = method === trainingRemote.methods['eidolonTraining/selfTestErrors']
+    const request = { ...session, ...target, ...page ? { offset: 0 } : {} }
+    expect(input.parse({ input: request })).toEqual({ input: request })
+    for (const key of ['cwd', 'directory', 'file', 'acceptance', 'limit']) {
+      expect(() => input.parse({ input: { ...request, [key]: 'x' } })).toThrow()
+    }
+    expect(() => input.parse({ input: target })).toThrow()
+    if (!page) expect(input.parse({ input: session })).toEqual({ input: session })
+    else for (const key of Object.keys(request)) {
+      expect(() => input.parse({ input: { ...request, [key]: undefined } })).toThrow()
+    }
+  }
 })

@@ -4,6 +4,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { PreToolDecision } from '@deepseek-ai/dsh-tools'
 import type { Brief } from './brief.ts'
+import { TrainingError } from './error.ts'
 import { Project } from './record.ts'
 import type { Runs } from './runs.ts'
 
@@ -39,13 +40,9 @@ export function registerApproval(ctx: Context, runs: Runs, folderOf: (agent: Age
     const decision = await next()
     if (exec.name !== RUN_TOOL || decision.kind !== 'allow' || exec.agent === undefined) return decision
     const { version } = exec.arguments as { readonly version?: unknown }
-    let brief: Brief
-    try {
-      ({ brief } = runs.prepare(Project.open(folderOf(exec.agent)), Number(version)))
-    } catch (_notReady) {
-      // The tool fails with the same explanation, and there is nothing to approve.
-      return decision
-    }
+    const project = Project.read(folderOf(exec.agent))
+    if (project === undefined) throw new TrainingError('write the brief before starting training', 'BRIEF_NOT_READY')
+    const brief = runs.forApproval(project, Number(version), exec)
     const text = approvalText(brief)
     return { kind: 'ask', reason: text.en, displayReason: text }
   })

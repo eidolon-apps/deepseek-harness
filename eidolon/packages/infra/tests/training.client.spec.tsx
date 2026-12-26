@@ -13,11 +13,12 @@ import type { ResourceSnapshot } from '@deepseek-ai/dsh-client-resources/client'
 import type { ResourceProtocolMap } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { SessionEvent, SessionId } from '@deepseek-ai/dsh-session/types'
 import { RemoteError, type RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
+import { ErrorPages, errorsAddress, feedbackFor, type AppendFeedback } from '../src/client/feedback.ts'
 import { TrainingTab } from '../src/client/TrainingTab.tsx'
 import { trainingTurn, TrainingAction, type TrainingActionInjected } from '../src/client/TrainingAction.tsx'
 import { zh, en } from '../src/client/locales.ts'
 import { TrainingResources, trainingAddress } from '../src/client/resource.ts'
-import type { EidolonTrainingRunDetail, EidolonTrainingSnapshot } from '../src/shared/training.ts'
+import type { EidolonTrainingProjectId, EidolonTrainingRunDetail, EidolonTrainingSnapshot } from '../src/shared/training.ts'
 import type { clientModules } from './client-modules.ts'
 
 const page = vi.hoisted(() => ({ current: undefined as ReturnType<typeof clientModules> | undefined }))
@@ -25,15 +26,18 @@ vi.mock('@deepseek-ai/dsh-client-ui-primitives/client', async () => {
   const { clientModules } = await import('./client-modules.ts')
   const ui = clientModules('@deepseek-ai/dsh-client-ui-slots/client', '@deepseek-ai/dsh-client-ui-conversation/client',
     '@deepseek-ai/dsh-client-resources/client')
+  Object.defineProperty(ui.document.defaultView!, 'localStorage', { value: window.localStorage })
   page.current = ui
   return await ui.modules.import('@deepseek-ai/dsh-client-ui-primitives/client') as object
 })
 
 const SESSION = 'session/1' as SessionId
 const OTHER = 'session/2' as SessionId
+const projectId = 'a'.repeat(64) as EidolonTrainingProjectId
+const firstTarget = { projectId, runId: 'run-1', version: 1 }
 const ready = {
   state: 'ready',
-  project: { version: 3, standardVersion: 2, goal: 'Route support tickets', method: 'Fine-tune', train: 30, dev: 8, test: 12,
+  project: { id: projectId, latestVersion: 3, version: 3, standardVersion: 2, goal: 'Route support tickets', method: 'Fine-tune', train: 30, dev: 8, test: 12,
     versions: [3, 2, 1], gpus: 0, minutes: 12 },
   runs: [
     { id: 'run-2', version: 2, created: '2026-12-01T14:00:00Z', status: 'active' },
@@ -49,6 +53,8 @@ const historical: EidolonTrainingRunDetail = {
   baseline: { metric: 'manual', value: 100, of: 100, errors: 100, rows: 100, verdict: 'met', limits: [] },
   acceptanceUse: 1,
 }
+
+const previous = { ...ready, project: { ...ready.project, version: 1, goal: 'Original brief', minutes: 7 }, selected: historical }
 
 type View = ResourceSnapshot<ResourceProtocolMap['eidolon-training']>
 const live = (value: View['value']): View => ({ status: 'live', value, failure: undefined })
@@ -71,13 +77,15 @@ afterEach(() => {
 afterAll(async () => { await page.current?.dispose() })
 
 function renderTab(read: (address: string) => View, options: {
-  lang?: typeof zh; sessionId?: SessionId; directory?: string; revision?: number; visible?: boolean
+  page?: (address: string) => ResourceSnapshot<ResourceProtocolMap['eidolon-training-errors']>; append?: AppendFeedback
+  lang?: typeof zh; sessionId?: SessionId; directory?: string; revision?: number; visible?: boolean; params?: unknown
 } = {}) {
   const refresh = vi.fn()
   const props = {
-    sessionId: options.sessionId ?? SESSION, refresh, t: translate(options.lang ?? zh), useResource: read,
+    sessionId: options.sessionId ?? SESSION, refresh, t: translate(options.lang ?? zh), appendFeedback: options.append, retryPage: vi.fn(),
+    useResource: (address: string) => address.startsWith('dsh-resource://eidolon-training-errors/') ? options.page?.(address) : read(address),
     useProjection: (key: string) => key === 'workingDirectory' ? options.directory ?? '/first' : null,
-    useTabInfo: () => ({ tab: { visible: options.visible ?? true, navigation: { revision: options.revision ?? 1 } } }),
+    useTabInfo: () => ({ tab: { visible: options.visible ?? true, navigation: { revision: options.revision ?? 1, params: options.params } } }),
   } as ComponentProps<typeof TrainingTab>
   act(() => { root.render(<TrainingTab {...props} />) })
   return refresh
@@ -115,6 +123,29 @@ describe('Training page', () => {
     expect(container.textContent).not.toContain(zh.disconnected)
   })
 
+  it('honors repeated historical navigation and refuses foreign, removed and reused run identities', () => {
+    const params = { sessionId: SESSION, training: firstTarget }
+    const read = vi.fn((address: string) => live(address.endsWith('/run-1') ? previous : { ...ready, selected: latest }))
+    renderTab(read, { params })
+    expect(container.textContent).toContain('Original brief')
+    click(zh.current)
+    expect(container.textContent).toContain(ready.project.goal)
+    renderTab(read, { params, revision: 2 })
+    expect(container.textContent).toContain('Original brief')
+    read.mockClear()
+    renderTab(read, { params, sessionId: OTHER })
+    expect(read).not.toHaveBeenCalled()
+    expect(container.textContent).toContain(zh.mismatch)
+    renderTab(() => live({ ...previous, project: { ...previous.project, id: 'b'.repeat(64) as EidolonTrainingProjectId } }), { params, directory: '/moved' })
+    expect(container.textContent).toContain(zh.mismatch)
+    expect(container.textContent).not.toContain('Original brief')
+    renderTab(() => live({ state: 'mismatch' }), { params })
+    expect(container.textContent).toContain(zh.mismatch)
+    renderTab(() => live({ ...ready, runs: [] }), { revision: 3, params: { sessionId: SESSION, training: { projectId, version: 3 } } })
+    expect(container.textContent).toContain(zh.noVersionRun)
+    expect(container.textContent).toContain(ready.project.goal)
+  })
+
   it('combines only the sole matching condition with the main measure', () => {
     const main = { metric: 'miss', value: 8, verdict: 'missed' } as const
     const limit = { ...main, max: 5, isMain: true }
@@ -132,8 +163,8 @@ describe('Training page', () => {
     expect(display([limit, { ...limit, metric: 'manual', isMain: false }])).toContain('漏判率 8% · 上限 5%')
   })
 
-  it('selects a previous run, separates its limits from the newest brief, and resets on directory changes', () => {
-    const read = vi.fn((address: string) => live({ ...ready, selected: address.endsWith('/run-1') ? historical : latest }))
+  it('selects the matching brief for a historical run and resets on directory changes', () => {
+    const read = vi.fn((address: string) => live(address.endsWith('/run-1') ? previous : { ...ready, selected: latest }))
     const refresh = renderTab(read)
     expect(container.textContent).toContain('已用 0 秒')
     expect(container.textContent).toContain('最新任务书 · 第 3 版')
@@ -142,7 +173,9 @@ describe('Training page', () => {
     click('run-1', page.current?.document)
     expect(container.textContent).toContain('run-1 · 第 1 版')
     expect(container.textContent).toContain('时限 9 分钟')
-    expect(container.textContent).toContain('时限 12 分钟')
+    expect(container.textContent).toContain('时限 7 分钟')
+    expect(container.textContent).toContain('历史任务书 · 第 1 版')
+    expect(container.textContent).not.toContain(ready.project.goal)
     expect(container.textContent).toContain('0%（0/90）')
     expect(container.textContent).toContain('综合判定 · 未达标')
     expect(container.textContent).toContain('误报率 8% · 上限 5%')
@@ -150,7 +183,7 @@ describe('Training page', () => {
     expect(container.textContent).toContain(zh.baseline)
     expect(container.textContent).not.toContain('0/0')
     click(zh.refresh)
-    expect(refresh).toHaveBeenCalledWith(trainingAddress(SESSION, JSON.stringify(['/first', null]), 'run-1'))
+    expect(refresh).toHaveBeenCalledWith(trainingAddress(SESSION, JSON.stringify(['/first', null]), firstTarget))
     renderTab(read, { directory: '/second', lang: en })
     expect(read).toHaveBeenLastCalledWith(trainingAddress(SESSION, JSON.stringify(['/second', null])))
     expect(container.textContent).toContain('Training')
@@ -182,14 +215,14 @@ describe('Training resource', () => {
     const snapshot = vi.fn(async () => empty as RemoteResult<EidolonTrainingSnapshot>).mockImplementationOnce(() => result.promise)
     const source = new TrainingResources({ snapshot }, generation)
     const controller = new AbortController()
-    const stream = source.open(trainingAddress(SESSION, 'scope', 'run-1'), controller)[Symbol.asyncIterator]()
+    const stream = source.open(trainingAddress(SESSION, 'scope', firstTarget), controller)[Symbol.asyncIterator]()
     const first = stream.next()
     generation.set(undefined)
     result.resolve({ ok: true, value: ready })
     expect((await first).value).toEqual({ ok: true, value: { state: 'disconnected' } })
     generation.set({ id: 2, host: { home: '/new-home' } })
     expect((await stream.next()).value).toEqual(empty)
-    expect(snapshot).toHaveBeenLastCalledWith({ sessionId: SESSION, runId: 'run-1' }, expect.any(AbortSignal))
+    expect(snapshot).toHaveBeenLastCalledWith({ sessionId: SESSION, ...firstTarget }, expect.any(AbortSignal))
     controller.abort()
     expect((await stream.next()).done).toBe(true)
     expect(generation.listeners.size).toBe(0)
@@ -231,7 +264,7 @@ describe('Training resource', () => {
       status: 'running', output: { total: 0, earliest: 0 } }
     const change = stream.next()
     roster.set({ rows: { [OTHER]: [job], [SESSION]: [{ ...job, kind: 'bash' }] }, observed: {} })
-    source.refreshLatest(OTHER)
+    source.refreshFromChat(OTHER)
     await Promise.resolve()
     expect(snapshot).toHaveBeenCalledOnce()
     roster.set({ rows: { [SESSION]: [job] }, observed: {} })
@@ -244,13 +277,148 @@ describe('Training resource', () => {
     dispose()
     expect(release).toHaveBeenCalledOnce()
     expect(roster.listeners.size).toBe(0)
-    source.refreshLatest(SESSION)
+    source.refreshFromChat(SESSION)
     await stream.next()
     expect(snapshot).toHaveBeenCalledTimes(4)
     controller.abort()
     await stream.next()
   })
 })
+
+describe('Self-test review', () => {
+  const sample = (row: number) => ({ row, input: 'Sensitive input', right: 'Original label', model: 'Wrong guess', confidence: 0.4 })
+  const page = (offset: number) => ({
+    state: 'ready' as const, total: 11, offset,
+    rows: offset ? [sample(86)] : Array.from({ length: 10 }, (_, n) => sample(n + 3)),
+  })
+
+  it('loads only after a click, pages, previews, retries and never copies examples to a draft', async () => {
+    const readPage = vi.fn((address: string) => ({
+      status: 'live' as const, failure: undefined, value: page(address.endsWith('/10') ? 10 : 0),
+    }))
+    const append = vi.fn<AppendFeedback>().mockResolvedValueOnce('blocked').mockResolvedValue('added')
+    const params = { sessionId: SESSION, training: firstTarget }
+    renderTab(() => live(previous), { params, page: readPage, append })
+    expect(readPage).not.toHaveBeenCalled()
+    click(zh.showErrors)
+    expect(readPage).toHaveBeenLastCalledWith(errorsAddress(SESSION, firstTarget, 0))
+    expect(container.textContent).toContain('置信度 40%')
+    const pick = () => { act(() => { container.querySelector<HTMLInputElement>('input[type=checkbox]')?.click() }) }
+    pick()
+    click(zh.next)
+    expect(readPage).toHaveBeenLastCalledWith(errorsAddress(SESSION, firstTarget, 10))
+    pick()
+    expect(container.textContent).toContain('源表第 3, 86 条')
+    const box = container.querySelector('textarea')!
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')?.set?.call(box, '分开处理撤回的请求')
+      box.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    expect(append).not.toHaveBeenCalled()
+    await act(async () => { click(zh.append) })
+    expect(container.textContent).toContain(zh.draftBlocked)
+    expect(box.value).toBe('分开处理撤回的请求')
+    await act(async () => { click(zh.append) })
+    const { target, offset, prompt, selected } = append.mock.calls[1]![0]
+    expect(selected).toEqual([{ row: 3, offset: 0 }, { row: 86, offset: 10 }])
+    expect(target).toEqual(firstTarget)
+    expect(offset).toEqual(10)
+    expect(prompt).toMatchInlineSnapshot(`
+      "请核对第 1 版任务书的 run-1 自测错例（源表第 3, 86 条，不含表头）。我的纠正建议是
+      分开处理撤回的请求
+      请先和我确认下一版规则，或另存一份修正后的数据。保留原表，训练前请先征求确认。"
+    `)
+    for (const secret of ['Sensitive input', 'Original label', 'Wrong guess', '/first', projectId]) {
+      expect(prompt).not.toContain(secret)
+    }
+    expect(container.textContent).toContain(zh.added)
+    click(zh.append)
+    expect(append).toHaveBeenCalledTimes(2)
+    renderTab(() => ({ ...live(previous), status: 'failed' }), { params, page: readPage, append })
+    expect(container.textContent).not.toContain('Sensitive input')
+    expect(container.textContent).not.toContain(zh.showErrors)
+  })
+
+  it('binds temporary pages to the run and cancels an abandoned read', async () => {
+    const pending = Promise.withResolvers<RemoteResult<ResourceProtocolMap['eidolon-training-errors']>>()
+    const read = vi.fn(() => pending.promise)
+    const pages = new ErrorPages({ selfTestErrors: read })
+    const controller = new AbortController()
+    const stream = pages.open(errorsAddress(SESSION, firstTarget, 10), controller)[Symbol.asyncIterator]()
+    const frame = stream.next()
+    expect(read).toHaveBeenCalledWith({ sessionId: SESSION, ...firstTarget, offset: 10 }, controller.signal)
+    controller.abort()
+    pending.resolve({ ok: true, value: page(10) })
+    expect((await frame).done).toBe(true)
+  })
+
+  it('appends through the published Conversation input even with its editor unmounted, never against a replaced Session', async () => {
+    const lib = await pageModule()
+    const ctx = new Context()
+    const generation = connection()
+    const mounted = observable<SessionId | undefined>(SESSION)
+    const held = observable({ status: 'live', value: page(0) })
+    const selfTestErrors = vi.fn(async ({ offset }: { offset: number }):
+      Promise<RemoteResult<ResourceProtocolMap['eidolon-training-errors']>> => ({ ok: true, value: page(offset) }))
+    const session = {
+      ...observable({ openState: 'open', sessionId: SESSION, removed: false, subagent: null }),
+      sessionId: SESSION, projections: { faceOf: () => observable(undefined) },
+    }
+    const current = { ctx, sessionId: SESSION, session, eventSource: observable({ entries: [] }) }
+    let binding: typeof current | undefined = current
+    const noop = () => () => {}
+    ctx.provide('remote', { eidolonTraining: { selfTestErrors } })
+    ctx.provide('resources', { source: () => held })
+    ctx.provide('sidebarRight', { mounted })
+    ctx.provide('sessions', {
+      sessionOf: () => session, binding: () => binding, retainInfo: () => observable({ retainedBy: { mainView: 1 } }),
+      list: observable({ byId: {} }),
+    })
+    ctx.provide('slots', { registerFactory: noop, inject: noop, subscribe: noop, entries: () => [] })
+    ctx.provide('uiSession', { provide: noop })
+    ctx.provide('locale', { register: noop, bind: () => String, subscribe: noop })
+    ctx.provide('configForms', { get: () => undefined, developerTools: { enabled: observable(false) } })
+    try {
+      lib.apply(ctx, { maxConcurrentFileUploads: observable(1) } as unknown as Parameters<typeof lib.apply>[1])
+      await vi.waitFor(() => { expect(ctx.get('conversation')).toBeDefined() })
+      const input = ctx.get('conversation')!.input
+      const editor = input.for(ctx)
+      editor.setDraft('Existing draft')
+      const add = feedbackFor(ctx, SESSION, generation)
+      const append = (prompt: string) => add({ prompt, target: firstTarget, recordAddress: 'record', offset: 0,
+        selected: [{ row: 3, offset: 0 }, { row: 86, offset: 10 }] })
+      expect(await append('Feedback')).toBe('added')
+      expect(editor.state.getSnapshot().draft).toBe('Existing draft\nFeedback')
+      expect(await append('Feedback')).toBe('duplicate')
+      mounted.set(OTHER)
+      expect(await append('Wrong session')).toBe('blocked')
+      mounted.set(SESSION)
+      const inFlight = append('Stale generation')
+      binding = { ...current }
+      expect(await inFlight).toBe('blocked')
+      selfTestErrors.mockResolvedValueOnce({ ok: true, value: { state: 'mismatch' } })
+      expect(await append('Wrong project')).toBe('mismatch')
+      selfTestErrors.mockResolvedValueOnce({ ok: true, value: page(0) })
+        .mockResolvedValueOnce({ ok: true, value: { ...page(10), rows: [sample(72)] } })
+      expect(await append('Changed record')).toBe('mismatch')
+      selfTestErrors.mockResolvedValueOnce({ ok: true, value: { state: 'unavailable' } })
+      expect(await append('Changed table')).toBe('errorsFailed')
+      const closed = append('Closed tab')
+      held.set({ ...held.getSnapshot() })
+      expect(await closed).toBe('blocked')
+      binding = undefined
+      expect(await append('Lost session')).toBe('blocked')
+      expect(editor.state.getSnapshot().draft).toBe('Existing draft\nFeedback')
+    } finally {
+      await ctx.fiber.dispose()
+    }
+  })
+})
+
+async function pageModule() {
+  return await page.current?.modules.import('@deepseek-ai/dsh-client-ui-conversation/client') as
+    typeof import('@deepseek-ai/dsh-client-ui-conversation/client')
+}
 
 it('publishes an action on a successful training turn through live updates and replay', async () => {
   const lib = await page.current?.modules.import('@deepseek-ai/dsh-client-ui-conversation/client') as
@@ -271,8 +439,8 @@ it('publishes an action on a successful training turn through live updates and r
   })
   const call = (seq: number, callId: string, name: string) =>
     at(seq, 'tool/call', { turn: 1, step: 1, name, callId, arguments: '{}' })
-  const result = (seq: number, callId: string, isError = false) => at(seq, 'tool/result', {
-    turn: 1, step: 1, message: { id: 'result-' + callId, role: 'tool', source: { kind: 'tool', callId }, isError, content: [] },
+  const result = (seq: number, callId: string, isError = false, meta?: unknown) => at(seq, 'tool/result', {
+    turn: 1, meta, step: 1, message: { id: 'result-' + callId, role: 'tool', source: { kind: 'tool', callId }, isError, content: [] },
   })
   const earlier = [
     at(1, 'turn/start', { turn: 1 }), call(2, 'train', 'train_run'), result(3, 'train', true),
@@ -302,6 +470,47 @@ it('publishes an action on a successful training turn through live updates and r
     model.flush()
     view()
     expect(container.textContent).toBe(zh.open)
+
+    const inspections = [
+      at(1, 'turn/start', { turn: 1 }), call(2, 'legacy', 'train_inspect'), result(3, 'legacy'),
+      call(4, 'stats', 'train_inspect'), result(5, 'stats', false, null), call(6, 'preview', 'train_inspect'),
+    ]
+    model.replaceWindow(inspections, false)
+    model.flush()
+    view()
+    expect(container.textContent).toBe('')
+    const brief = { projectId, version: 2 }
+    const preview = result(7, 'preview', false, { eidolonTraining: brief })
+    model.append(preview)
+    model.flush()
+    view()
+    expect(container.textContent).toBe('查看第 2 版任务书')
+    click('查看第 2 版任务书')
+    expect(openTraining).toHaveBeenLastCalledWith(brief)
+    model.replaceWindow([...inspections, preview], false)
+    model.flush()
+    view()
+    expect(container.textContent).toBe('查看第 2 版任务书')
+
+    const exact = { eidolonTraining: { ...firstTarget, ignored: 'not for display' } }
+    const linked = [...earlier, result(7, 'brief', false, exact), call(8, 'inspect', 'train_status'), result(9, 'inspect', false, exact)]
+    model.replaceWindow(linked, false)
+    model.flush()
+    view()
+    expect(container.textContent).toBe('查看 run-1 · 第 1 版')
+    click('run-1')
+    expect(openTraining).toHaveBeenLastCalledWith(firstTarget)
+    model.append(call(10, 'next', 'train_brief'))
+    model.append(result(11, 'next', false, { eidolonTraining: { projectId, version: 3 } }))
+    model.flush()
+    view()
+    click('查看训练记录（2）')
+    click('查看第 3 版任务书', page.current?.document)
+    expect(openTraining).toHaveBeenLastCalledWith({ projectId, version: 3 })
+    model.replaceWindow([...earlier, result(7, 'brief', false, { eidolonTraining: { version: 1, runId: 'run-1' } })], false)
+    model.flush()
+    view()
+    expect(container.textContent).toBe('')
   } finally {
     await ctx.fiber.dispose()
   }
@@ -351,6 +560,7 @@ it('tracks the active Host training plugin and clears even a held tab on hot dis
   ctx.provide('sidebarRight', { openTabIn })
   ctx.provide('connection', { generation: connection() })
   ctx.provide('uiSession', {})
+  ctx.provide('sessions', {})
   ctx.provide('uiConversation', { events: { register: () => unregisterTurn } })
   ctx.provide('locale', { register: () => unregisterLocale, bind: () => translate(zh) })
   ctx.provide('slots', {
@@ -386,6 +596,8 @@ it('tracks the active Host training plugin and clears even a held tab on hot dis
     expect(slots.has('tool.call.toolview')).toBe(false)
     slots.get('conversation.chat.turnTail')?.inject?.(SESSION).openTraining()
     expect(openTabIn).toHaveBeenCalledWith(SESSION, tab?.kind)
+    slots.get('conversation.chat.turnTail')?.inject?.(SESSION).openTraining(firstTarget)
+    expect(openTabIn).toHaveBeenLastCalledWith(SESSION, tab?.kind, { params: { sessionId: SESSION, training: firstTarget } })
     expect(remote.snapshot).not.toHaveBeenCalled()
     const source = ctx.resources.source(trainingAddress(SESSION, 'directory'))
     const release = source.subscribe(() => {})

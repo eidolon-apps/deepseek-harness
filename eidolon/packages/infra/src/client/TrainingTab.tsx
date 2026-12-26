@@ -1,4 +1,4 @@
-/** Read-only Session workspace for local training records. */
+/** Session workspace for training records and user-authored draft feedback. */
 import { useState } from 'react'
 import {
   Button, FailureNotice, IconChevronDownOutlineRegular, IconGaugeOutlineRegular, IconLoadingOutlineRegular,
@@ -7,15 +7,17 @@ import {
 import type {} from '@deepseek-ai/dsh-client-ui-session/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
-import type { EidolonTrainingProject, EidolonTrainingReport, EidolonTrainingRun, EidolonTrainingRunDetail } from '../shared/training.ts'
+import type { EidolonTrainingProject, EidolonTrainingReport, EidolonTrainingRun, EidolonTrainingRunDetail, EidolonTrainingTarget } from '../shared/training.ts'
 import type {} from '@deepseek-ai/dsh-working-directory/types'
 import type { NS } from './locales.ts'
+import { ErrorReview, type ReviewActions } from './ErrorReview.tsx'
+import { matchesTarget, navigationTarget, targetKey } from './target.ts'
 import { trainingAddress } from './resource.ts'
 import css from './TrainingTab.module.css'
 
 type Copy = PropsLocale<typeof NS>
 /** Requests another snapshot of an already-held address. */
-export interface TrainingInjected {
+export interface TrainingInjected extends ReviewActions {
   refresh(address: string): void
 }
 
@@ -44,7 +46,7 @@ function Limits({ limits, t }: Copy & { limits: Pick<EidolonTrainingProject, 'mi
 function Brief({ project, t }: Copy & { project: EidolonTrainingProject }) {
   const { version, standardVersion, goal, method, train, dev, test } = project
   return <section className={css.group}>
-    <h3 className={css.heading}>{t('brief', { version })}</h3>
+    <h3 className={css.heading}>{t(version === project.latestVersion ? 'brief' : 'historical', { version })}</h3>
     <div className={css.goal}>{goal}</div>
     {method && <div><span className={css.label}>{t('method')}</span> {method}</div>}
     <div className={css.label}>{t('standard', { version: standardVersion })}</div>
@@ -98,15 +100,15 @@ function RunDetails({ run, t }: Copy & { run: EidolonTrainingRunDetail }) {
     {acceptance && <Report label={t('acceptance')} report={acceptance} t={t} />}
     {!acceptance && <div className={css.label}>{t('noReport')}</div>}
     {acceptanceUse !== undefined && <div className={css.label}>{t('acceptanceUse', { count: acceptanceUse })}</div>}
-    {selfTest && <Report label={t('selfTest')} report={selfTest} t={t} />}
     {baseline && <Report label={t('baseline')} report={baseline} t={t} />}
+    {selfTest && <Report label={t('selfTest')} report={selfTest} t={t} />}
   </>
 }
 
 function RunMenu({ runs, selected, choose, t }: Copy & {
   runs: readonly EidolonTrainingRun[]
   selected: EidolonTrainingRun | undefined
-  choose: (runId: string | undefined) => void
+  choose: (run: EidolonTrainingRun) => void
 }) {
   const [open, setOpen] = useState(false)
   const label = selected ? t('run', { id: selected.id, version: selected.version }) : t('select')
@@ -114,7 +116,11 @@ function RunMenu({ runs, selected, choose, t }: Copy & {
     selectedId={selected?.id} items={runs.map(({ id, version, status }) => ({
       id, label: t('choice', { id, version, status: statusLabel(status, t) }),
     }))}
-    onSelect={id => { setOpen(false); choose(id === runs[0]?.id ? undefined : id) }}
+    onSelect={id => {
+      setOpen(false)
+      const run = runs.find(item => item.id === id)
+      if (run) choose(run)
+    }}
     anchor={<Button size="sm" variant="outline" onClick={() => { setOpen(value => !value) }}
       aria-haspopup="menu" aria-expanded={open}>
       {label}<IconChevronDownOutlineRegular size={14} />
@@ -135,38 +141,54 @@ export function TrainingTitle({ t }: PropsRuntime<'sidebar.right.pane.tab.title'
  * @param props - Session scope, resource hook, manual refresh and locale.
  * @returns the current workspace, or nothing in a hidden tab.
  */
-export function TrainingTab({ useTabInfo, useProjection, sessionId, useResource, refresh, t }: Props) {
+export function TrainingTab({ useTabInfo, useProjection, sessionId, useResource, refresh, retryPage, appendFeedback, t }: Props) {
   const { tab } = useTabInfo()
   const directory = useProjection('workingDirectory')
   const host = useProjection('workingDirectoryHost')
   if (!tab.visible) return null
   const scope = JSON.stringify([directory, host])
-  return <TrainingWorkspace key={JSON.stringify([sessionId, scope])} directory={scope} revision={tab.navigation.revision}
-    sessionId={sessionId} useResource={useResource} refresh={refresh} t={t} />
+  const { params, revision } = tab.navigation
+  return <TrainingWorkspace key={JSON.stringify([sessionId, scope, revision])} directory={scope}
+    initial={navigationTarget(sessionId, params)} sessionId={sessionId} useResource={useResource} refresh={refresh}
+    retryPage={retryPage} appendFeedback={appendFeedback} t={t} />
 }
 
-/**
- * Resolve the brief and the selected run from a single Session-scoped snapshot.
- * @param props - framework hooks and the action bound by the tab.
- * @returns the current read state or the project records.
- */
-function TrainingWorkspace({ directory, revision, sessionId, useResource, refresh, t }:
-  Pick<Props, 'sessionId' | 'useResource' | 'refresh' | 't'> & { directory: string; revision: number }) {
-  const [selection, select] = useState<{ runId: string | undefined; revision: number }>()
-  const runId = selection?.revision === revision ? selection.runId : undefined
-  const choose = (id: string | undefined) => { select({ runId: id, revision }) }
-  const address = trainingAddress(sessionId, directory, runId)
+type WorkspaceProps = Pick<Props, 'sessionId' | 'useResource' | 't'> & TrainingInjected & { directory: string }
+type Selection = EidolonTrainingTarget | undefined
+
+function TrainingWorkspace({ initial, ...props }: WorkspaceProps & { initial: Selection | null }) {
+  const [target, select] = useState(initial)
+  const current = () => { select(undefined) }
+  if (target === null) return <Mismatch t={props.t} current={current} />
+  return <RecordView {...props} target={target} choose={select} current={current} />
+}
+
+function Mismatch({ t, current }: Copy & { current(): void }) {
+  return <div className={css.center}>
+    <FailureNotice message={t('mismatch')} role="status" />
+    <Button size="sm" variant="outline" onClick={current}>{t('current')}</Button>
+  </div>
+}
+
+/** Resolve the matching brief and run together. Never fall back across projects or versions. */
+function RecordView({ directory, target, sessionId, useResource, refresh, retryPage, appendFeedback, t, current, choose }:
+  WorkspaceProps & { target: Selection; current(): void; choose(target: EidolonTrainingTarget): void }) {
+  const address = trainingAddress(sessionId, directory, target)
   const { value, status } = useResource<'eidolon-training'>(address)
   const reload = () => { refresh(address) }
   if (status === 'loading') return <div className={css.center} role="status" aria-label={t('loading')}>
     <IconLoadingOutlineRegular className={css.spinner} size={20} />
   </div>
+  const wrongTarget = target && value?.state === 'ready' && !matchesTarget(target, value)
+  if (value?.state === 'mismatch' || (target && value?.state === 'empty') || wrongTarget) {
+    return <Mismatch t={t} current={current} />
+  }
   if (!value || (status === 'failed' && value.state !== 'ready') || value.state === 'unavailable' || value.state === 'forbidden' || value.state === 'disconnected') {
     const message = value && status !== 'failed' ? t(value.state) : t('failed')
     return <div className={css.center}>
       <FailureNotice message={message} retryLabel={t('retry')} onRetry={reload}
         retryDisabled={value?.state === 'disconnected'} />
-      {runId !== undefined && <Button size="sm" onClick={() => { choose(undefined) }}>{t('latest')}</Button>}
+      {target && <Button size="sm" onClick={current}>{t('current')}</Button>}
     </div>
   }
   if (value.state !== 'ready') return <div className={css.center}>
@@ -176,6 +198,9 @@ function TrainingWorkspace({ directory, revision, sessionId, useResource, refres
     <Button size="sm" variant="outline" onClick={reload}>{t('refresh')}</Button>
   </div>
   const { project, runs, selected } = value
+  const review = status === 'live' && selected?.selfTest
+    ? { projectId: project.id, version: selected.version, runId: selected.id }
+    : undefined
   return <div className={css.pane}>
     {status === 'failed' && <FailureNotice message={t('stale')} retryLabel={t('retry')} onRetry={reload} />}
     <section className={css.group}>
@@ -183,13 +208,15 @@ function TrainingWorkspace({ directory, revision, sessionId, useResource, refres
         <h3 className={css.heading}>{t('runs')}</h3>
         <Button size="sm" icon={<IconRefreshOutlineRegular size={14} />} onClick={reload}>{t('refresh')}</Button>
       </div>
-      {runs.length === 0 && <div className={css.label}>{t('noRuns')}</div>}
-      {runs.length > 0 && <div className={css.row}>
-        <RunMenu runs={runs} selected={selected} choose={choose} t={t} />
-        {runId !== undefined && <Button size="sm" onClick={() => { choose(undefined) }}>{t('latest')}</Button>}
+      {(runs.length > 0 || target) && <div className={css.row}>
+        {runs.length > 0 && <RunMenu runs={runs} selected={selected} t={t}
+          choose={run => { choose({ projectId: project.id, runId: run.id, version: run.version }) }} />}
+        {target && <Button size="sm" onClick={current}>{t('current')}</Button>}
       </div>}
       {selected && <RunDetails run={selected} t={t} />}
-      {!selected && runs.length > 0 && <div role="status">{t('missing')}</div>}
+      {review && <ErrorReview key={targetKey(review)} recordAddress={address} sessionId={sessionId} target={review} useResource={useResource}
+        retryPage={retryPage} appendFeedback={appendFeedback} t={t} />}
+      {!selected && <div className={css.label} role="status">{t(target ? 'noVersionRun' : 'noRuns')}</div>}
     </section>
     <Brief project={project} t={t} />
   </div>

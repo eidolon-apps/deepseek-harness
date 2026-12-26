@@ -8,7 +8,8 @@ import type { ResourceOpenContext, ResourceProvider } from '@deepseek-ai/dsh-cli
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
 import type {} from '@eidolon-apps/dsh-infra/remote'
-import type { EidolonTrainingSnapshot, EidolonTrainingSnapshotInput } from '../shared/training.ts'
+import type { EidolonTrainingSnapshot, EidolonTrainingSnapshotInput, EidolonTrainingTarget } from '../shared/training.ts'
+import { readTarget, targetKey } from './target.ts'
 
 type TrainingValue = EidolonTrainingSnapshot | { readonly state: 'disconnected' }
 type Roster = Pick<IJobs, 'state' | 'watchRows'>
@@ -24,25 +25,31 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
  * Address the latest run or a specific run in the tab's own Session.
  * @param sessionId - Session from the Sidebar slot.
  * @param directory - local cache partition only. The Host resolves the actual directory.
- * @param runId - selected historical run, absent for the latest run.
+ * @param target - bound brief or run, absent for the current workspace.
  * @returns the resource address.
  */
-export function trainingAddress(sessionId: SessionId, directory: string, runId?: string): string {
+export function trainingAddress(sessionId: SessionId, directory: string, target?: EidolonTrainingTarget): string {
   const base = PREFIX + encodeURIComponent(sessionId) + '/' + encodeURIComponent(directory)
-  return runId === undefined ? base : base + '/' + encodeURIComponent(runId)
+  return target ? base + '/' + targetKey(target) : base
 }
 
 function parseAddress(address: string): EidolonTrainingSnapshotInput | undefined {
   if (!address.startsWith(PREFIX)) return undefined
-  const [session, directory, run, extra] = address.slice(PREFIX.length).split('/')
-  if (!session || !directory || run === '' || extra !== undefined || /[?#]/u.test(address)) return undefined
+  const [session, directory, projectId, version, runId, extra] = address.slice(PREFIX.length).split('/')
+  if (!session || !directory || extra !== undefined || /[?#]/u.test(address)) return undefined
   try {
     const sessionId = decodeURIComponent(session) as SessionId
-    if (run === undefined) return { sessionId }
-    return { sessionId, runId: decodeURIComponent(run) }
+    if (projectId === undefined) return { sessionId }
+    if (!version || !/^[1-9]\d*$/u.test(version)) return
+    const target = readTarget({ projectId, version: Number(version), ...runId === undefined ? {} : { runId } })
+    return target && { sessionId, ...target }
   } catch (_invalidEncoding) {
     return undefined
   }
+}
+
+function chatEvent(sessionId: SessionId, target?: EidolonTrainingTarget): string {
+  return 'chat:' + JSON.stringify([sessionId, target ? targetKey(target) : null])
 }
 
 /** The shared Jobs roster signals changes. Its output and progress strings never supply the tab's data. */
@@ -72,7 +79,7 @@ export class TrainingResources implements ResourceProvider<'eidolon-training'> {
   private roster?: Roster
 
   constructor(
-    private readonly remote: Context['remote']['eidolonTraining'],
+    private readonly remote: Pick<Context['remote']['eidolonTraining'], 'snapshot'>,
     private readonly connection: ConnectionGenerationState,
   ) {}
 
@@ -95,9 +102,9 @@ export class TrainingResources implements ResourceProvider<'eidolon-training'> {
     this.updates.dispatchEvent(new Event(address))
   }
 
-  /** @param sessionId - refresh any already-open current brief when navigating from chat. */
-  refreshLatest(sessionId: SessionId): void {
-    this.updates.dispatchEvent(new Event('latest:' + sessionId))
+  /** Refresh an already-open record when chat navigates to it again. */
+  refreshFromChat(sessionId: SessionId, target?: EidolonTrainingTarget): void {
+    this.updates.dispatchEvent(new Event(chatEvent(sessionId, target)))
   }
 
   async *open(address: string, { signal }: ResourceOpenContext): AsyncIterable<RemoteResult<TrainingValue>> {
@@ -130,7 +137,8 @@ export class TrainingResources implements ResourceProvider<'eidolon-training'> {
     })
     signal.addEventListener('abort', refresh, { once: true })
     this.updates.addEventListener(address, refresh, { signal })
-    if (input.runId === undefined) this.updates.addEventListener('latest:' + input.sessionId, refresh, { signal })
+    const chat = chatEvent(input.sessionId, readTarget(input))
+    this.updates.addEventListener(chat, refresh, { signal })
     this.updates.addEventListener('jobs', bind, { signal })
     try {
       while (!signal.aborted) {
@@ -151,7 +159,7 @@ export class TrainingResources implements ResourceProvider<'eidolon-training'> {
       release?.()
       signal.removeEventListener('abort', refresh)
       this.updates.removeEventListener(address, refresh)
-      this.updates.removeEventListener('latest:' + input.sessionId, refresh)
+      this.updates.removeEventListener(chat, refresh)
       this.updates.removeEventListener('jobs', bind)
     }
   }

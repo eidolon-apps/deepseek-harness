@@ -1,15 +1,30 @@
 /** Read-only training summaries shared by the Host and its Session workspace. */
 
+import type { Branded } from '@deepseek-ai/dsh-brand'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 
-/** Omit runId to read the latest run. The Host resolves the directory from the Session. */
-export interface EidolonTrainingSnapshotInput {
-  readonly sessionId: SessionId
+/** Identifies this project's record in its original directory without exposing a filesystem path. */
+export type EidolonTrainingProjectId = Branded<'EidolonTrainingProjectId'>
+
+/** Destination attached to a successful tool's presentation metadata. */
+export interface EidolonTrainingTarget {
+  readonly projectId: EidolonTrainingProjectId
+  readonly version: number
   readonly runId?: string
 }
 
-/** Latest brief, row counts after filtering, and version numbers in descending order. */
+/** An unqualified request opens the current project. Historical selections require its exact projectId. */
+export interface EidolonTrainingSnapshotInput {
+  readonly sessionId: SessionId
+  readonly projectId?: EidolonTrainingProjectId
+  readonly version?: number
+  readonly runId?: string
+}
+
+/** Selected brief, row counts after filtering, and all version numbers in descending order. */
 export interface EidolonTrainingProject {
+  readonly id: EidolonTrainingProjectId
+  readonly latestVersion: number
   readonly version: number
   readonly standardVersion: number
   readonly versions: readonly number[]
@@ -67,10 +82,38 @@ export interface EidolonTrainingRunDetail extends EidolonTrainingRun {
 
 /** Newest runs first. No selection when the project has no such run. */
 export type EidolonTrainingSnapshot =
-  | { readonly state: 'empty' | 'forbidden' | 'unavailable' }
+  | { readonly state: 'empty' | 'forbidden' | 'unavailable' | 'mismatch' }
   | {
     readonly state: 'ready'
     readonly project: EidolonTrainingProject
     readonly runs: readonly EidolonTrainingRun[]
     readonly selected?: EidolonTrainingRunDetail
+  }
+
+/** A page of self-test errors from a specific run. The first page starts at zero. */
+export interface EidolonTrainingErrorsInput {
+  readonly sessionId: SessionId
+  readonly projectId: EidolonTrainingProjectId
+  readonly version: number
+  readonly runId: string
+  readonly offset: number
+}
+
+/** One wrong self-test prediction. Row numbers start at one after the table header. */
+export interface EidolonTrainingErrorRow {
+  readonly row: number
+  readonly input: string
+  readonly right: string
+  readonly model: string
+  readonly confidence?: number
+}
+
+/** A temporary page of up to ten mistakes, excluding examples sent for manual review. */
+export type EidolonTrainingErrors =
+  | { readonly state: 'forbidden' | 'unavailable' | 'mismatch' }
+  | {
+    readonly state: 'ready'
+    readonly total: number
+    readonly offset: number
+    readonly rows: readonly EidolonTrainingErrorRow[]
   }

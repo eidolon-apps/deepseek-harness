@@ -1,4 +1,4 @@
-/** Optional read-only Training page for the existing right Sidebar. */
+/** Optional Training page for the existing right Sidebar. */
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-api-remote-access/client'
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
@@ -9,6 +9,7 @@ import { IconGaugeOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/c
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
 import trainingRemote from '@eidolon-apps/dsh-infra/remote'
+import { ErrorPages, feedbackFor } from './feedback.ts'
 import { TrainingAction, trainingTurn, type TrainingActionInjected } from './TrainingAction.tsx'
 import { TrainingTab, TrainingTitle, type TrainingInjected } from './TrainingTab.tsx'
 import { en, NS, zh } from './locales.ts'
@@ -65,7 +66,7 @@ function followTraining(ctx: Context): void {
       return
     }
     ui ??= ctx.inject([
-      'remote', 'remote:eidolonTraining', 'resources', 'slots', 'locale', 'uiSession', 'sidebarRightTabs',
+      'remote', 'remote:eidolonTraining', 'resources', 'slots', 'locale', 'uiSession', 'sessions', 'sidebarRightTabs', 'sidebarRight',
     ], scope => { register(scope, connection) })
   }
   const refresh = () => { void check().catch((error: unknown) => { ctx.logger.warn(error) }) }
@@ -79,6 +80,8 @@ function followTraining(ctx: Context): void {
 
 function register(ctx: Context, connection: ConnectionHandle): void {
   const source = new TrainingResources(ctx.remote.eidolonTraining, connection.generation)
+  const pages = new ErrorPages(ctx.remote.eidolonTraining)
+  ctx.effect(() => ctx.resources.register(pages), 'eidolon: self-test errors')
   ctx.effect(() => ctx.resources.register(source), 'eidolon: training snapshots')
   ctx.inject(['jobs'], scope => { scope.effect(() => source.watch(scope.jobs), 'eidolon: training job updates') })
   ctx.effect(() => ctx.locale.register(NS, { zh, en }), 'eidolon: training dictionaries')
@@ -90,7 +93,11 @@ function register(ctx: Context, connection: ConnectionHandle): void {
   }), 'eidolon: training tab')
   ctx.effect(() => ctx.slots.inject('sidebar.right.pane.tab', () => ctx.slots.register({
     name: 'sidebar.right.pane.tab', key: ID, locale: NS,
-    inject: (): TrainingInjected => ({ refresh: address => { source.refresh(address) } }),
+    inject: (sessionId): TrainingInjected => ({
+      refresh: address => { source.refresh(address) },
+      retryPage: address => { pages.retry(address) },
+      appendFeedback: feedbackFor(ctx, sessionId, connection.generation),
+    }),
   }, TrainingTab)), 'eidolon: training workspace')
   ctx.effect(() => ctx.slots.inject('sidebar.right.pane.tab.title', () => ctx.slots.register({
     name: 'sidebar.right.pane.tab.title', key: ID, locale: NS,
@@ -101,9 +108,10 @@ function register(ctx: Context, connection: ConnectionHandle): void {
     scope.effect(() => scope.slots.inject('conversation.chat.turnTail', () => scope.slots.register({
       name: 'conversation.chat.turnTail', id: ID, locale: NS,
       inject: (sessionId): TrainingActionInjected => ({
-        openTraining: () => {
-          source.refreshLatest(sessionId)
-          sidebar.openTabIn(sessionId, KIND)
+        openTraining: training => {
+          source.refreshFromChat(sessionId, training)
+          if (training) sidebar.openTabIn(sessionId, KIND, { params: { sessionId, training } })
+          else sidebar.openTabIn(sessionId, KIND)
         },
       }),
     }, TrainingAction)), 'eidolon: open training from chat')

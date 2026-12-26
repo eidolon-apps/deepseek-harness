@@ -76,6 +76,50 @@
   border: 0.5px solid var(--dsw-alias-border-l3);
 }
 
+.examples {
+  max-height: min(40vh, 360px);
+  overflow: auto;
+  padding: 0 8px;
+  border: 0.5px solid var(--dsw-alias-border-l3);
+  border-radius: var(--dsw-radius-md);
+}
+
+.example,
+.editor {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.example {
+  padding: 10px 0;
+}
+
+.example + .example {
+  border-top: 0.5px solid var(--dsw-alias-border-l3);
+}
+
+.editor textarea {
+  box-sizing: border-box;
+  width: 100%;
+  resize: vertical;
+  padding: 8px 10px;
+  border: 0.5px solid var(--dsw-alias-border-l4);
+  border-radius: var(--dsw-radius-md);
+  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-bg-layer-1);
+  font: inherit;
+}
+
+.editor textarea:focus-visible {
+  outline: 1px solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: 1px;
+}
+
+.editor textarea::placeholder {
+  color: var(--dsw-alias-label-secondary);
+}
+
 @media (prefers-reduced-motion: no-preference) {
   .spinner { animation: spin 1s linear infinite; }
 }

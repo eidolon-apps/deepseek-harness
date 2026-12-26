@@ -15,12 +15,14 @@ const sha256 = z.string().regex(/^[0-9a-f]{64}$/u)
 export const METRICS = ['miss', 'false_alarm', 'wrong', 'manual'] as const
 /** A name from {@link METRICS}. */
 export type Metric = typeof METRICS[number]
+/** The longest single-line label that fits in a class-specific measure. */
+export const CLASS_LENGTH = 120
 /** Metrics about one class; the others are about all rows. */
 const OF_CLASS: ReadonlySet<Metric> = new Set<Metric>(['miss', 'false_alarm'])
 
 /** A metric and, for `miss` and `false_alarm`, its class. */
 export interface Measure { readonly metric: Metric; readonly of?: string | undefined }
-const measure = { metric: z.enum(METRICS), of: text(120).optional() }
+const measure = { metric: z.enum(METRICS), of: text(CLASS_LENGTH).optional() }
 const namesClass = (value: Measure) => OF_CLASS.has(value.metric) === (value.of !== undefined)
 const CLASS_RULE = 'miss and false_alarm need `of`, the class they are about; wrong and manual do not take it'
 
@@ -94,7 +96,7 @@ export const factsSchema = z.strictObject({
   empty: count,
   /** Characters in the longest input. */
   longest: count,
-  /** Rows of each class in all parts together; absent when the answers are free text. */
+  /** Training counts for recurring labels. Recompute before use because older records counted the entire table. */
   classes: z.record(z.string(), count).optional(),
   /** SHA-256 of the training code. */
   code: sha256.optional(),
@@ -269,10 +271,10 @@ export function openPoints({ draft, facts }: Brief): string[] {
   const names = classes === undefined ? undefined : Object.keys(classes)
   for (const { metric, of } of [draft.standard.main, ...draft.standard.limits]) {
     if (of === undefined) continue
-    if (names === undefined) found.push(`${metric} needs classes, but column "${draft.data.answer}" holds free text`)
-    else if (!names.includes(of)) found.push(`no row has the class "${of}"; the classes are ${names.join(', ')}`)
+    if (names === undefined) found.push(`${metric} needs recurring class labels in the training rows of "${draft.data.answer}"`)
+    else if (!names.includes(of)) found.push(`no training row has the class "${of}"`)
   }
-  if (names?.length === 1) found.push(`every row has the same answer "${names.join('')}"`)
+  if (names?.length === 1) found.push('every training row has the same answer')
   if (facts.train < FEWEST_ROWS || facts.dev === 0 || facts.test === 0) {
     found.push(`too few rows: ${String(facts.train)} for training, ${String(facts.dev)} for the self-test, ${String(facts.test)} for acceptance`)
   }
