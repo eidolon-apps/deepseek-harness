@@ -10,8 +10,8 @@ import { reviewSchema } from './learning.ts'
 import { located, locatedOutput } from './output.ts'
 import { projectParameters } from './project-target.ts'
 import type { Project } from './record.ts'
+import { verifiedSample } from './review-sample.ts'
 import type { Runs } from './runs.ts'
-import { verifiedParts } from './split.ts'
 import { readTable } from './table.ts'
 
 /** Input for previously generated examples. Teacher metadata cannot grant permission to train. */
@@ -20,6 +20,7 @@ export const teacherParameter = {
   description: 'For generated labels, record their source and teacher invocation. Use a linked Playground project. Review every new version separately.',
   properties: {
     model: { type: 'string', required: true, description: 'Teacher name and version.' },
+    inputSource: { type: 'string', description: 'Optional input dataset name and revision, up to 160 characters. No file paths, URLs or raw examples.' },
     artifact: { type: 'string', description: 'Student weights filename under outputs/model. Required with gate and holdoutDigest for independent reload.' },
     instruction: { type: 'string', required: true, description: 'Generation instruction or its revision, without sensitive example text.' },
     sourceDigest: { type: 'string', required: true, description: 'SHA-256 of the inputs and generation examples.' },
@@ -39,12 +40,18 @@ export const teacherParameter = {
 export function learningSummary(project: Project, brief: Brief, run?: string): LearningSummary | undefined {
   const teacher = brief.draft.teacher
   if (!teacher) return
-  const { model, sourceDigest, callDigest, gate } = teacher
+  const { model, sourceDigest, callDigest, gate, inputSource } = teacher
+  const { current } = brief.draft.data
+  const { comparison } = brief.facts
   const review = project.review(brief.version)
   const evaluation = run ? project.evaluation(run) : undefined
   return {
     model, sourceDigest, callDigest, ...gate ? { gate } : {},
-    ...review ? { review: { decision: review.decision, reason: review.reason, sampleSize: review.sample.length } } : {},
+    ...inputSource ? { inputSource } : {}, ...current ? { current } : {}, ...comparison ? { comparison } : {},
+    ...review ? { review: {
+      decision: review.decision, reason: review.reason, sampleSize: review.sample.length,
+      ...review.sampledDisagreements === undefined ? {} : { sampledDisagreements: review.sampledDisagreements },
+    } } : {},
     ...evaluation?.version === brief.version ? {
       evaluation: {
         run: evaluation.run, weights: evaluation.weights, inference: evaluation.inference, scoring: evaluation.scoring,
@@ -65,27 +72,58 @@ function quote(text: string): string {
   return JSON.stringify(text).replace(/[\p{Cf}\p{Zl}\p{Zp}<>&`\[\]*]/gu, c => '\\u{' + c.codePointAt(0)!.toString(16) + '}')
 }
 
+function excerpt(text: string, length: number): string {
+  return text.length > length ? quote(text.slice(0, length)) + '…' : quote(text)
+}
+
+function exampleText(row: ReturnType<typeof verifiedSample>['rows'][number]) {
+  const prefix = `#${String(row.id)} ${quote(row.input)}`
+  const teacher = quote(row.answer)
+  if (row.status === 'missing') return { en: `${prefix} · No reference · Teacher ${teacher}.`, zh: `${prefix} · 无对照 · 教师 ${teacher}。` }
+  const agrees = row.status === 'agree'
+  const prior = quote(row.reference)
+  return {
+    en: `${prefix} · ${agrees ? 'Match' : 'Disagreement'} · Reference ${prior} · Teacher ${teacher}.`,
+    zh: `${prefix} · ${agrees ? '一致' : '分歧'} · 对照 ${prior} · 教师 ${teacher}。`,
+  }
+}
+
 function decisionFor(project: Project, exec: ToolExecution) {
   const args = reviewArgs.safeParse(exec.arguments)
   const brief = project.brief
   const teacher = brief?.draft.teacher
   if (!brief || !teacher || !project.sessionId || !args.success || args.data.version !== brief.version) refuse()
-  const { parts } = verifiedParts(readTable(resolve(project.folder, brief.draft.data.file)), brief, project)
-  if (!parts.train.length) throw new TrainingError('No training examples to review.', 'BRIEF_NOT_READY')
-  // Fixed preview budget for the confirmation card. Include the first, middle and final distinct positions.
-  const sample = Array.from(new Set([0, Math.floor(parts.train.length / 2), parts.train.length - 1]), i => parts.train[i]!)
+  const table = readTable(resolve(project.folder, brief.draft.data.file))
+  const { rows, comparison, sampledDisagreements } = verifiedSample(project, brief, table)
+  const coverage = comparison && { ...comparison, sampledDisagreements }
   const decision = {
     kind: 'review' as const, ...args.data, trainDigest: brief.facts.digests.train,
-    sessionId: project.sessionId, callId: exec.callId, sample: sample.map(row => row.id),
+    sessionId: project.sessionId, callId: exec.callId, sample: rows.map(row => row.id),
+    ...brief.facts.comparison ? { sampledDisagreements } : {},
   }
-  const preview = sample.map(row => `#${row.id}  ${quote(row.input.slice(0, 180))} → ${quote(row.answer.slice(0, 120))}`).join('\n')
-  const description = `${quote(teacher.model)} · v${brief.version} · ${decision.trainDigest.slice(0, 12)}\n${quote(teacher.instruction)}\n${preview}`
+  const preview = rows.map(exampleText)
+  const source = teacher.inputSource ? ' · ' + quote(teacher.inputSource) : ''
+  const student = brief.draft.method ? ' → ' + quote(brief.draft.method.summary) : ''
+  const description = `${quote(teacher.model)}${student}${source} · v${String(brief.version)} · ${decision.trainDigest.slice(0, 12)}`
+  const summary = comparison
+    ? {
+      en: `${comparison.disagreements} disagreements on ${comparison.compared} paired rows. Sample includes ${sampledDisagreements} disagreements.`,
+      zh: `${comparison.compared} 条有对照，${comparison.disagreements} 条分歧。抽样中含 ${sampledDisagreements} 条分歧。`,
+    }
+    : { en: 'No reference column.', zh: '未设置对照列。' }
   const accept = decision.decision === 'accept'
-  const card = projectCard(project, {
-    en: `${accept ? 'Allow' : 'Reject'} student use of ${parts.train.length} synthetic training examples? Sample excerpts follow. Training needs separate approval.\n${description}\nReason ${quote(decision.reason)}`,
-    zh: `是否${accept ? '允许' : '拒绝'}学生使用这 ${parts.train.length} 条合成训练样本？以下仅展示抽样片段。训练仍需单独批准。\n${description}\n理由 ${quote(decision.reason)}`,
+  const header = projectCard(project, {
+    en: `${accept ? 'Allow' : 'Reject'} student use of ${brief.facts.train} teacher-labeled training examples? Training needs separate approval.\n${description}\n${summary.en}`,
+    zh: `是否${accept ? '允许' : '拒绝'}学生使用这 ${brief.facts.train} 条教师标注的训练样本？训练另批。\n${description}。\n${summary.zh}`,
   })
-  return { decision, card, binding: JSON.stringify([project.viewId, project.projectRevision, decision, card]) }
+  // DSH logs reason, while the interactive Web prompt receives displayReason for this request only.
+  const reason = `${header.en}\nSummary only. Check source rows ${decision.sample.join(', ')} before deciding. File SHA-256 ${table.digest}.`
+  const instruction = excerpt(teacher.instruction, 240)
+  const card = {
+    en: [header.en, 'Instruction ' + instruction, 'Selected excerpts cannot establish accuracy.', ...preview.map(row => row.en), 'Reason ' + quote(decision.reason)].join('\n'),
+    zh: [header.zh, '标注依据 ' + instruction, '抽样片段不能代表整批准确率。', ...preview.map(row => row.zh), '理由 ' + quote(decision.reason)].join('\n'),
+  }
+  return { decision, reason, card, coverage, binding: JSON.stringify([project.viewId, project.projectRevision, decision, reason, card]) }
 }
 
 /** Register review and local verification against the same authorized project reader as the training tools. */
@@ -94,13 +132,13 @@ export function registerTeaching(ctx: Context, runs: Runs, read: (exec: ToolExec
   ctx.on('tools/pre-execute', async (exec, next): Promise<PreToolDecision> => {
     const prior = await next()
     if (exec.name !== 'train_review' || prior.kind !== 'allow') return prior
-    const { card, binding } = decisionFor(read(exec) ?? refuse(), exec)
+    const { card, reason, binding } = decisionFor(read(exec) ?? refuse(), exec)
     cards.set(exec.token, binding)
-    return { kind: 'ask', reason: card.en, displayReason: card }
+    return { kind: 'ask', reason, displayReason: card }
   })
   ctx.tools.register(defineTool({
     name: 'train_review',
-    description: 'Ask the user to approve or reject this teacher batch for student training. Shows excerpts of training rows. A decision never launches training.',
+    description: 'Ask to allow or reject the teacher batch for student use. Web shows training excerpts prioritizing disagreements with current. Summary-only clients must check the source rows. Approval does not certify accuracy or launch training.',
     parameters: {
       ...projectParameters, version: { type: 'integer', required: true },
       decision: { type: 'string', required: true, enum: ['accept', 'reject'] },
@@ -112,11 +150,13 @@ export function registerTeaching(ctx: Context, runs: Runs, read: (exec: ToolExec
       const card = cards.get(exec.token)
       cards.delete(exec.token)
       const project = read(exec) ?? refuse()
-      const { decision, binding } = decisionFor(project, exec)
+      const { decision, binding, coverage } = decisionFor(project, exec)
       if (!card || card !== binding) refuse()
       project.append(decision)
       await project.commit()
-      return located(exec, project, decision.version, { decision: decision.decision, version: decision.version, trainingStarted: false })
+      return located(exec, project, decision.version, {
+        decision: decision.decision, version: decision.version, trainingStarted: false, ...coverage ? { coverage } : {},
+      })
     },
   }))
   ctx.tools.register(defineTool({

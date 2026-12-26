@@ -343,6 +343,13 @@ export function checkHistory(entries: readonly Entry[]): void {
       briefs.set(++latest, item.brief)
     } else if (item.kind === 'review' && item.version === latest && briefs.get(latest)?.draft.teacher
       && item.trainDigest === briefs.get(latest)?.facts.digests.train) {
+      const { comparison, train } = briefs.get(latest)!.facts
+      if (item.sample.length > train || new Set(item.sample).size !== item.sample.length
+        || (comparison && item.sampledDisagreements === undefined)
+        || (item.sampledDisagreements !== undefined && (!comparison || item.sampledDisagreements > comparison.disagreements
+          || item.sampledDisagreements > item.sample.length))) {
+        throw new TrainingError('Invalid teacher review counts. Check the original project.', 'RECORD_DAMAGED')
+      }
       if (item.decision === 'accept') accepted.add(item.version)
       else accepted.delete(item.version)
     } else if (item.kind === 'run' && /^run-[1-9]\d*$/u.test(item.id) && !runs.has(item.id)

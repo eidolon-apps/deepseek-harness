@@ -9,10 +9,11 @@ import type {} from '@deepseek-ai/dsh-working-directory'
 import type {
   EidolonTrainingErrors, EidolonTrainingErrorsInput, EidolonTrainingSnapshot, EidolonTrainingSnapshotInput,
   LegacyPreview, LegacySelection, PlaygroundHistory, PlaygroundManagement, PlaygroundProjects, PlaygroundSelection, PlaygroundSession,
+  ReviewExamples, ReviewExamplesInput,
 } from '../shared/training.ts'
 import { isProjectId } from '../shared/project-target.ts'
 import { localDirectory } from './session-directory.ts'
-import { directoryFor, legacyProject, preview, projectHistory } from './project-access.ts'
+import { directoryFor, legacyProject, preview, projectHistory, reviewExamples } from './project-access.ts'
 import { Project } from './record.ts'
 import type { Reports } from './reports.ts'
 import type { Runs } from './runs.ts'
@@ -65,6 +66,12 @@ export class EidolonTraining extends TypertRemoteService {
   @Remote({ resources: { session: input => input.sessionId } })
   async history(input: PlaygroundSelection, signal: AbortSignal): Promise<PlaygroundHistory> {
     return projectHistory(this.ctx, input, signal)
+  }
+
+  /** Show a transient training sample only for the linked Session's current project and local material. */
+  @Remote({ resources: { session: input => input.sessionId } })
+  async reviewExamples(input: ReviewExamplesInput, signal: AbortSignal): Promise<ReviewExamples> {
+    return reviewExamples(this.ctx, input, signal, this.maxViewBytes)
   }
 
   /** Coalesce invalidations and emit only changes visible to the current owner. */

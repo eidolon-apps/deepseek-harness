@@ -95,38 +95,36 @@ def read_request(path):
     return request
 
 
-def main(source, output):
+def invoke(function, file, args, *, timeout, memory, requirements=(), **resources):
+    """Run one isolated teacher and return its result only after the site confirms release."""
     import modal
 
     sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "train"))
     from identity import identity
     from launch import live_tasks
 
-    request = read_request(source)
-    if output.exists():
-        raise FileExistsError("Choose a new path for this version")
-    seeds = request["seeds"]
-    inputs = request["inputs"]
-    messages = [row["text"] for row in inputs]
     identity()
-    image = modal.Image.debian_slim(python_version="3.13").add_local_file(__file__, "/root/label.py")
+    image = modal.Image.debian_slim(python_version="3.13")
+    if requirements:
+        image = image.pip_install(*requirements)
     app = modal.App("eidolon-teacher-" + str(uuid.uuid4()), include_source=False)
     app.function(
-        image=image,
+        image=image.add_local_file(file, "/root/" + Path(file).name),
         env={"PYTHONPATH": "/root"},
         block_network=True,
         restrict_modal_access=True,
         cpu=2,
-        memory=4096,
+        memory=memory,
         retries=0,
-        timeout=120,
+        timeout=timeout,
         max_containers=1,
         single_use_containers=True,
-    )(proposals)
+        **resources,
+    )(function)
     try:
         app.deploy()
-        call = modal.Function.from_name(app.name, "proposals").spawn(seeds, messages)
-        labels, weights = call.get(timeout=240)
+        call = modal.Function.from_name(app.name, function.__name__).spawn(*args)
+        return call.get(timeout=timeout + 120), digest(call.object_id.encode())
     finally:
         if app.app_id:
             app.stop()
@@ -137,14 +135,28 @@ def main(source, output):
             else:
                 raise RuntimeError("Teacher release unconfirmed")
 
+
+def write_labels(output, inputs, labels):
+    """Join existing labels on the Host without disclosing them to the teacher."""
     current = "current" in inputs[0]
-    if len(labels) != len(messages):
+    if len(labels) != len(inputs):
         raise RuntimeError("Teacher row count mismatch")
     with output.open("x", newline="", encoding="utf-8") as file:
         writer = csv.writer(file, lineterminator="\n")
         writer.writerow(["text", "label"] + (["current"] if current else []))
         for row, label in zip(inputs, labels, strict=True):
             writer.writerow([row["text"], label] + (["|".join(row["current"])] if current else []))
+
+
+def main(source, output):
+    request = read_request(source)
+    if output.exists():
+        raise FileExistsError("Choose a new path for this version")
+    seeds = request["seeds"]
+    inputs = request["inputs"]
+    messages = [row["text"] for row in inputs]
+    (labels, weights), call_digest = invoke(proposals, __file__, (seeds, messages), timeout=120, memory=4096)
+    write_labels(output, inputs, labels)
     print(
         json.dumps(
             {
@@ -154,7 +166,7 @@ def main(source, output):
                 "seeds": len(seeds),
                 "instruction": request["instruction"],
                 "sourceDigest": digest(json.dumps(request, sort_keys=True).encode()),
-                "callDigest": digest(call.object_id.encode()),
+                "callDigest": call_digest,
                 "state": "STOPPED",
                 "tasks": 0,
             }

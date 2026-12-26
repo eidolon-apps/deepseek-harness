@@ -22,8 +22,14 @@ export async function projectStep(ctx, request) {
     }
     if (request.action === 'prepare') {
       const registry = ctx.get('workspaceRegistry')
-      const workspace = await registry.create(process.cwd(), 'Synthetic project evaluation')
+      const workspace = await registry.create(process.cwd(), request.reviews ? '公开评论评测' : 'Synthetic project evaluation')
       for (const id of request.sessions) await workspace.attachSession(id)
+      if (request.reviews) {
+        for (const [sessionId, title] of [[first, '独立复核'], [second, '标注与训练'], [third, '其他任务']]) {
+          const named = ctx.get('sessionTitle').rename(ctx.get('sessions').get(sessionId), title)
+          assert.equal(named.title, title)
+        }
+      }
       const workspaceId = workspace.id
       const make = async (sessionId, title) => {
         const created = await invoke('manageProject', { workspaceId, sessionId, title, action: 'create', operationId: randomUUID() })
@@ -32,8 +38,8 @@ export async function projectStep(ctx, request) {
         await invoke('manageProject', { workspaceId, sessionId: second, projectId, revision, action: 'link' })
         return projectId
       }
-      const a = await make(first, 'A')
-      const b = await make(third, 'B')
+      const a = await make(first, request.reviews ? '评论情感分类' : 'A')
+      const b = await make(third, request.reviews ? '未参与训练的项目' : 'B')
       return { workspaceId, a, b }
     }
     assert.equal(request.action, 'read')

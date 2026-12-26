@@ -13,9 +13,9 @@ import { join } from 'node:path'
 export function teacherReview(cwd, projectId, teacher) {
   const rows = Array.from({ length: 40 }, (_, i) => {
     const text = i < 28 ? '工单' : '留出样本'
-    return [text + i, i % 2 ? '咨询' : '报修', new Date(Date.UTC(2024, 0, i + 1)).toISOString().slice(0, 10)].join(',')
+    return [text + i, i % 2 ? '咨询' : '报修', '咨询', new Date(Date.UTC(2024, 0, i + 1)).toISOString().slice(0, 10)].join(',')
   })
-  const data = ['text,label,date', ...rows, ''].join('\n')
+  const data = ['text,label,current,date', ...rows, ''].join('\n')
   writeFileSync(join(cwd, 'tickets.csv'), data)
   mkdirSync(join(cwd, 'student'))
   for (const file of ['train.py', 'predict.py']) {
@@ -30,8 +30,9 @@ export function teacherReview(cwd, projectId, teacher) {
       const index = approvals.push(toolName) - 1
       if (toolName === 'train_review') {
         assert(reason.includes('fixture-teacher-v1'))
-        assert(reason.includes('28 synthetic training examples'))
-        assert(!reason.includes('留出样本'))
+        assert(reason.includes('14 disagreements on 28 paired rows'))
+        assert(reason.includes('Check source rows 1, 27, 16'))
+        assert(!/工单\d|留出样本|咨询|报修/u.test(reason))
         assert(reason.includes(index === 1 ? 'Reject' : 'Allow'))
         if (index === 1 || index === 2) return { outcome: 'allowed-once' }
       }
@@ -43,7 +44,10 @@ export function teacherReview(cwd, projectId, teacher) {
       assert.equal(revision, 5)
       assert.deepEqual(history.map(row => row.kind), ['review', 'review', 'brief', 'created'])
       assert.deepEqual(snapshot.runs, [])
-      assert.deepEqual(snapshot.learning.review, { decision: 'accept', reason: '复核了分类依据', sampleSize: 3 })
+      assert.equal(snapshot.learning.inputSource, 'Fixture v2')
+      const coverage = { compared: 28, disagreements: 14 }
+      assert.deepEqual(snapshot.learning.comparison, coverage)
+      assert.deepEqual(snapshot.learning.review, { decision: 'accept', reason: '复核了分类依据', sampleSize: 3, sampledDisagreements: 2 })
       const result = index => JSON.parse(results[index].message.content[0].text)
       assert.match(result(0).open[0], /train_review/u)
       for (const i of [1, 4]) {
@@ -51,8 +55,9 @@ export function teacherReview(cwd, projectId, teacher) {
         assert.match(results[i].message.content[0].text, /train_review/u)
       }
       for (const i of [2, 6]) assert.equal(results[i].error.code, 'APPROVAL_REJECTED')
-      assert.deepEqual(result(3), { decision: 'reject', version: 1, trainingStarted: false })
-      assert.deepEqual(result(5), { decision: 'accept', version: 1, trainingStarted: false })
+      const batch = { version: 1, trainingStarted: false, coverage: { ...coverage, sampledDisagreements: 2 } }
+      assert.deepEqual(result(3), { ...batch, decision: 'reject' })
+      assert.deepEqual(result(5), { ...batch, decision: 'accept' })
       assert(results[7].message.isError)
       assert.match(results[7].message.content[0].text, /no run "run-1"/u)
     },

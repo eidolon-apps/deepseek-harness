@@ -96,14 +96,27 @@ Legacy directory records reside in `.eidolon/project.jsonl`. New projects have i
 
 1. In a linked project agree on outputs, a baseline and unacceptable errors. Keep held-out questions, answers and baseline predictions with the evaluator. Register their digest and a critical false-positive rule with the project.
 2. Bring authorized labels or run the [example teacher](skills/eidolon-training/teacher/label.py) with `eidolon python`. It learns a classifier for each field from labeled demonstrations on the site, then predicts labels for new texts. The instruction describes the task for review. Check a small batch before scaling. You can stop after generation or review.
-3. Supply teacher identity and input and call digests in `train_brief`. Use `train_review` to review examples and reasons, then explicitly accept or reject. Dismissing the card records no decision. Review each new version. Acceptance permits use of the examples. Starting `train_run` requires separate approval. An internal test against teacher labels measures agreement only.
+3. In `train_brief`, identify the teacher, input and call digests, and optionally the source in `teacher.inputSource`. Use `current` for a reference label or earlier prediction. Only paired training rows count toward disagreement. In `train_review`, check both labels and the reason. Web prioritizes disagreements in up to three excerpts. On a summary-only client, check the listed source rows before deciding. The sample does not estimate error rates. Dismissing the card records no decision. Review each new version. Accepting the batch permits label use. Starting `train_run` requires separate approval. An internal test against teacher labels measures agreement only.
 4. For a separate check, specify the weights file, holdout digest and critical limit before training. Reload weights in another process, reproduce the original test predictions and have the evaluator score the holdout. Use the [report helper](skills/eidolon-training/teacher/verification.py) to write `.verification.json` beside the original order, then call `train_verify`. Mismatched weights, orders, predictions or inputs prevent acceptance. Retain the baseline when a critical limit is exceeded. The plugin checks the supplied evidence but cannot authenticate its author or establish independence. Verification does not deploy models.
+
+<a id="pretrained-language-models"></a>
+### Pretrained language models
+
+Choose models the workspace may use. Specify the repository and full commit. Skip staging for a verified revision on the connected workspace’s `eidolon-model-cache` volume. Training and inference read the cache. Stopping a job retains cached and learned weights.
+
+With Python 3.11 or newer, run `python3 stage.py <owner/model> <commit>` from the [student directory](skills/eidolon-training/student/). This downloads public files to the Host and uploads them with the connected CLI. For a large transfer, add `--manifest <new-file>` to fetch only the official file list. Keep this file unchanged. With permission to run a CPU worker, use `eidolon python stage.py <owner/model> <commit> --manifest <file> --site-download huggingface.co`. The worker checks file sizes and digests against the supplied list. Use `hf-mirror.com` only with explicit authorization for that destination.
+
+For a field with a fixed set of choices, the [language model teacher](skills/eidolon-training/teacher/llm.py) scores the choices on a site GPU. The [student](skills/eidolon-training/student/learner.py) requires distinct single-token class labels. Use LoRA for low-rank updates to attention or select the last decoder block for direct tuning. Both require a compatible causal model and one GPU supporting bfloat16. Keep the original model revision, tokenizer and parameters to reload the learned weights. The [training skill](skills/eidolon-training/SKILL.md) lists the settings.
+
+When amending `method.params` in `train_brief`, omitted keys keep their values from the selected version. Set a key to `null` to remove it, for example `{"method":"last_layer","rank":null}` when switching from LoRA. The new version omits the deleted key. Earlier runs retain their settings.
 
 ### Training workspace
 
 In the Web or Desktop session side pane, select **+** and open **Playground**. The entry appears when the client can read the Host plugin list and confirm that `eidolon-train` is enabled and running. Select a run in **Run history** to see the brief and results for that run. The combined verdict covers all acceptance limits.
 
 Successful tool results with a saved destination open the specified brief version or run. A copied or replaced project cannot open a same-named run through that link. Choose **View current project** to switch explicitly. Older results without a destination offer **Open current training workspace**.
+
+Choose **View sample excerpts** on the latest brief of a linked project to compare teacher and reference labels. The pane requests up to three training excerpts only when expanded. Recheck the source if the link is revoked, the project revision changes or the original table cannot be verified. Viewing excerpts leaves them out of the conversation and grants no permission to use the labels.
 
 Choose **Review self-test errors** on a completed run to request up to ten mistakes per page. This requires the original project directory and matching local order, result and unchanged in-project data table. The workspace refuses linked files. Older runs without a local fingerprint retain their summaries.
 
@@ -121,8 +134,10 @@ Custom clients call `eidolonTraining.projects({ sessionId })` with the bound ses
 | Project names, linked session IDs, goals and methods as written, versions, row counts, resource limits, run status and aggregate metrics | Authenticated DSH owner client, possibly on another device | Subscribing to projects or inspecting authorized details. Local files also require a verified working directory |
 | Plan text, task versions, selections, file names, column names, report counts, digests and Infra artifact locations | The same owner’s client | When the tab reads a plan or report |
 | Self-test mistake count and source record numbers, input, expected answer, prediction and optional confidence. Long text is shortened | The same owner’s client | Only when reviewing mistakes or rechecking selected pages before adding a draft |
-| Teacher demonstrations, labels and unlabeled texts | Connected Eidolon Infra workspace | Running the teacher example sends these inputs. Baseline columns and held-out materials stay out of the teacher request |
-| Teacher instructions, version and sampled training excerpts | DSH approval client | When requesting review. Protect the local table and verification file like the original material |
+| Texts, instructions and allowed labels for the language model, or texts and labeled examples for the seed classifier | Connected Eidolon Infra workspace | When running the selected teacher. The reference column and held-out materials stay out of the teacher request |
+| Training excerpts with teacher and reference labels | DSH approval clients that receive localized prompts | During a review. The approval reason in the session records a summary and row IDs. Protect the local table and verification file like the original material |
+| Sample row numbers and excerpts of training inputs and both labels | Authenticated owner client | When expanding the sample in the side pane. Collapsing it hides the excerpts |
+| Public repository, revision and file names | Hugging Face and, if selected for worker downloads, HF Mirror | Only when staging a model. The connected workspace receives either the files or a list of assets with their sizes and digests |
 | The rows that the brief names, the class names, and the training code. Self-test and acceptance rows go without their answers | Eidolon Infra | After the user confirms the card of a run |
 | Complete files for the selected data or baseline report, their digests and column settings | The connected Eidolon Infra workspace | After confirmation for this item version |
 | What the agent reads, including task descriptions, report summaries, the brief and the rows that `train_inspect` and `train_errors` show | The model provider of the conversation | With the requests of the conversation |

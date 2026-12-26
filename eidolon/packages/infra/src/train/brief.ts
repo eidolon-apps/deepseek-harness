@@ -11,6 +11,8 @@ const text = (max: number) => z.string().trim().min(1).max(max)
 const column = text(120)
 const count = z.number().int().nonnegative()
 const sha256 = z.string().regex(/^[0-9a-f]{64}$/u)
+const parameter = z.union([z.number(), z.string().max(500), z.boolean()])
+const parameterChanges = z.record(text(60), parameter.nullable()).optional()
 
 /** What can be measured. Every limit is a percentage that must not be exceeded, so lower is always better. */
 export const METRICS = ['miss', 'false_alarm', 'wrong', 'manual'] as const
@@ -74,7 +76,7 @@ export const draftSchema = z.strictObject({
     gpus: z.number().int().min(0).max(8),
     /** Memory of the run in GiB; absent for the configured amount. */
     memory_gib: z.number().int().min(1).max(512).optional(),
-    params: z.record(text(60), z.union([z.number(), z.string().max(500), z.boolean()])),
+    params: z.record(text(60), parameter),
   }).optional(),
   /** Everything one approval may use, training and acceptance together. */
   minutes: z.number().int().positive().max(1440).optional(),
@@ -100,9 +102,11 @@ export const factsSchema = z.strictObject({
   longest: count,
   /** Training counts for recurring labels. Recompute before use because older records counted the entire table. */
   classes: z.record(z.string(), count).optional(),
+  /** Training rows paired with an existing answer, excluding missing values. Older briefs have no comparison. */
+  comparison: z.strictObject({ compared: count, disagreements: count }).optional(),
   /** SHA-256 of the training code. */
   code: sha256.optional(),
-})
+}).refine(({ comparison, train }) => !comparison || (comparison.compared <= train && comparison.disagreements <= comparison.compared))
 /** What {@link factsSchema} accepts. */
 export type Facts = z.infer<typeof factsSchema>
 
@@ -177,6 +181,7 @@ export interface Amendment {
   main?: { metric: Metric; of?: string }
   limits?: { metric: Metric; of?: string; max: number | null; chosen_by: 'user' | 'agent' }[]
   rules?: string[]
+  /** A null parameter removes that key. Omitted keys retain their values from the selected version. */
   method?: { summary?: string; code?: string; gpus?: number; memory_gib?: number; params?: Record<string, unknown> }
   minutes?: number
   chosen_by_agent?: Markable[]
@@ -210,8 +215,12 @@ export function amend(base: Draft | undefined, change: Amendment): Draft {
     const next = value ?? base?.data[key]
     return next === undefined || next === '' ? {} : { [key]: next }
   }
+  const updates = parameterChanges.safeParse(change.method?.params)
+  if (!updates.success) throw new TrainingError('method.params must map parameter names to numbers, strings, booleans or null to remove a key.', 'BRIEF_INVALID')
+  const params = { ...base?.method?.params, ...updates.data }
+  for (const [key, value] of Object.entries(params)) if (value === null) delete params[key]
   const method = change.method === undefined && base?.method === undefined ? undefined : {
-    gpus: 0, ...base?.method, ...change.method, params: { ...base?.method?.params, ...change.method?.params },
+    gpus: 0, ...base?.method, ...change.method, params,
   }
   const minutes = change.minutes ?? base?.minutes
   const parsed = draftSchema.safeParse({

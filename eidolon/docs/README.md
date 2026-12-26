@@ -6,6 +6,8 @@ English | [中文](README.zh.md)
 
 **Models train models.** Users describe a behavior to change. An agent uses authorized models, data and compute to test hypotheses, find regressions and deliver reusable results. Users can start at any stage and finish with the artifact they need. This document proposes a design for review. See the [plugin guide](../packages/infra/README.md) for available features.
 
+**Core experience.** Users work with AI in natural language to set goals and weigh tradeoffs. Chat explains results. Playground shows the evidence for the same work. Users can select evidence and continue in the original conversation. Start with the [review classification example](playground/README.md#collaboration) and [next tasks](#next).
+
 **Review path**　Start with [two projects and three sessions](project/README.md#links) and their lifetimes, then review the [side pane](playground/README.md#views) and [links and edits](playground/README.md#linking). For engineering, see [SQLite storage and business versions](architecture/persistence/README.md), [DSH integration](architecture/README.md#navigation) and [Infra execution](infra/README.md).
 
 Follow [entry](playground/README.md#start), [scope](playground/README.md#scope) and [comparison](playground/README.md#compare) to check [scenarios and methods](capabilities/README.md). See [product research](research/README.md) and the [screenshot index](references/monostate/README.md).
@@ -17,7 +19,8 @@ Follow [entry](playground/README.md#start), [scope](playground/README.md#scope) 
 - [How models collaborate](#loop)
 - [Twelve requirements and acceptance checks](#requirements)
 - [Initial scope and validation sequence](#delivery)
-- [Multi-project development and acceptance](#implementation)
+- [Existing capabilities and verification limits](#implementation)
+- [Next tasks and acceptance criteria](#next)
 - [What counts as delivery](#outcomes)
 
 -----
@@ -96,26 +99,47 @@ Review each decision separately. Linked chapters cover evidence, limits and vali
 | Batch | User outcome | Evidence needed |
 | --- | --- | --- |
 | C1 · Task and remote execution | Start with language, files or a model. Finish with criteria, a dataset or a baseline report | Validate six starting points, task versions, cleaning differences and real classification in parallel. Rejoin a remote CPU call, reload artifacts and verify release on cancellation |
-| C2 · Models train models | Reuse the material for extraction. Have a teacher suggest demonstrations, sample and check them, then train a student. Keep failed experiments | Compare with rules or constrained decoding. Check a single-GPU supervised LoRA step, saving, isolated reload, field diffs and regression blocking. Separate engineering trials from business training |
+| C2 · Models train models | Check conversation and evidence with review classification, then extend to field extraction. Have a teacher suggest demonstrations, sample and check them, then train a student. Keep failed experiments | Compare with rules or constrained decoding. Check a single-GPU supervised LoRA step, saving, isolated reload, field diffs and regression blocking. Separate engineering trials from business training |
 | C3 · Evaluation and delivery across tasks | Use audio events to test timing and device limits. Use retrieval to test ranking. Try, compare or batch a reloadable result | Replay comparable conditions and locate regressions without writing to real devices. Separately authorize and verify a private endpoint, live request, rollback and shutdown |
 | C4 · Complete initial coverage | Exercise generation, preference, forecasting, vision, sequential decisions and research reproduction with user code or evaluators | Verify a baseline, sufficient input, missing evidence, recovery and a reusable artifact for each family. Track combinations per site and keep unverified ones as research options |
 
 <a id="implementation"></a>
-## Multi-project development and acceptance
+## Existing capabilities and verification limits
 
-**First verify one complete workflow.** Support contains projects A and B. Session S2 links to both, while S1 and S3 each link to one. S2 submits an approved evaluation or training run to A and browses B. S1 inspects A’s result. After reopening DSH, that run still identifies its task, experiment, data and evidence. Users may start with data, evaluation criteria or a request at any stage.
+**Current coverage.** P1 through P3 track project ownership, execution and reuse. C1 through C4 track user outcomes. Check them independently in the [plugin](../packages/infra/README.md) and [integration tests](../README.md).
 
-| Order | Deliverable | Acceptance and failure handling |
+| Scope | What can be checked | Limits and remaining checks |
 | --- | --- | --- |
-| 1 · Parallel, storage | [Native DSH SQLite domain](architecture/persistence/README.md#store) for projects, tasks, experiments, runs and history | Test restart, competing edits, unpublished data, disposal and a second writer. Keep previous criteria on old results. Stop affected writes on failed reads |
-| 1 · Parallel, Host | Validate [sessions and projects](project/README.md#links) within a workspace. Support two-way navigation, one write target and common records for tools and UI | Recover four links and remove only A’s link to S2. Reject cross-workspace access, revoked access, stale links and stale edits without disclosing or overwriting data |
-| 1 · Parallel, interaction | [Chat and side pane](playground/README.md#views) support creation, links, preview, target selection and history | Keep the native composer and session draft. Verify empty, narrow, keyboard, dark, error and concurrent updates. Browsing starts no jobs |
-| 2 · Integrate execution | Use versioned projects in existing tools and Jobs. Run through Connect on Infra and track original receipts | Persist intent before dispatch. Verify site call, outcome, model or report and actual release. Reconcile on disconnect. Preserve ownership after unlinking |
-| 3 · Compatibility and reuse | [Explicit C1 import](architecture/persistence/README.md#legacy), comparisons and cross-project references to standards or reports | Import decisions while retaining the original. Repeating an import creates no duplicate. Pin source and purpose and hide unavailable sources after unlinking. Test legacy sessions, differences and browser controls with the packaged plugin. |
-| 4 · First C2 case | [Teacher and student](architecture/README.md#roles) with distinct decisions for examples, permitted uses, training and verification. Allow stopping at any stage. | Check single-GPU training, saved weights, restart, independent reload and critical false positives against the agreed scope. Identify which confirmations the [live test](../README.md) automates. |
-| 5 · Expansion and delivery | Extend teacher integrations, source grouping, review of disagreements and evaluation on real tasks. Use approved candidates to advance C3 and C4. | Verify new combinations of models, scenarios and sites separately. Do not rank incompatible measurements. Retain the baseline when evidence is insufficient. |
+| P1 and P2 · Storage and execution | SQLite holds four business entities and their versions. Three sessions link to two projects and recover the original order and result across sessions | Single-host checks do not cover collaboration across accounts or synchronization across hosts |
+| P3 · Reuse | Import decisions, reject duplicate sources, compare versions and reference standards or reports under session access checks | Old runs and authorizations stay with the source. References grant no execution rights |
+| C1 · Data and evaluation | Stop after cleaning, criteria or separate reports. Reconnect to site execution | The six entries express intentions. Check inputs, executable code and criteria for each new task |
+| C2 · Models train models | Inspect teacher proposals, usage decisions, separate training approvals, independent reloads and critical false positives | Distinguish scripted confirmations from human judgments. Check each source and method separately and keep failed experiments |
+| C3 and C4 · Delivery and expansion | Find a model artifact by run | Candidate trials, batch inference, endpoint deployment and rollback still need end-to-end validation. Check additional modalities and methods individually |
 
-Review each stage against its evidence. Work on `eidolon_dev` and prefer changes under `eidolon/`. Reconcile project records, transcripts and site receipts. Test both multi-turn clarification and direct selection of data, methods and constraints by experts.
+-----
+
+<a id="next"></a>
+## Next tasks and acceptance criteria
+
+**The next delivery lets a first-time user work with a real agent.** Use [review classification](playground/README.md#collaboration) for C2 and a request for a data quality report alone for C1. Both paths share one conversation and sidebar. Keep P1 through P3 under regression tests. This sequence orders development and leaves users free to choose where to start.
+
+| Order and ownership | Deliverable | Evidence to proceed |
+| --- | --- | --- |
+| Agree on result navigation first | Identify project, task version, run, result kind and permitted detail. Reuse [DSH messages and sidebar](architecture/README.md#navigation) | Status and evaluation for one run have distinct destinations. Old messages remain readable. Explain unavailable versions |
+| Parallel A · Live conversation | Use the configured DSH chat model to clarify goals, inspect permitted material and explain tradeoffs, results and next steps. Respect expert constraints | Start in a blank session. Change direction, take only a report or decline training. Offer model selection if needed. Require no identifiers |
+| Parallel B · Messages and drafts | Name actions for their results. Distinguish discussion, edit target and references in the composer. Bring a report back to the original draft for follow-up | Reach both results within one turn. Verify preview, cancellation and sending separately. Preserve A’s target and attachments when viewing B |
+| Parallel C · Playground first view | Prioritize goal, progress, decisions and results. Expand management on demand. Accept message links and support return navigation | Users can identify the current work, risks and next action. Open evidence directly. Refresh preserves the project and selected version |
+| Combined check · C1 and C2 | Check both directions against saved records, then use a real conversation to execute approved work through Connect on Eidolon Infra | Pass the Web checks below. Reconcile the UI, session, project revisions and site receipts |
+| Next · Data, experiments and trials | In parallel, extend disagreement review and sample references, comparable experiments and regression analysis. Start C3 trials once candidates reload | Corrections create a revision and preserve old scores. Separate development and sealed data. Run both versions on one new input and allow stopping there |
+| Expand methods and delivery | Add approved business data, teachers and student methods. Test extraction. Extend batches, endpoints and scenarios through C3 and C4 | Keep baselines, failures and recovery evidence for each combination. Verify separate approval, real calls, rollback and release. Advertise only verified capabilities |
+
+**Acceptance for the next demo.** [Dialogue cases](../evals/dialogue/README.md) use real models and a simulated site. [Compute integration tests](../README.md) drive a real site by script. Retain both. Product acceptance also requires a continuous record connecting live dialogue, user approval and real site activity. Scripted approvals cannot count as human review.
+
+1. **Ask for a report alone.** Start with the user’s own goal. During clarification, request a data check without training. Open the report from chat and reference the evidence in a draft. Verify zero training submissions.
+2. **Exercise training.** Review teacher examples and their intended use. Separately approve student training. Record the GPU call, weight reload and independent evaluation. Open the experiment and then the evaluation from separate messages. Users can explain the overall outcome and the critical regression and may retain the current system.
+3. **Return and recover.** Switch among [two projects and three sessions](project/README.md#links), disconnect, reopen and reach the original version from its message. Browsing and recovery never resubmit work. Keep [visual evidence](playground/README.md#quality) for wide and narrow panes, both themes and keyboard navigation, plus a keyless session replay.
+
+Work on `eidolon_dev` and prefer changes under `eidolon/`. The lead coordinates result navigation and acceptance cases before assigning A, B and C to independent sessions. Combine their checks after individual validation and record outstanding [delivery criteria](#outcomes).
 
 -----
 

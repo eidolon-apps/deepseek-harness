@@ -239,6 +239,26 @@ export type EidolonTrainingSnapshot =
     readonly selected?: EidolonTrainingRunDetail
   }
 
+/** An explicit request for the current, linked brief's training sample. */
+export interface ReviewExamplesInput extends PlaygroundSelection {
+  readonly revision: number
+  readonly version: number
+}
+
+/** Visible only while the owner keeps the training sample open. */
+export type ReviewExamples =
+  | { readonly state: 'forbidden' | 'unavailable' | 'mismatch' }
+  | {
+    readonly state: 'ready'
+    readonly rows: readonly {
+      readonly id: number
+      readonly input: string
+      readonly answer: string
+      readonly reference?: string
+      readonly status: 'agree' | 'disagree' | 'missing'
+    }[]
+  }
+
 /** A page of self-test errors from a specific run. The first page starts at zero. */
 export interface EidolonTrainingErrorsInput {
   readonly sessionId: SessionId

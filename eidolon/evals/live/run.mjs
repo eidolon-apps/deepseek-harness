@@ -1,5 +1,5 @@
 /**
- * Opt-in, synthetic integration against a connected Eidolon development site. Build the root workspace and
+ * Opt-in integration against a connected Eidolon development site. Build the root workspace and
  * pack the Eidolon plugin first. Use an empty SDK home for each new package, separate from the signed-in CLI.
  *
  *   export EIDOLON_LIVE_SDK="$(mktemp -d)" EIDOLON_LIVE_INFRA="<connected plugin home>"
@@ -7,6 +7,8 @@
  *   node eidolon/evals/live/run.mjs --reports --compute
  *   node eidolon/evals/live/run.mjs --projects --reports --compute
  *   node eidolon/evals/live/run.mjs --projects --gpu --compute
+ *   node eidolon/evals/live/run.mjs --projects --gpu --compute --llm "<prepared UCI directory>"
+ *   node eidolon/evals/live/run.mjs --projects --compute --llm "<prepared UCI directory>" --resume "<closed SDK home>"
  *   node eidolon/evals/live/run.mjs --projects --resume "<stopped synthetic SDK home>" --compute
  *   node eidolon/evals/live/run.mjs --lose-receipt --reload --compute
  *   node eidolon/evals/live/run.mjs --cancel --compute
@@ -21,20 +23,24 @@
  * --cancel tests train_stop and Job cancellation on separate active two-minute CPU runs.
  * --gpu uses a CPU teacher, explicitly reviews synthetic examples, trains a small rank-three GPU adapter,
  * then reloads the weights and scores a sealed challenge in separate CPU functions. No model is deployed.
- * --resume copies a stopped synthetic SDK home under the new SDK installation and reuses the original working
- * directory for read-only access to the dataset. Only resume your own test after its Host exits. Reconcile the
- * existing GPU receipt via train_status, then run the separate CPU verification. No new training is authorized.
+ * --llm requires the verified public reviews produced by llm/prepare.py. It approves each teacher review and
+ * training request in the test adapter, fine-tunes two methods on one project split (15 min per method) and
+ * reloads each checkpoint on a separate GPU worker. It never authorizes deployment or a human review claim.
+ * --resume copies a closed SDK home under the new SDK installation and reuses its original working directory
+ * for read-only access. Only resume your own test after its Host exits. With --llm the first run must already
+ * be verified. Follow only the second call and independently reload it. Never approve or start training.
  * Expect only stopped apps with zero tasks. Synthetic projects, private orders and volumes remain for inspection.
  */
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
-import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, symlinkSync, writeFileSync } from 'node:fs'
-import { join, resolve } from 'node:path'
+import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { basename, join, resolve } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { isDeepStrictEqual, parseArgs } from 'node:util'
 import { DeepSeekHarness } from '../../../packages/sdk/client/lib/index.js'
 import * as gpu from './gpu/scenario.mjs'
+import * as llm from './llm/scenario.mjs'
 
 const need = name => {
   assert(process.env[name], `Set ${name}`)
@@ -43,13 +49,24 @@ const need = name => {
 const { values: flags } = parseArgs({
   options: {
     projects: { type: 'boolean' }, compute: { type: 'boolean' }, reports: { type: 'boolean' }, cancel: { type: 'boolean' },
-    'lose-receipt': { type: 'boolean' }, reload: { type: 'boolean' }, gpu: { type: 'boolean' }, resume: { type: 'string' },
+    'lose-receipt': { type: 'boolean' }, reload: { type: 'boolean' }, gpu: { type: 'boolean' }, llm: { type: 'string' }, resume: { type: 'string' },
   },
 })
+if (flags.llm !== undefined) assert((flags.gpu || flags.resume) && flags.llm, 'Specify --gpu or --resume with the prepared public sample directory')
 assert(!(flags.cancel && flags.reports), 'Choose one scenario')
 const prior = flags.resume === undefined ? undefined : realpathSync(flags.resume)
 if (prior) assert(!flags.gpu && /[/\\]live-[a-zA-Z0-9]{6}$/u.test(prior), 'Choose only --resume with a stopped live test home')
 const student = flags.gpu || Boolean(prior)
+function checkClosed(home) {
+  const db = join(home, 'data/eidolon/projects.sqlite')
+  if (existsSync(db + '.lock')) {
+    const pid = Number(readFileSync(db + '.lock', 'utf8').trim())
+    assert(Number.isSafeInteger(pid) && pid > 0, 'Cannot identify the SDK writer')
+    assert.throws(() => process.kill(pid, 0), { code: 'ESRCH' }, 'Close the original SDK Host before recovery')
+  }
+  assert(!existsSync(db + '-wal') || statSync(db + '-wal').size === 0, 'The original SQLite database has an uncheckpointed WAL')
+  return digest(readFileSync(db))
+}
 if (student) {
   assert(flags.compute && flags.projects, 'The GPU case requires --projects --compute')
   assert(!(flags.reports || flags.cancel || flags.reload || flags['lose-receipt']), 'The GPU case includes its own reload')
@@ -60,6 +77,7 @@ const connected = need('EIDOLON_LIVE_INFRA')
 const cli = join(connected, 'cli', 'bin', 'eidolon')
 const data = file => JSON.parse(readFileSync(file, 'utf8'))
 const digest = bytes => createHash('sha256').update(bytes).digest('hex')
+const closedDigest = prior && checkClosed(prior)
 const site = data(join(connected, 'site.json'))
 assert(!existsSync(join(source, 'eidolon-infra')), 'Use an isolated SDK home')
 assert(site.tunnel_domain || ['localhost', '127.0.0.1', '[::1]'].includes(new URL(site.server_url).hostname), 'Development sites only')
@@ -100,9 +118,11 @@ if (prior) {
   for (const item of ['data/eidolon/projects.sqlite', 'sessions', 'storages', 'orders', 'holdout.json']) {
     cpSync(join(prior, item), join(root, item), { recursive: true, filter: path => {
       assert.equal(path, realpathSync(path), 'Expected an isolated test directory without symlinks')
-      return true
+      return !basename(path).endsWith('.lock')
     } })
   }
+  assert.equal(checkClosed(prior), closedDigest, 'Original project database changed during recovery')
+  assert.equal(checkClosed(root), closedDigest, 'Copied project database differs from the source')
 } else mkdirSync(project)
 mkdirSync(join(isolated, 'cli/bin'), { recursive: true })
 copyFileSync(join(connected, 'cli/installed'), join(isolated, 'cli/installed'))
@@ -126,7 +146,7 @@ async function projectSession(harness) {
   const ids = sessions.map(session => session.id)
   const fixture = async action => {
     const id = randomUUID()
-    step({ id, playground: { action, sessions: ids, ...playground } })
+    step({ id, playground: { action, sessions: ids, reviews: Boolean(flags.llm), ...playground } })
     const { finalResponse } = await sessions[0].run(id)
     assert(finalResponse?.trim(), `No reply from project fixture '${action}'. Check the SDK Host diagnostics, project service and SQLite writer lock.`)
     let reply
@@ -172,12 +192,16 @@ async function host(test) {
         ? ['refunds.csv', permission.args.id, '2 CPU', '4096 MiB', '120 s', 'No training', account.workspace]
         : ['200 rows of tickets.csv', 'CPU only', flags.cancel ? '2 minutes' : '5 minutes', account.workspace]
       if (student) {
+        const { version } = permission.args
+        const { teacher, method, minutes = 5 } = proposals[version - 1]
         required = permission.tool === 'train_review'
-          ? ['Allow student use', proposal.teacher.model, 'v1', 'support ticket', 'Training needs separate approval']
-          : ['12000 rows of tickets.csv', '1 GPU', '8 GiB', '5 minutes', 'rank-three', account.workspace]
+          ? ['Allow student use', teacher.model, 'v' + version, 'disagreements', 'Training needs separate approval']
+          : ['Train version ' + version, (flags.llm ? 512 : 12000) + ' rows of tickets.csv', '1 GPU',
+            method.memory_gib + ' GiB', minutes + ' minutes', method.summary, account.workspace]
+        if (flags.llm && permission.tool === 'train_review') required.push(teacher.inputSource, method.summary)
       }
       if (flags.projects) required.push(playground.a)
-      assert(required.every(value => reason.includes(value)), 'The approval differs from the requested synthetic test')
+      assert(required.every(value => reason.includes(value)), 'The approval differs from the requested test')
       permission = undefined
       console.log('Approved once', params.toolName)
       return { outcome: 'allowed-once' }
@@ -219,7 +243,10 @@ async function waitFor(task, read, seconds = 300) {
   throw new Error('Timeout waiting for ' + task)
 }
 
-const proposal = flags.gpu ? gpu.prepare({ root, project, plugin, eidolon }) : undefined
+const gpuProfile = flags.llm ? llm : gpu
+const proposals = flags.gpu || flags.llm
+  ? [gpuProfile.prepare({ root, project, plugin, eidolon, folder: flags.llm, recovering: Boolean(prior) })].flat()
+  : [undefined]
 if (!student) {
   const rows = Array.from({ length: 200 }, (_, i) => i % 2 === 0 ? `printer jam ticket ${i},hardware` : `password reset request ${i},account`)
   writeFileSync(join(project, 'tickets.csv'), ['text,label', ...rows, ''].join('\n'))
@@ -233,125 +260,174 @@ async function finalRun(id) {
   return record().find(e => e.kind === 'end' && e.id === id)
 }
 
-let original
-if (prior) {
-  const order = data(orderFile('run-1', '.json'))
-  const identity = JSON.parse(eidolon(['python', join(plugin, 'train/identity.py')]))
-  assert(isDeepStrictEqual(order.identity, identity), 'Reconnect to the workspace that submitted this order')
-  assert.equal(order.run, 'run-1')
-  assert.equal(order.gpus, 1)
-  assert.equal(order.volume, 'eidolon-train-' + playground.a)
-  assert.equal(order.artifact, 'weights.json')
-  for (const file of ['fields.py', 'predict.py', 'requirements.txt', 'train.py']) {
-    assert(order.code[file] === readFileSync(join(import.meta.dirname, 'gpu/student', file), 'utf8'), 'Unexpected student code')
+for (const [index, proposal] of proposals.entries()) {
+  const version = index + 1
+  const runId = 'run-' + version
+  let original
+  if (prior && flags.llm) {
+    if (index === 0) continue
+    original = llm.resume({ root, plugin, eidolon, proposals, projectId: playground.a })
+    console.log('Resuming second call only', digest(original).slice(0, 10))
+  } else if (prior) {
+    const order = data(orderFile('run-1', '.json'))
+    const identity = JSON.parse(eidolon(['python', join(plugin, 'train/identity.py')]))
+    assert(isDeepStrictEqual(order.identity, identity), 'Reconnect to the workspace that submitted this order')
+    assert.equal(order.run, 'run-1')
+    assert.equal(order.gpus, 1)
+    assert.equal(order.volume, 'eidolon-train-' + playground.a)
+    assert.equal(order.artifact, 'weights.json')
+    for (const file of ['fields.py', 'predict.py', 'requirements.txt', 'train.py']) {
+      assert(order.code[file] === readFileSync(join(import.meta.dirname, 'gpu/student', file), 'utf8'), 'Unexpected student code')
+    }
+    assert(!existsSync(orderFile('run-1', '.verification.json')), 'An independent report already exists')
+    assert.match(data(orderFile('run-1', '.result.json')).weights, /^[a-f0-9]{64}$/u)
+    released('run-1')
+    const release = data(orderFile('run-1', '.release.json'))
+    assert(release.app === readFileSync(orderFile('run-1', '.app'), 'utf8'))
+    assert.deepEqual(release.inputs, ['SUCCESS'])
+    original = release.call
+  } else if (!flags.reports) await host(async call => {
+    const columns = { input: ['text'], answer: 'label' }
+    await call('train_inspect', { file: 'tickets.csv', ...columns })
+    const brief = await call('train_brief', {
+      ...proposal ?? {
+        goal: 'Route synthetic tickets',
+        method: { summary: 'Synthetic ticket routing', template: 'text-classify-small', gpus: 0 },
+      },
+      data: 'tickets.csv', ...columns, main: { metric: 'wrong' },
+      limits: [{ metric: 'wrong', max: student ? 5 : 15, chosen_by: 'agent' }], minutes: proposal?.minutes ?? 5,
+    })
+    assert.equal(brief.version, version)
+    if (student) {
+      assert.equal(brief.open.length, 1)
+      assert.match(brief.open[0], /train_review/u)
+      const review = await call('train_review', {
+        version, decision: 'accept',
+        reason: flags.llm ? 'Scripted disagreement sampling on public UCI reviews. No human decision.' : 'Scripted review of synthetic examples for an isolated GPU test.',
+      }, true)
+      assert.equal(review.trainingStarted, false)
+      assert.equal(review.decision, 'accept')
+      assert.equal((await inspect()).snapshot.runs.length, index)
+      if (flags.llm) {
+        const { compared, disagreements, sampledDisagreements } = review.coverage
+        assert(compared > 0 && disagreements > 0 && sampledDisagreements > 0)
+        console.log('Disagreement sample', review.coverage)
+      }
+    } else assert.deepEqual(brief.open, [])
+    const baseline = await call('train_baseline', student ? { kind: 'column', column: 'current' } : { kind: 'constant', answer: 'hardware' })
+    console.log('Self-test baseline', baseline.main)
+    if (!flags.compute) return
+    if (flags.cancel) {
+      const path = join(project, 'text-classify-small/train.py')
+      writeFileSync(path, 'import time\ntime.sleep(45)\n' + readFileSync(path, 'utf8'))
+      for (const action of ['train_stop', 'job_kill']) {
+        const { version } = await call('train_brief', { minutes: 2, method: { summary: 'Synthetic cancellation test via ' + action } })
+        const { run, job } = await call('train_run', { version }, true)
+        await waitFor('site receipt', () => existsSync(orderFile(run, '.call')))
+        await waitFor('active container', async () => {
+          const status = await call('train_status', { run })
+          if (status.detail.stage === 'training') return true
+          await sleep(3500)
+        }, 90)
+        if (action === 'train_stop') assert((await call(action, { run })).stopped)
+        else await call(action, { job_id: job })
+        const end = await waitFor('release', () => finalRun(run), 120)
+        assert.equal(end.status, 'stopped')
+        released(run)
+      }
+      return
+    }
+    const { run } = await call('train_run', { version }, true)
+    assert.equal(run, runId)
+    await waitFor('submission', () => existsSync(orderFile(run, '.call')) || finalRun(run), student ? 1800 : 300)
+    assert(existsSync(orderFile(run, '.call')), 'No remote receipt')
+    original = readFileSync(orderFile(run, '.call'), 'utf8')
+    console.log('Call received', digest(original).slice(0, 10))
+  })
+  if (original && flags['lose-receipt']) {
+    assert(flags.projects ? !existsSync(orderFile(runId, '.result.json')) : !record().some(e => e.kind === 'end'), 'Run finished before disconnection')
+    renameSync(orderFile(runId, '.call'), orderFile(runId, '.saved'))
   }
-  assert(!existsSync(orderFile('run-1', '.verification.json')), 'An independent report already exists')
-  assert.match(data(orderFile('run-1', '.result.json')).weights, /^[a-f0-9]{64}$/u)
-  released('run-1')
-  const release = data(orderFile('run-1', '.release.json'))
-  assert(release.app === readFileSync(orderFile('run-1', '.app'), 'utf8'))
-  assert.deepEqual(release.inputs, ['SUCCESS'])
-  original = release.call
-} else if (!flags.reports) await host(async call => {
-  const columns = { input: ['text'], answer: 'label' }
-  await call('train_inspect', { file: 'tickets.csv', ...columns })
-  const brief = await call('train_brief', {
-    ...proposal ?? {
-      goal: 'Route synthetic tickets',
-      method: { summary: 'Synthetic ticket routing', template: 'text-classify-small', gpus: 0 },
-    },
-    data: 'tickets.csv', ...columns, main: { metric: 'wrong' },
-    limits: [{ metric: 'wrong', max: student ? 5 : 15, chosen_by: 'agent' }], minutes: 5,
+  if (original) await host(async call => {
+    if (prior && flags.llm) {
+      const { snapshot, history } = await inspect()
+      assert.equal(snapshot.runs.length, 2)
+      assert.equal(snapshot.runs.find(row => row.id === 'run-1')?.status, 'done')
+      assert(history.some(row => row.kind === 'evaluation' && row.runId === 'run-1'), 'First run was not verified')
+      assert.equal(snapshot.learning.callDigest, proposal.teacher.callDigest)
+      assert.equal(snapshot.learning.sourceDigest, proposal.teacher.sourceDigest)
+    }
+    await waitFor('original call', async () => {
+      const { detail } = await call('train_status', { run: runId })
+      assert.equal(detail.run, runId)
+      if (existsSync(orderFile(runId, '.call'))) return true
+      await sleep(3500)
+    })
+    let rechecked = false
+    let detached
+    const end = await waitFor('training', async () => {
+      if (!flags.llm) return finalRun(runId)
+      const { selected } = (await inspect()).snapshot
+      assert.equal(selected?.id, runId)
+      if (terminal(selected)) return selected
+      if (selected.stage !== undefined) { detached = undefined; return }
+      detached ??= Date.now()
+      if (Date.now() - detached < 5_000) return
+      assert(!rechecked, 'Tracking stopped twice. Check the original call with train_status. Do not resubmit training.')
+      rechecked = true
+      detached = undefined
+      const { detail } = await call('train_status', { run: runId })
+      assert.equal(detail.run, runId)
+      console.log('Rechecked original call', runId, detail.stage ?? detail.state)
+    }, student ? 2400 : 300)
+    assert.equal(end.status, 'done')
+    assert(original === readFileSync(orderFile(runId, '.call'), 'utf8'))
+    if (flags.projects) {
+      const { snapshot, history } = await inspect()
+      assert.equal(snapshot.runs.length, version)
+      assert.equal(history.length, student ? version * 7 : 6, 'Expected project, brief, optional review, baseline, order, site acknowledgement and result')
+    } else {
+      assert.equal(record().filter(e => e.kind === 'run').length, 1)
+      assert.equal(record().filter(e => e.kind === 'submitted').length, 1)
+    }
+    released(runId)
+    const { detail } = await call('train_status', { run: runId })
+    assert(detail.acceptance.main.of > 0)
+    if (!student) assert.equal(detail.acceptance.main.errors, 0)
+    assert.equal(detail.acceptance.main.of, detail.baseline_on_acceptance.main.of)
+    console.log('Acceptance', detail.acceptance.main, detail.baseline_on_acceptance.main)
+    if (!prior && !flags.llm) await call('train_errors')
   })
   if (student) {
-    assert.equal(brief.open.length, 1)
-    assert.match(brief.open[0], /train_review/u)
-    const review = await call('train_review', {
-      version: brief.version, decision: 'accept', reason: 'Scripted review of synthetic examples for an isolated GPU test.',
-    }, true)
-    assert.equal(review.trainingStarted, false)
-    assert.equal(review.decision, 'accept')
-    assert.equal((await inspect()).snapshot.runs.length, 0)
-  } else assert.deepEqual(brief.open, [])
-  const baseline = await call('train_baseline', student ? { kind: 'column', column: 'current' } : { kind: 'constant', answer: 'hardware' })
-  console.log('Self-test baseline', baseline.main)
-  if (!flags.compute) return
-  if (flags.cancel) {
-    const path = join(project, 'text-classify-small/train.py')
-    writeFileSync(path, 'import time\ntime.sleep(45)\n' + readFileSync(path, 'utf8'))
-    for (const action of ['train_stop', 'job_kill']) {
-      const { version } = await call('train_brief', { minutes: 2, method: { summary: 'Synthetic cancellation test via ' + action } })
-      const { run, job } = await call('train_run', { version }, true)
-      await waitFor('site receipt', () => existsSync(orderFile(run, '.call')))
-      await waitFor('active container', async () => {
-        const status = await call('train_status', { run })
-        if (status.detail.stage === 'training') return true
-        await sleep(3500)
-      }, 90)
-      if (action === 'train_stop') assert((await call(action, { run })).stopped)
-      else await call(action, { job_id: job })
-      const end = await waitFor('release', () => finalRun(run), 120)
-      assert.equal(end.status, 'stopped')
-      released(run)
+    if (index > 0) {
+      const first = data(orderFile('run-1', '.json'))
+      const next = data(orderFile(runId, '.json'))
+      for (const part of ['train', 'dev', 'test']) assert(isDeepStrictEqual(first[part], next[part]), 'Student partitions changed')
+      assert.notEqual(first.args.method, next.args.method)
     }
-    return
+    const scores = gpuProfile.verify({ root, order: orderFile(runId, '.json'), plugin, eidolon })
+    await host(async call => {
+      await call('train_verify', { run: runId })
+      const { snapshot, history } = await inspect()
+      assert.equal(history.length, 7 * version + 1)
+      const { review, evaluation } = snapshot.learning
+      assert.equal(review.decision, 'accept')
+      assert.equal(evaluation.run, runId)
+      assert.equal(evaluation.rows, scores.candidate.inputs)
+      const metric = flags.llm ? 'false_positives' : 'unsupported_paid'
+      for (const name of ['baseline', 'candidate']) {
+        assert.equal(evaluation.whole[name], scores[name].whole_errors)
+        assert.equal(evaluation.critical[name], scores[name][metric])
+      }
+      if (scores.candidate[metric] > snapshot.learning.gate.maxErrors) assert.equal(evaluation.verdict, 'blocked')
+      console.log('Saved independent evaluation', evaluation.verdict, evaluation.critical)
+    })
   }
-  const { run } = await call('train_run', { version: 1 }, true)
-  await waitFor('submission', () => existsSync(orderFile(run, '.call')) || finalRun(run), student ? 1800 : 300)
-  assert(existsSync(orderFile(run, '.call')), 'No remote receipt')
-  original = readFileSync(orderFile(run, '.call'), 'utf8')
-  console.log('Call received', digest(original).slice(0, 10))
-})
-if (original && flags['lose-receipt']) {
-  assert(flags.projects ? !existsSync(orderFile('run-1', '.result.json')) : !record().some(e => e.kind === 'end'), 'Run finished before disconnection')
-  renameSync(orderFile('run-1', '.call'), orderFile('run-1', '.saved'))
-}
-if (original) await host(async call => {
-  await waitFor('original call', async () => {
-    await call('train_status')
-    if (existsSync(orderFile('run-1', '.call'))) return true
-    await sleep(3500)
-  })
-  const end = await waitFor('training', () => finalRun('run-1'), student ? 2400 : 300)
-  assert.equal(end.status, 'done')
-  assert(original === readFileSync(orderFile('run-1', '.call'), 'utf8'))
-  if (flags.projects) {
-    const { snapshot, history } = await inspect()
-    assert.equal(snapshot.runs.length, 1)
-    assert.equal(history.length, student ? 7 : 6, 'Expected project, brief, optional review, baseline, order, site acknowledgement and result')
-  } else {
-    assert.equal(record().filter(e => e.kind === 'run').length, 1)
-    assert.equal(record().filter(e => e.kind === 'submitted').length, 1)
+  if (original && flags.reload) {
+    const result = JSON.parse(eidolon(['python', join(import.meta.dirname, 'reload.py'), orderFile(runId, '.json'), join(plugin, 'train')]))
+    assert.deepEqual(result.answers, ['hardware', 'account'])
+    console.log('Independent inference', result)
   }
-  released('run-1')
-  const { detail } = await call('train_status')
-  assert(detail.acceptance.main.of > 0)
-  if (!student) assert.equal(detail.acceptance.main.errors, 0)
-  assert.equal(detail.acceptance.main.of, detail.baseline_on_acceptance.main.of)
-  console.log('Acceptance', detail.acceptance.main, detail.baseline_on_acceptance.main)
-  if (!prior) await call('train_errors')
-})
-if (student) {
-  const scores = gpu.verify({ root, order: orderFile('run-1', '.json'), plugin, eidolon })
-  await host(async call => {
-    await call('train_verify', { run: 'run-1' })
-    const { snapshot, history } = await inspect()
-    assert.equal(history.length, 8)
-    const { review, evaluation } = snapshot.learning
-    assert.equal(review.decision, 'accept')
-    assert.equal(evaluation.rows, scores.candidate.inputs)
-    for (const name of ['baseline', 'candidate']) {
-      assert.equal(evaluation.whole[name], scores[name].whole_errors)
-      assert.equal(evaluation.critical[name], scores[name].unsupported_paid)
-    }
-    if (scores.candidate.unsupported_paid > 0) assert.equal(evaluation.verdict, 'blocked')
-    console.log('Saved independent evaluation', evaluation.verdict, evaluation.critical)
-  })
-}
-if (original && flags.reload) {
-  const result = JSON.parse(eidolon(['python', join(import.meta.dirname, 'reload.py'), orderFile('run-1', '.json'), join(plugin, 'train')]))
-  assert.deepEqual(result.answers, ['hardware', 'account'])
-  console.log('Independent inference', result)
 }
 
 function released(id) {

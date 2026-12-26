@@ -8,8 +8,8 @@ import { Context } from '@deepseek-ai/cordis'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { ToolExecution } from '@deepseek-ai/dsh-tools'
-import { expect, it, onTestFinished } from 'vitest'
-import { writeBrief } from '../src/train/operations.ts'
+import { expect, it, onTestFinished, vi } from 'vitest'
+import { status, writeBrief } from '../src/train/operations.ts'
 import { Project } from '../src/train/record.ts'
 import { Runs } from '../src/train/runs.ts'
 import { projectHost } from './project-host.ts'
@@ -109,6 +109,33 @@ it('keeps the original call open if the release belongs to a different deploymen
   runs.resume(open(), {})
   expect(await jobs.outcomes[1]).toMatchObject({ status: 'completed' })
   expect(infra.commands).toEqual(['start run-1.json', 'follow run-1.json'])
+})
+
+it('reconnects the second run after a failed follow without resubmitting or changing the first result', async () => {
+  const { jobs, approve, infra, settings, open, attempts } = await fixture()
+  await (await approve())()
+  expect(await jobs.outcomes[0]).toMatchObject({ status: 'completed' })
+  const first = open().run()
+  infra.hold = true
+  await (await approve())()
+  jobs.cancels[1]!('host shutdown')
+  expect(await jobs.outcomes[1]).toMatchObject({ status: 'killed' })
+
+  const resumed = new Runs(infra, jobs, settings)
+  const launcher = vi.spyOn(infra, 'python').mockResolvedValueOnce({ exitCode: 1, stderr: 'private diagnostics' })
+  const check = () => status(open(), resumed, undefined, {})
+  expect(check()).toMatchObject({ detail: { run: 'run-2', stage: 'checking' } })
+  expect(await jobs.outcomes[2]).toMatchObject({ status: 'failed', detail: expect.stringContaining('lost sight of run-2') })
+  expect(open().active).toMatchObject({ id: 'run-2', submitted: true })
+  infra.hold = false
+  expect(check()).toMatchObject({ detail: { run: 'run-2', stage: 'checking' } })
+  expect(await jobs.outcomes[3]).toMatchObject({ status: 'completed' })
+  expect(launcher.mock.calls.map(([args]) => args.slice(1))).toEqual([
+    ['follow', expect.stringContaining('run-2.json')], ['follow', expect.stringContaining('run-2.json')],
+  ])
+  expect(attempts).toHaveLength(2)
+  expect(open().run('run-1')).toEqual(first)
+  expect(open().run('run-2').end?.status).toBe('done')
 })
 
 it('resumes the original order after losing contact, refuses another Session, and reconciles after unlink', async () => {

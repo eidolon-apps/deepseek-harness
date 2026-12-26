@@ -119,8 +119,14 @@ const workspace: WorkspaceDirectory = {
 const commitId = '9be08649-7695-400d-b932-93ac2d7eda25'
 
 describe('Workspace projects', () => {
-  function show(current: WorkspaceDirectory = workspace, draft = projectReference(support), pinned?: PlaygroundProject) {
-    const read = vi.fn((_address: string) => live({ state: 'empty' }))
+  function show(current: WorkspaceDirectory = workspace, draft = projectReference(support), pinned?: PlaygroundProject, teaching = false) {
+    const read = vi.fn((_address: string) => teaching ? live({
+      ...ready, project: { ...ready.project, id: support.projectId },
+      learning: { model: 'Test', callDigest: 'a'.repeat(64), sourceDigest: 'b'.repeat(64) },
+    }) : live({ state: 'empty' }))
+    const samples = vi.fn(() => ({ status: 'live', value: { state: 'ready', rows: [
+      { id: 5, input: 'Visible on demand', answer: 'A', reference: 'B', status: 'disagree' },
+    ] } }))
     const manageProject = vi.fn<ProjectActions['manageProject']>(async () => ({ state: 'conflict' }))
     const legacyProject = vi.fn<ProjectActions['legacyProject']>(async () => ({
       state: 'ready', source: { sourceId: 'a'.repeat(64), digest: 'b'.repeat(64) }, records: 1, plans: 1, briefs: 0,
@@ -135,6 +141,7 @@ describe('Workspace projects', () => {
       useSessions: (get: (snapshot: typeof sessions) => string) => get(sessions),
       useResource: (address: string) => {
         if (address === directoryAddress(SESSION)) return { status: 'live', value: current }
+        if (address.startsWith('dsh-resource://eidolon-review/')) return samples()
         if (address.startsWith('dsh-resource://eidolon-history/')) return { status: 'live', value: { state: 'ready', versions: [
           { commitId: 'd0438f52-8a60-4801-bd81-9201c56cd681', title: '售后质检', kind: 'report-end', taskId: 'handover',
             runId: 'report-' + commitId, version: 1, status: 'done', created: '2026-01-02T00:00:00Z', archived: false },
@@ -148,8 +155,24 @@ describe('Workspace projects', () => {
       } } }),
     } as ComponentProps<typeof TrainingTab>
     act(() => { root.render(<TrainingTab {...props} />) })
-    return { read, openSession, prepareDraft, manageProject, legacyProject }
+    return { read, openSession, prepareDraft, manageProject, legacyProject, samples }
   }
+
+  it('only opens excerpts on demand and drops them on close or revision change without composing chat', () => {
+    const { samples, prepareDraft } = show(workspace, projectReference(support), undefined, true)
+    expect(samples).not.toHaveBeenCalled()
+    click(zh.learningShow)
+    expect(container.textContent).toContain('Visible on demand')
+    expect(container.textContent).toContain(zh.learningDifferent)
+    click(zh.learningHide)
+    expect(container.textContent).not.toContain('Visible on demand')
+    click(zh.learningShow)
+    const updated = { ...support, revision: support.revision + 1 }
+    const next = show({ ...workspace, projects: [updated] }, projectReference(updated), undefined, true)
+    expect(next.samples).not.toHaveBeenCalled()
+    expect(container.textContent).not.toContain('Visible on demand')
+    expect(prepareDraft).not.toHaveBeenCalled()
+  })
 
   it('opens linked sessions only on confirmation and keeps the draft target while browsing other projects and versions', () => {
     const { read, openSession, prepareDraft } = show()
@@ -327,6 +350,7 @@ describe('Training page', () => {
     click(zh.learningAllow)
     expect(draft.mock.calls[0]?.[0]).toContain('第 3 版')
     expect(container.textContent).toContain(zh.learningReview)
+    expect(container.textContent).toContain(zh.learningNoColumn)
     expect(container.textContent).not.toContain(zh.learningAccepted)
     const learning = {
       ...teacher, gate: { field: 'status', falsePositive: 'paid', maxErrors: 0 },
@@ -344,6 +368,30 @@ describe('Training page', () => {
       zh.learningInternal, '内部验收 · 达标']) expect(text).toContain(label)
     expect(text).not.toContain('综合判定')
     expect(container.querySelector('table strong')?.textContent).toBe('5')
+  })
+
+  it('distinguishes missing references, matches and disagreement coverage in a rejected teacher batch', () => {
+    const teacher = {
+      model: 'teacher/v2', sourceDigest: 'a'.repeat(64), callDigest: 'b'.repeat(64), current: 'prior', inputSource: 'Public cases v2',
+    }
+    const show = (compared: number, disagreements: number) => {
+      const learning = { ...teacher, comparison: { compared, disagreements } }
+      renderTab(() => live({ ...ready, learning, runs: [] }))
+      return container.textContent ?? ''
+    }
+    expect(show(0, 0)).toContain('30 条缺少对照值')
+    expect(container.textContent).not.toContain('0 条分歧')
+    expect(show(30, 0)).toContain('0 条分歧')
+    expect(container.textContent).not.toContain(zh.learningPriority)
+    expect(show(28, 14)).toContain('2 条缺少对照值')
+    const learning = {
+      ...teacher, comparison: { compared: 28, disagreements: 14 },
+      review: { decision: 'reject', reason: 'Review needed', sampleSize: 3, sampledDisagreements: 2 },
+    } as const
+    renderTab(() => live({ ...previous, learning }))
+    for (const value of [teacher.inputSource, teacher.model, zh.learningRejected, zh.learningPriority,
+      '14 条分歧', '抽取 3 条，其中 2 条有分歧', 'Review needed']) expect(container.textContent).toContain(value)
+    expect(container.textContent).not.toContain(zh.learningAccepted)
   })
 
   it('combines only the sole matching condition with the main measure', () => {

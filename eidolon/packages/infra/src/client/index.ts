@@ -17,7 +17,7 @@ import { TrainingTab, TrainingTitle, type TrainingInjected } from './TrainingTab
 import { en, NS, zh } from './locales.ts'
 import { projectRule, projectSource, SentProject, SOURCE } from './ProjectReference.tsx'
 import { ProjectDock } from './ProjectBrowser.tsx'
-import { ProjectDirectory, ProjectHistory, projectsFor } from './projects.ts'
+import { ProjectDirectory, ProjectHistory, ReviewSamples, projectsFor } from './projects.ts'
 import { TrainingResources } from './resource.ts'
 
 const ID = '@eidolon-apps/dsh-infra'
@@ -88,6 +88,7 @@ function register(ctx: Context, connection: ConnectionHandle): void {
   const directory = new ProjectDirectory(ctx.remote.eidolonTraining, connection.generation)
   ctx.effect(() => ctx.resources.register(directory), 'eidolon: project directory')
   ctx.effect(() => ctx.resources.register(new ProjectHistory(ctx.remote.eidolonTraining)), 'eidolon: project history')
+  ctx.effect(() => ctx.resources.register(new ReviewSamples(ctx.remote.eidolonTraining)), 'eidolon: training review examples')
   const pages = new ErrorPages(ctx.remote.eidolonTraining)
   ctx.effect(() => ctx.resources.register(pages), 'eidolon: self-test errors')
   ctx.effect(() => ctx.resources.register(source), 'eidolon: training snapshots')

@@ -55,13 +55,23 @@ DSH 只有在根目录执行过 `pnpm install` 和 `pnpm run build` 之后才能
 
 ## 验证开发站点
 
-将插件安装包添加到独立的 `sdk` profile。把 `EIDOLON_LIVE_SDK` 指向这个 DSH home，把 `EIDOLON_LIVE_INFRA` 指向已连接的账号插件 home，登录文件保留在原处。从仓库根目录运行[联调脚本](evals/live/run.mjs)。请只使用获准处理合成数据的开发账号。
+将插件安装包添加到独立的 `sdk` profile。把 `EIDOLON_LIVE_SDK` 指向这个 DSH home，把 `EIDOLON_LIVE_INFRA` 指向已连接的账号插件 home，登录文件保留在原处。从仓库根目录运行[联调脚本](evals/live/run.mjs)。请使用获准处理所选数据并执行相应计算的开发账号。默认场景使用合成数据。
 
 - 加 `--projects` 时，脚本通过 DSH 的工作区和 Remote 接口在三个会话与两个项目间建立四条关联。核对项目 A 的历史与回执，确认项目 B 未变化，且工作目录没有新增旧版记录。省略该选项会验证原有目录模式。
 - 不加 `--compute` 时，脚本检查账号并准备任务。加上 `--reports --compute` 后，脚本用同一批记录提交两项报告，重连后分别核对结果和资源释放。
 - `--compute --lose-receipt` 训练一个分类器，检查原调用能否找回。再加 `--reload` 可在独立容器中只读加载模型，预测两条新输入。`--compute --cancel` 分别通过训练工具和 DSH 后台任务取消两次训练。脚本每次运行新建一个测试项目，停止作业后会保留文件。
 - `--projects --gpu --compute` 执行[双字段抽取实验](evals/live/gpu/scenario.mjs)。脚本在站点用合成示范训练分类教师，生成候选标签。测试适配器分别确认标注用途和单卡学生训练。训练小型低秩适配器后，独立的 CPU 函数只读重载并复现原预测。评分函数另在封存工单上检查整条及字段错误、关键误报。核对项目记录、站点状态和活动任务数。这个实验验证工程流程，自动确认不能用作人工审核证明。
 - 训练已有成功和释放回执而项目还没收齐结果时，停止该次测试的 SDK Host。用 `--projects --resume <旧测试目录> --compute` 在新副本中核对原订单和会话，继续原运行的查询与独立复测。只对自己创建的隔离测试目录使用。恢复会读取原目录的材料并使用远端 CPU，不重新提交 GPU 训练。
+
+### 用公开评论比较两种监督微调方法
+
+可选的[评论实验](evals/live/llm/prepare.py)使用 Kotzias, D. (2015) 的 [Sentiment Labelled Sentences](https://doi.org/10.24432/C57604)，由 UCI Machine Learning Repository 按 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) 提供。使用 UCI 原始压缩包。脚本整理空白字符、去除重复文本，按正负类等量抽取 512 条 Amazon 商品评论供教师标注，另留 100 条 Yelp 餐饮评论独立复测。教师看不到已有标注。复测使用固定关键词规则作对照，50 条负面评论中最多允许 5 条误判为正面。
+
+1. 使用已连接的 `eidolon` 命令，将 `PLUGIN` 指向已安装的插件目录。缺少权重时按[预训练语言模型](packages/infra/README.zh.md#pretrained-language-models)准备。教师为 `Qwen/Qwen2.5-1.5B-Instruct`，版本 `989aa7980e4cf806f80c7fef2b1adb7bc71aa306`。学生为 `Qwen/Qwen2.5-0.5B-Instruct`，版本 `7ae557604adf67be50417f59c2c2f167def9a775`。
+2. 运行 `eidolon python eidolon/evals/live/llm/prepare.py <uci.zip> "$PLUGIN" <新建的私有目录>`，封存复测材料并在 GPU 上运行教师。输出文件一起保存在仓库外。
+3. 运行 `node eidolon/evals/live/run.mjs --projects --compute --gpu --llm <准备好的目录>`。适配器为两种方法分别确认标注用途和训练。核对数据分区一致、运行回执独立、权重只读重载、独立评分和应用停机。脚本确认不能用作人工审核或发布授权。
+
+第一版复测完成、第二版提交后若跟踪中断，关闭隔离的 SDK 主机并保留原项目目录。运行 `node eidolon/evals/live/run.mjs --projects --compute --llm <准备好的目录> --resume <原测试目录>`。脚本核对原始文件，使用独立的项目数据库副本，续查第二次调用、确认资源释放并执行独立推理和评分。恢复流程不能批准新的训练。
 
 ## 合并 DSH 新版本
 

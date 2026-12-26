@@ -446,10 +446,36 @@ it('pins brief updates and their evaluation baseline to a linked Playground proj
 
 const teacher = { model: 'teacher/v1', instruction: 'Label requests', sourceDigest: 'a'.repeat(64), callDigest: 'b'.repeat(64) }
 
+it('requires a fresh teacher review and a separate training grant after deleting an adapter parameter', async () => {
+  const { call, revise, projectId, store } = await linked()
+  registerApproval(ctx, runs, () => folder)
+  const ask = vi.fn().mockResolvedValueOnce('allowed-once').mockResolvedValueOnce('allowed-once').mockResolvedValueOnce('rejected')
+  ctx.provide('approval', { request: ask })
+  const lora = { ...change.method, params: { method: 'lora', rank: 8, lr: 0.0003 } }
+  expect((await call('train_brief', { ...change, teacher, method: lora, ...revise(1) })).error).toBeUndefined()
+  const review = (version: number, revision: number) =>
+    call('train_review', { version, decision: 'accept', reason: 'Approved batch', ...revise(revision) })
+  expect((await review(1, 2)).error).toBeUndefined()
+  for (const params of [null, [], { rank: {} }]) {
+    expect((await call('train_brief', { method: { params }, ...revise(3) })).error?.info).toMatchObject({ code: 'BRIEF_INVALID' })
+  }
+  const last = { params: { method: 'last_layer', rank: null } }
+  expect((await call('train_brief', { method: last, ...revise(3) })).error).toBeUndefined()
+  const entries = store.get(projectId)!.entries
+  const updated = entries.at(-1)
+  expect(updated?.kind === 'brief' && updated.brief.draft.method?.params).toEqual({ method: 'last_layer', lr: 0.0003 })
+  expect((await call('train_run', { version: 2, ...revise(4) })).error?.info).toMatchObject({ code: 'BRIEF_NOT_READY' })
+  expect(ask).toHaveBeenCalledOnce()
+  expect((await review(2, 4)).error).toBeUndefined()
+  expect((await call('train_run', { version: 2, ...revise(5) })).error?.info).toMatchObject({ code: 'APPROVAL_REJECTED' })
+  expect(ask).toHaveBeenCalledTimes(3)
+  expect(store.get(projectId)!.entries.map(item => item.kind)).toEqual(['brief', 'review', 'brief', 'review'])
+})
+
 it('authorizes only the reviewed teacher version and shows only training examples on the approval card', async () => {
   const { call, revise, projectId, store } = await linked()
   registerApproval(ctx, runs, () => folder)
-  const ask = vi.fn(async (_request: { reason: string }) => 'allowed-once')
+  const ask = vi.fn(async (_request: { reason: string; displayReason: { en: string; zh: string } }) => 'allowed-once')
   ctx.provide('approval', { request: ask })
   expect((await call('train_brief', { ...change, teacher, ...revise(1) })).error).toBeUndefined()
   const train = (revision: number, version = 1) => call('train_run', { ...revise(revision), version })
@@ -460,13 +486,63 @@ it('authorizes only the reviewed teacher version and shows only training example
   expect((await review(2, 'reject')).error).toBeUndefined()
   expect((await train(3)).error?.info).toMatchObject({ code: 'BRIEF_NOT_READY' })
   expect((await review(3, 'accept')).error).toBeUndefined()
-  const reasons = ask.mock.calls.map(([entry]) => entry.reason).join(' ')
-  expect(reasons).toContain('request-')
-  for (const value of [DEV, TEST, TEST_INPUT]) expect(reasons).not.toContain(value)
+  for (const [{ reason, displayReason }] of ask.mock.calls) {
+    expect(reason).toContain('Summary only')
+    expect(reason).not.toContain('request-')
+    expect(displayReason.en).toContain('request-')
+    expect(displayReason.zh).toContain('未设置对照列')
+    for (const value of [DEV, TEST, TEST_INPUT]) expect(JSON.stringify(displayReason)).not.toContain(value)
+  }
   expect((await call('train_brief', { minutes: 6, ...revise(4) })).error).toBeUndefined()
   expect((await train(5, 2)).error?.info).toMatchObject({ code: 'BRIEF_NOT_READY' })
   expect(store.get(projectId)?.entries.map(item => item.kind)).toEqual(['brief', 'review', 'review', 'brief'])
   expect(infra.commands).toEqual([])
+})
+
+it('counts training disagreements, shows both labels transiently and records no excerpts in audit text', async () => {
+  const { call, revise, projectId, store, logs } = await linked()
+  const ask = vi.fn(async (_request: { reason: string; displayReason: { en: string; zh: string } }) => 'allowed-once')
+  ctx.provide('approval', { request: ask })
+  const source = { ...teacher, inputSource: 'Fixture v2' }
+  const args = { ...change, teacher: source, current: 'current', ...revise(1) }
+  expect((await call('train_brief', args)).error).toBeUndefined()
+  const before = store.get(projectId)!
+  expect(before.entries[0]).toMatchObject({ brief: { facts: { comparison: { compared: 28, disagreements: 14 } } } })
+  const result = await call('train_review', { version: 1, decision: 'accept', reason: 'Inspect', ...revise(2) })
+  expect(result.error).toBeUndefined()
+  const { reason, displayReason } = ask.mock.calls[0]![0]
+  expect(reason).toContain('14 disagreements on 28 paired rows')
+  for (const text of ['Fixture v2', 'Classification', 'Label requests', '分歧 · 对照 "blue" · 教师 "red"', '一致 · 对照 "blue" · 教师 "blue"']) {
+    expect(displayReason.zh).toContain(text)
+  }
+  const review = store.get(projectId)!.entries[1]
+  expect(review).toMatchObject({ sample: [1, 27, 16], sampledDisagreements: 2 })
+  expect(JSON.stringify(logs.at(-1))).toContain('sampledDisagreements')
+  expect(JSON.stringify([reason, logs, review])).not.toMatch(/request-|"red"|"blue"/u)
+  for (const value of [DEV, TEST, TEST_INPUT]) expect(JSON.stringify(displayReason)).not.toContain(value)
+  expect(store.get(projectId, before.commitId)!.entries).toHaveLength(1)
+})
+
+it.each([
+  { blank: 0, compared: 28, disagreements: 0 },
+  { blank: 28, compared: 0, disagreements: 0 },
+  { blank: 3, compared: 25, disagreements: 1 },
+])('excludes $blank missing references and prioritizes a rare disagreement', async ({ blank, compared, disagreements }) => {
+  const { call, revise, projectId, store } = await linked()
+  const rows = dataset().split('\n').map((line, index) => {
+    const value = JSON.parse(line)
+    value.current = index < blank ? '' : value.label
+    if (disagreements && index === 8) value.current = 'other'
+    return JSON.stringify(value)
+  })
+  writeFileSync(join(folder, file), rows.join('\n'))
+  ctx.provide('approval', { request: async () => 'allowed-once' })
+  expect((await call('train_brief', { ...change, teacher, current: 'current', ...revise(1) })).error).toBeUndefined()
+  expect((await call('train_review', { version: 1, decision: 'reject', reason: 'Audit', ...revise(2) })).error).toBeUndefined()
+  const [brief, review] = store.get(projectId)!.entries
+  expect(brief).toMatchObject({ brief: { facts: { comparison: { compared, disagreements } } } })
+  expect(review).toMatchObject({ sampledDisagreements: disagreements })
+  if (disagreements) expect(review).toMatchObject({ sample: [9, 17, 2] })
 })
 
 it('leaves a declined approval and a changed teacher batch unreviewed', async () => {

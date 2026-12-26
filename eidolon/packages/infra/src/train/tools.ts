@@ -113,7 +113,7 @@ export function registerTools(ctx: Context, runs: Runs, folderOf: (agent: Agent)
           code: { type: 'string', description: 'Folder in the project folder with train.py and predict.py. With `template`, the name of the copy.' },
           gpus: { type: 'integer', description: '0 trains on CPUs.' },
           memory_gib: { type: 'integer', description: 'Memory of the run in GiB. Leave it out at first; when a run ended for lack of memory, set more than the `memory_gib` that train_status reports for it.' },
-          params: { type: 'json', description: 'Object of parameters handed to the code; keys you pass are added to the earlier ones.' },
+          params: { type: 'json', description: 'Map of training parameters. Numbers, strings and booleans set keys. Set a key to null to remove it. Omitted keys carry over from the selected version.' },
         },
       },
       minutes: { type: 'integer', description: 'Most minutes one confirmation may use, training and acceptance together.' },
@@ -125,7 +125,7 @@ export function registerTools(ctx: Context, runs: Runs, folderOf: (agent: Agent)
     },
     output: locatedOutput,
     presentCall: () => ({ card: 'generic', kind: 'edit', title: 'Write the task brief' }),
-    // The schema above admits exactly the fields of an amendment; `params` is checked with the draft.
+    // The schema above admits exactly the fields of an amendment. amend checks the JSON parameters.
     execute: async ({ projectId: _project, projectRevision: _expected, ...change }, exec) => {
       const project = open(exec)
       const result = writeBrief(project, structuredClone(change) as BriefChange)

@@ -76,6 +76,10 @@ Record the teacher version, input sources, generation conditions, human review a
 
 **C2 evaluation order.** Fix the fields, baseline, held-out material and critical errors before asking the teacher for proposals on approved inputs. Work can stop after reviewing examples. A review covers only the specified data and purpose. Training requires separate confirmation of the brief, recipient, code version and compute. Review new data again.
 
+**Disagreement review.** Track the input source separately from the teacher that proposed its label. Compare training rows with an available reference and count missing references separately. Prioritize disagreements when selecting excerpts. A targeted sample can expose a systematic error, but its frequency in the sample cannot estimate the batch error rate. A reference can itself be wrong. Correct the source and publish a new version if the reviewer rejects the batch. Keep the prior decision.
+
+**Comparing methods.** Keep the same project, source file, input columns and split settings. Record a separate brief version, usage decision, training authorization and run for each method. Pin the pretrained model revision, label vocabulary and independent scoring policy. Compare only runs with matching evaluation inputs and criteria. Report internal agreement and held-out performance separately. An evaluation used to choose a method needs a fresh holdout before release.
+
 | Question | Minimum evidence | Decision |
 | --- | --- | --- |
 | Are labels usable? | Generation method, input scope, example source, teacher version, sample and review outcome | A reviewer can reject the batch. Identify automated checks as such and retain the label source. |
@@ -122,6 +126,14 @@ In the [side pane mockup](../playground/README.md#views), S2 can preview B while
 2. **Send.** Show selection in [`conversation.input.dock`](../../../packages/client/ui-conversation/src/client/contract/slots.ts). Append a visible, editable project and revision reference via the native draft mechanism. Recheck edits, removed references or conflicting targets. Ordinary questions without a target leave projects unchanged. Private client state grants no access.
 3. **Execute.** Share Host resolution across existing tools. Match the session, project ID and revision to a sent or explicitly confirmed scope. Check links, directories, assets and permissions. Model arguments express a request only. Clarify ambiguous names, multiple targets and stale versions. Remote effects require existing approval checks. Apply the same checks outside the UI.
 4. **Return.** Record the result against the original project and revision. Notify other authorized views without replacing selected historical results. See [concurrency and interruption](persistence/README.md#concurrency) for disconnects and conflicts.
+
+### Distinct results for the same run
+
+The [collaboration design](../playground/README.md#collaboration) links each message to the evidence it explains. The [chat action](../../packages/infra/src/client/TrainingAction.tsx) matches calls to successful results by call ID. [Result references](../../packages/infra/src/client/target.ts) distinguish briefs, plans, work items and runs. A run ID and version alone cannot distinguish training status from an independent assessment. The proposed extension works as follows.
+
+1. **Build actions.** In the existing `conversation.chat.turnTail`, use the recorded tool call, result kind and validated reference. Training status leads to Experiments and a verified evaluation report leads to Evaluation. Record checking a supplied report separately from starting remote inference. Display text and model-generated links cannot determine the access target.
+2. **Locate evidence.** Distinguish result kinds within existing project and business version references. Include the run, group or sample when relevant. Deduplicate by complete destination within a turn. Offer only run navigation for legacy messages with just a run reference. Recheck session, access, version and result kind on read. Explain missing destinations and retain the message and draft.
+3. **Return to chat.** Keep selection and highlighting local. Preview references through [native DSH extension points](../../packages/infra/src/client/index.ts) and append to the original draft as described below. Log model-visible references with the sent content so replay is independent of the current sidebar. Keep project records in the SQLite storage domain.
 
 ### Side pane integration and checks
 

@@ -128,6 +128,27 @@ describe('the brief', () => {
     expect(readdirSync(new URL('../skills/eidolon-training/templates', import.meta.url)).toSorted()).toEqual([...TEMPLATES].toSorted())
   })
 
+  it('removes only named method parameters and preserves older versions and their user choices', () => {
+    writeBrief(folder, { ...first, ...method })
+    writeBrief(folder, { method: { params: { mode: 'adapter', rank: 8, freeze: false, offset: 0 } }, chosen_by_agent: ['method'] })
+    const removed = writeBrief(folder, { method: { params: { mode: 'last', rank: null } } })
+    expect(removed.changed).toContainEqual({ field: 'method.params.rank', from: 8 })
+    expect(() => writeBrief(folder, { method: { params: { rank: null } } })).toThrow('nothing differs')
+    writeBrief(folder, { method: { params: { mode: 'adapter', rank: 4 } } })
+    writeBrief(folder, { based_on: 2, method: { params: { strength: null } } })
+    const drafts = Project.open(folder).briefs.map(value => value.draft)
+    const untouched = { strength: 10, freeze: false, offset: 0 }
+    expect(drafts[1]?.method?.params).toEqual({ ...untouched, mode: 'adapter', rank: 8 })
+    expect(drafts[2]?.method?.params).toEqual({ ...untouched, mode: 'last' })
+    expect(drafts[2]?.suggested).toContain('method.params.strength')
+    expect(drafts[2]?.suggested).not.toContain('method.params.rank')
+    expect(drafts[3]?.method?.params).toEqual({ ...untouched, mode: 'adapter', rank: 4 })
+    expect(drafts[3]?.suggested).not.toContain('method.params.rank')
+    expect(drafts[4]?.method?.params).toEqual({ mode: 'adapter', rank: 8, freeze: false, offset: 0 })
+    expect(drafts[4]?.suggested).toContain('method.params.rank')
+    for (const draft of drafts) expect(Object.values(draft.method!.params)).not.toContain(null)
+  })
+
   it('says which limits the acceptance rows are too few to confirm', () => {
     const [limit] = writeBrief(folder, first).too_few_rows_to_confirm ?? []
     expect(limit).toMatchObject({ limit: 'miss.停业', max: 5, needed: 52 })

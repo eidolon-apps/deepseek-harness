@@ -22,6 +22,7 @@ export function describe({ version, standardVersion, draft, facts }: Brief): str
     + (filters.length === 0 ? '' : `; only rows with ${filters.join(' and ')}`)
     + (data.current === undefined ? '' : `; ${data.current} holds what is used today`)
     + `. Rows: ${String(facts.train)} training, ${String(facts.dev)} self-test, ${String(facts.test)} acceptance, ${String(facts.filtered)} left out.`,
+    ...facts.comparison ? [`Teacher disagrees on ${String(facts.comparison.disagreements)} of ${String(facts.comparison.compared)} training rows with a reference. Differences do not establish which label is right.`] : [],
     `Limits: ${standard.limits.map(limit => `${named(limit)} at most ${String(limit.max)}%`).join('; ')}. Versions are compared by ${named(standard.main)}.`,
     ...draft.rules.map(rule => `Requirement: ${rule}`),
     method === undefined

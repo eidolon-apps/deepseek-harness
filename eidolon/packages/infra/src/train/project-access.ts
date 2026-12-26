@@ -1,5 +1,6 @@
 /** Project reads and explicit Session link operations under the current DSH invocation. */
 
+import { isAbsolute, resolve, sep } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-api-remote-access'
 import { HarnessError } from '@deepseek-ai/dsh-error'
@@ -10,10 +11,14 @@ import type { Workspace, WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
 import { z } from 'zod'
 import type {
   LegacyPreview, LegacySelection, PlaygroundFailure, PlaygroundHistory, PlaygroundManagement, PlaygroundProjectId, PlaygroundProjects, PlaygroundSelection,
+  ReviewExamples, ReviewExamplesInput,
 } from '../shared/training.ts'
 import { isProjectId } from '../shared/project-target.ts'
 import type { ProjectSnapshot } from './projects/index.ts'
-import { Project } from './record.ts'
+import { Project, readLocalBytes } from './record.ts'
+import { verifiedSample } from './review-sample.ts'
+import { localDirectory } from './session-directory.ts'
+import { parseTable } from './table.ts'
 import { inspectLegacy } from './legacy.ts'
 
 /** A live project service is required for every Playground access. */
@@ -154,6 +159,49 @@ export async function projectHistory(ctx: Context, input: PlaygroundSelection, s
   } catch (error) { return failure(error) }
 }
 
+function readOnly(snapshot: ProjectSnapshot, folder?: string) {
+  const refuse = (): never => { throw new AccessFailure('forbidden') }
+  return Project.fromSnapshot(folder, { ...snapshot, publish: refuse, reopen: refuse })
+}
+
+/**
+ * @param ctx - Host serving the owner.
+ * @param input - latest linked project revision and task version, never a client-supplied path.
+ * @param signal - lifetime of the visible preview.
+ * @param maxBytes - local workspace read limit.
+ * @returns the same training excerpts used for approval, or a data-free state after any failed check.
+ */
+export async function reviewExamples(
+  ctx: Context, input: ReviewExamplesInput, signal: AbortSignal, maxBytes: number,
+): Promise<ReviewExamples> {
+  const { sessionId, projectId, version, revision } = input
+  try {
+    const owner = await verified(ctx, sessionId, signal, true)
+    const source = await localDirectory(ctx, sessionId, signal)
+    const current = workspace(ctx, sessionId, signal, owner.id, true)
+    const snapshot = selected(ctx, current, projectId)
+    if (snapshot.archived || !snapshot.linkedSessionIds.includes(sessionId)) return { state: 'forbidden' }
+    if (snapshot.revision !== revision) return { state: 'mismatch' }
+    if (!source?.current()) return { state: 'unavailable' }
+    const project = readOnly(snapshot, source.folder)
+    const brief = project.brief
+    if (!brief?.draft.teacher || brief.version !== version) return { state: 'mismatch' }
+    const { file } = brief.draft.data
+    const path = resolve(source.folder, file)
+    if (isAbsolute(file) || !path.startsWith(source.folder + sep)) return { state: 'unavailable' }
+    const table = parseTable(path, readLocalBytes(path, maxBytes))
+    const { rows } = verifiedSample(project, brief, table)
+    const prior = project.review(version)
+    if (prior && (prior.sample.length !== rows.length || prior.sample.some((id, i) => id !== rows[i]?.id))) {
+      return { state: 'mismatch' }
+    }
+    return { state: 'ready', rows }
+  } catch (error) {
+    if (error instanceof AccessFailure && (error.state === 'forbidden' || error.state === 'mismatch')) return { state: error.state }
+    return { state: 'unavailable' }
+  }
+}
+
 /** No directory access or mutation is needed to preview a published decision. */
 export async function preview(
   ctx: Context, sessionId: SessionId, projectId: PlaygroundProjectId, signal: AbortSignal,
@@ -162,7 +210,6 @@ export async function preview(
   try {
     const owner = await verified(ctx, sessionId, signal)
     const snapshot = selected(ctx, owner, projectId, commitId)
-    const refuse = (): never => { throw new AccessFailure('forbidden') }
-    return Project.fromSnapshot(folder, { ...snapshot, publish: refuse, reopen: refuse })
+    return readOnly(snapshot, folder)
   } catch (error) { return failure(error) }
 }

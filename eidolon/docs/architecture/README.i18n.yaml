@@ -21,8 +21,8 @@
   en: 1347f8f6169e4011
   zh: 4e280757cb1822a6
 /eidolon-training-architecture-in-dsh/models-training-models:
-  en: 95b3655fb3a3050b
-  zh: 18a4fe5f04fbbfa9
+  en: a0a02585332ca095
+  zh: 7e019f8c02d47308
 /eidolon-training-architecture-in-dsh/reusing-dsh:
   en: 78af537aba4010eb
   zh: e37fe989c628b8a3
@@ -32,6 +32,9 @@
 /eidolon-training-architecture-in-dsh/chat-and-the-playground-side-pane/from-view-to-tool:
   en: 9deedc95c98299d8
   zh: fc8a8b49dee37fcf
+/eidolon-training-architecture-in-dsh/chat-and-the-playground-side-pane/distinct-results-for-the-same-run:
+  en: a94f9bd98149d09c
+  zh: c0cafc11d93f449c
 /eidolon-training-architecture-in-dsh/chat-and-the-playground-side-pane/side-pane-integration-and-checks:
   en: 63bbc7bbd56018dd
   zh: a1a015a486b64c56

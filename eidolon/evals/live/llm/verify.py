@@ -1,0 +1,158 @@
+"""Replay a saved student on a new GPU and grade withheld predictions on a separate CPU."""
+
+import json
+import math
+import re
+import sys
+import time
+import uuid
+from pathlib import Path
+
+
+def infer(run, settings, digest, acceptance, challenge):
+    """Verify the actual learned tensors before scoring. This worker sees no answers."""
+    import learner
+
+    folder = Path("/models") / run / "model"
+    if learner.digest(folder / learner.ARTIFACT) != digest:
+        raise RuntimeError("The model artifact does not match the training result.")
+    student = learner.Student(settings)
+    student.load(folder)
+    return student.predict(acceptance), student.predict(challenge)
+
+
+def score(predictions, baseline, expected, gate):
+    """Recompute counts for a single categorical field without access to either model."""
+    def count(outputs):
+        if not len(outputs) == len(expected) or not expected:
+            raise ValueError("Missing predictions or answers.")
+        errors = 0
+        critical = 0
+        eligible = 0
+        for output, truth in zip(outputs, expected, strict=True):
+            errors += int(output != truth)
+            if truth != gate["falsePositive"]:
+                eligible += 1
+                critical += int(output == gate["falsePositive"])
+        return dict(inputs=len(expected), whole_errors=errors, false_positives=critical, eligible=eligible)
+
+    base, candidate = count(baseline), count(predictions)
+    return dict(
+        baseline=base, candidate=candidate,
+        block=candidate["false_positives"] > gate["maxErrors"] or candidate["whole_errors"] > base["whole_errors"],
+    )
+
+
+def check_holdout(order, fixture, holdout_digest):
+    """Decline label or query changes and exact overlaps before any inference."""
+    fields = fixture["fields"]
+    queries = fixture["queries"]
+    expected = fixture["expected"]
+    baseline = fixture["baseline"]
+    if fields != [fixture["gate"]["field"]] or len(set(queries)) != len(queries):
+        raise ValueError("Use a single field, unique queries and the registered critical rule.")
+    if holdout_digest(fields, queries, expected, baseline) != fixture["holdoutDigest"]:
+        raise ValueError("Independent set changed.")
+    if any(len(matrix) != len(queries) or any(len(row) != 1 for row in matrix) for matrix in (expected, baseline)):
+        raise ValueError("One reference answer and comparison are required per query.")
+    used = {row["input"] for name in ("train", "dev", "test") for row in order[name]}
+    if not used.isdisjoint(queries):
+        raise ValueError("A holdout input appears in the training order.")
+
+
+def main(order_path, plugin, holdout_path):
+    import hashlib
+
+    import modal
+
+    skill = plugin / "skills/eidolon-training"
+    student = skill / "student"
+    sys.path[:0] = [str(plugin / "train"), str(skill / "teacher"), str(student)]
+    import learner
+    from identity import identity
+    from launch import live_tasks
+    from verification import holdout_digest, write_verification
+
+    order = json.loads(order_path.read_bytes())
+    run = order["run"]
+    if (order["identity"] != identity() or order["volume"] != "eidolon-train-" + order_path.parent.name
+            or not re.fullmatch(r"run-[1-9][0-9]*", run) or run != order_path.stem):
+        raise ValueError("Reconnect to the original project, run and workspace.")
+    requirements = (student / "requirements.txt").read_text().splitlines()
+    if (order["requirements"] != requirements or order["gpus"] != 1 or order["python"] != "3.13"
+            or order["artifact"] != learner.ARTIFACT or any(
+                order["code"][name] != (student / name).read_text()
+                for name in ("train.py", "predict.py", "learner.py", "requirements.txt")
+            )):
+        raise ValueError("Order does not match the installed student.")
+    release = json.loads(order_path.with_suffix(".release.json").read_bytes())
+    if (release["state"] != "STOPPED" or release["tasks"] != 0
+            or release["call"] != order_path.with_suffix(".call").read_text()):
+        raise ValueError("Confirm termination of the original call first.")
+    args = learner.configuration(order["args"])
+    fixture = json.loads(holdout_path.read_bytes())
+    check_holdout(order, fixture, holdout_digest)
+    test = order["test"]
+    result = json.loads(order_path.with_suffix(".result.json").read_bytes())
+    expected = {row["id"]: row["output"] for row in result["test"]}
+    volume = modal.Volume.from_name(order["volume"])
+    stats = json.loads(b"".join(volume.read_file(f"{run}/model/stats.json")))
+    steps = math.ceil(len(order["train"]) / args["batch"]) * args["epochs"]
+    if (stats["digest"] != result["weights"] or stats["devices"] != 1
+            or stats["method"] != args["method"] or stats["model"] != args["model"]
+            or stats["revision"] != args["revision"] or stats["n"] != len(order["train"])
+            or stats["steps"] != steps or not 0 < stats["update_l2"] < math.inf
+            or not 0 < stats["trainable"] < stats["parameters"]):
+        raise ValueError("Student training results do not match the order.")
+    image = modal.Image.debian_slim(python_version=order["python"])
+    app = modal.App("eidolon-llm-check-" + str(uuid.uuid4()), include_source=False)
+    config = dict(
+        env={"PYTHONPATH": "/root"}, block_network=True, restrict_modal_access=True,
+        cpu=2, retries=0, max_containers=1, single_use_containers=True,
+    )
+    gpu = image.pip_install(*requirements).add_local_file(__file__, "/root/verify.py")
+    app.function(
+        image=gpu.add_local_file(str(student / "learner.py"), "/root/learner.py"),
+        volumes={
+            "/models": volume.with_mount_options(read_only=True),
+            "/cache": modal.Volume.from_name("eidolon-model-cache").with_mount_options(read_only=True),
+        },
+        gpu="any", memory=order["memory"], timeout=order["seconds"], **config,
+    )(infer)
+    app.function(image=image.add_local_file(__file__, "/root/verify.py"), memory=4096, timeout=120, **config)(score)
+    try:
+        app.deploy()
+        first = modal.Function.from_name(app.name, "infer").spawn(
+            run, args, stats["digest"], [row["input"] for row in test], fixture["queries"]
+        )
+        replayed, predicted = first.get(timeout=order["seconds"] + 300)
+        if replayed != [expected[row["id"]] for row in test]:
+            raise ValueError("Independent inference differs from the original acceptance predictions.")
+        second = modal.Function.from_name(app.name, "score").spawn(
+            predicted, [a[0] for a in fixture["baseline"]], [a[0] for a in fixture["expected"]], fixture["gate"]
+        )
+        metrics = second.get(timeout=240)
+    finally:
+        if app.app_id:
+            app.stop()
+            for _ in range(90):
+                if app.info(refresh=True).lifecycle.state.name == "STOPPED" and live_tasks(app.app_id) == 0:
+                    break
+                time.sleep(1)
+            else:
+                raise RuntimeError("Independent verification release unknown.")
+    proof = dict(
+        weights=stats["digest"], inference=hashlib.sha256(first.object_id.encode()).hexdigest(),
+        scoring=hashlib.sha256(second.object_id.encode()).hexdigest(), state="STOPPED", tasks=0,
+    )
+    write_verification(
+        order_path, **proof,
+        matched=[{"id": row["id"], "output": output} for row, output in zip(test, replayed, strict=True)],
+        fields=fixture["fields"], gate=fixture["gate"], queries=fixture["queries"],
+        expected=fixture["expected"], candidate=[[label] for label in predicted], baseline=fixture["baseline"],
+    )
+    print(json.dumps(dict(**proof, stats=stats, metrics=metrics, dsh_test_matched=len(test)), allow_nan=False))
+
+
+if __name__ == "__main__":
+    main(*map(Path, sys.argv[1:]))

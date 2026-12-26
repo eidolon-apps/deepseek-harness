@@ -18,6 +18,8 @@ import { revisePlan } from '../src/train/plan.ts'
 import { Project, RECORD_FOLDER, type RunResult } from '../src/train/record.ts'
 import { Runs } from '../src/train/runs.ts'
 import { localBinding } from '../src/train/self-test.ts'
+import { divide } from '../src/train/split.ts'
+import { readTable } from '../src/train/table.ts'
 import { projectHost } from './project-host.ts'
 import { Jobs } from './support/jobs.ts'
 import { ScriptedInfra } from './support/scripted-infra.ts'
@@ -175,7 +177,7 @@ it('opens a plan without a classifier and binds it to the Session directory with
 it('declares the Session resource and refuses unbound, shared, or denied calls before looking up a Session', async () => {
   const { caller, get, stat, allows, owner, read } = await host()
   const markers = [...remoteMethods(ctx.eidolonTraining)]
-  expect(markers.map(marker => marker.method).sort()).toEqual(['followProjects', 'history', 'legacyProject', 'manageProject', 'projects', 'selfTestErrors', 'snapshot'])
+  expect(markers.map(marker => marker.method).sort()).toEqual(['followProjects', 'history', 'legacyProject', 'manageProject', 'projects', 'reviewExamples', 'selfTestErrors', 'snapshot'])
   for (const marker of markers) expect(marker.resources?.session?.({ sessionId })).toBe(sessionId)
   const guest = ctx.connection.createPeer({ principal: { kind: 'training-viewer' } })
   expect(await ctx.eidolonTraining.snapshot({ sessionId }, owner.signal)).toEqual({ state: 'forbidden' })
@@ -571,6 +573,52 @@ it('scopes project reads, membership and updates to the authorized Session and e
   allows.mockReturnValue(false)
   expect(await remote.history(target, signal)).toEqual({ state: 'forbidden' })
   await stream.return?.()
+})
+
+it('reveals current training excerpts only to the linked owner while the file and project remain unchanged', async () => {
+  const { caller, owner, allows } = await host()
+  const { registry, store, workspaceId, other } = await projectHost(ctx, folder)
+  registry.owners.set(sessionId, workspaceId)
+  const initial = await store.create({ name: 'Review', operationId: randomUUID(), sessionId, workspaceId })
+  const { projectId } = initial
+  const file = 'samples.csv'
+  const path = join(folder, file)
+  const content = ['text,answer,prior,time,private', ...Array.from({ length: 40 }, (_, index) =>
+    [index < 28 ? 'Row ' + index : 'Held out', 'a', index === 4 ? 'b' : 'a', index + 100, 'Ignored'].join(','))].join('\n')
+  writeFileSync(path, content)
+  const draft = amend(undefined, {
+    goal: 'Review cases', data: file, input: ['text'], answer: 'answer', current: 'prior', split_by_time: 'time',
+    teacher: { model: 'fixture', instruction: 'Label', sourceDigest: 'a'.repeat(64), callDigest: 'b'.repeat(64) },
+    main: { metric: 'wrong' }, limits: [{ metric: 'wrong', max: 2, chosen_by: 'user' }],
+  })
+  const facts = divide(readTable(path), draft.data, projectId).facts
+  const issued = await store.publish({ projectId, sessionId, revision: 1, operationId: randomUUID(), entries: [
+    { kind: 'brief', at: new Date().toISOString(), brief: { version: 1, standardVersion: 1, draft, facts } },
+  ] })
+  const input = { sessionId, projectId, revision: issued.revision, version: 1 }
+  const read = (request = input) => caller().reviewExamples(request, owner.signal)
+  const examples = await read()
+  expect(examples).toMatchObject({ state: 'ready' })
+  if (examples.state !== 'ready') throw new Error('Expected linked training examples')
+  expect(examples.rows).toHaveLength(3)
+  expect(examples.rows[0]).toEqual({ id: 5, input: 'Row 4', answer: 'a', reference: 'b', status: 'disagree' })
+  expect(JSON.stringify(examples)).not.toMatch(/Held out|Ignored/u)
+  expect(JSON.stringify(await caller().snapshot(input, owner.signal))).not.toContain('Row 4')
+  expect(await read({ ...input, version: 2 })).toEqual({ state: 'mismatch' })
+  expect(await read({ ...input, revision: 1 })).toEqual({ state: 'mismatch' })
+  const guest = ctx.connection.createPeer({ principal: { kind: 'training-viewer' } })
+  expect(await caller(guest).reviewExamples(input, guest.signal)).toEqual({ state: 'forbidden' })
+  allows.mockReturnValue(false)
+  expect(await read()).toEqual({ state: 'forbidden' })
+  allows.mockReturnValue(true)
+  registry.owners.set(sessionId, other)
+  expect(await read()).toEqual({ state: 'mismatch' })
+  registry.owners.set(sessionId, workspaceId)
+  writeFileSync(path, content.replace(',b,', ',a,'))
+  expect(await read()).toEqual({ state: 'unavailable' })
+  writeFileSync(path, content)
+  const next = await store.link({ projectId, sessionId, revision: input.revision, linked: false })
+  expect(await read({ ...input, revision: next.revision })).toEqual({ state: 'forbidden' })
 })
 
 it('preserves an explicit C1 link in a Workspace without claiming the directory or opening C1 by default', async () => {

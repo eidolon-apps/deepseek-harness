@@ -12,6 +12,7 @@ import type {} from '@deepseek-ai/dsh-working-directory/types'
 import { StartMenu, Starters, Preferences } from './Playground.tsx'
 import { Plan } from './Plan.tsx'
 import { Learning } from './Learning.tsx'
+import { reviewAddress } from './projects.ts'
 import type { PrepareDraft } from './draft.ts'
 import type { NS } from './locales.ts'
 import { ErrorReview, type ReviewActions } from './ErrorReview.tsx'
@@ -51,12 +52,12 @@ function Limits({ limits, t }: Copy & { limits: Pick<EidolonTrainingProject, 'mi
   </div>
 }
 
-function Brief({ project, t }: Copy & { project: EidolonTrainingProject }) {
+function Brief({ project, t, learning }: Copy & { project: EidolonTrainingProject; learning: boolean }) {
   const { version, standardVersion, goal, method, train, dev, test } = project
   return <section className={css.group}>
     <h3 className={css.heading}>{t(version === project.latestVersion ? 'brief' : 'historical', { version })}</h3>
     <div className={css.goal}>{goal}</div>
-    {method && <div><span className={css.label}>{t('method')}</span> {method}</div>}
+    {method && !learning && <div><span className={css.label}>{t('method')}</span> {method}</div>}
     <div className={css.label}>{t('standard', { version: standardVersion })}</div>
     <div>{t('counts', { train, dev, test })}</div>
     <Limits limits={project} t={t} />
@@ -235,13 +236,15 @@ function RecordView({ directory, target, sessionId, useResource, refresh, retryP
     {writable && !target?.itemId && <Preferences t={t} prepareDraft={prepareDraft} />}
     {value.state === 'ready' && !target?.plan && !target?.itemId &&
       <TrainingHistory value={value} address={address} target={target} choose={choose} live={writable && status === 'live'} prepareDraft={prepareDraft}
+        linked={project}
         t={t} sessionId={sessionId} useResource={useResource} retryPage={retryPage} appendFeedback={appendFeedback} />}
   </div>
 }
 
-function TrainingHistory({ value, address, target, choose, live, t, sessionId, useResource, retryPage, appendFeedback, prepareDraft }:
+function TrainingHistory({ value, address, target, choose, live, t, sessionId, useResource, retryPage, appendFeedback, prepareDraft, linked }:
   Pick<WorkspaceProps, 'sessionId' | 'useResource' | 't'> & ReviewActions & {
     prepareDraft: PrepareDraft
+    linked: PlaygroundProject | undefined
     value: Extract<EidolonTrainingSnapshot, { state: 'ready' }>
     address: string
     target: Selection
@@ -249,6 +252,8 @@ function TrainingHistory({ value, address, target, choose, live, t, sessionId, u
     live: boolean
   }) {
   const { project, runs, selected } = value
+  const sample = linked && live && project.version === project.latestVersion && project.train > 0
+    ? reviewAddress({ sessionId, projectId: linked.projectId, revision: linked.revision, version: project.version }) : undefined
   const review = live && selected?.selfTest
     ? { projectId: project.id, version: selected.version, runId: selected.id }
     : undefined
@@ -260,6 +265,7 @@ function TrainingHistory({ value, address, target, choose, live, t, sessionId, u
           choose={run => { choose({ projectId: project.id, runId: run.id, version: run.version }) }} />
       </div>}
       {value.learning && <Learning key={address} data={value.learning} project={project} t={t}
+        useResource={useResource} sample={sample}
         completed={selected?.version === project.version && selected.status === 'done'}
         prepareDraft={live && project.version === project.latestVersion ? prepareDraft : undefined} />}
       {selected && <RunDetails run={selected} t={t} synthetic={!!value.learning && selected.version === project.version} />}
@@ -267,6 +273,6 @@ function TrainingHistory({ value, address, target, choose, live, t, sessionId, u
         retryPage={retryPage} appendFeedback={appendFeedback} t={t} />}
       {!selected && <div className={css.label} role="status">{t(target ? 'noVersionRun' : 'noRuns')}</div>}
     </section>
-    <Brief project={project} t={t} />
+    <Brief project={project} t={t} learning={!!value.learning} />
   </>
 }

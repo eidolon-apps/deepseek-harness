@@ -55,13 +55,23 @@ Adding the plugin by its folder also works and picks up a new build after a rest
 
 ## Verify a development site
 
-Install the packed plugin in a separate `sdk` profile. Set `EIDOLON_LIVE_SDK` to that DSH home and `EIDOLON_LIVE_INFRA` to the existing connected plugin’s home. Keep the credentials in place. Run [the checks](evals/live/run.mjs) from the repository root. Only use a development account authorized to process synthetic data.
+Install the packed plugin in a separate `sdk` profile. Set `EIDOLON_LIVE_SDK` to that DSH home and `EIDOLON_LIVE_INFRA` to the existing connected plugin’s home. Keep the credentials in place. Run [the checks](evals/live/run.mjs) from the repository root. Use a development account authorized for the chosen inputs and compute. The default scenarios use synthetic data.
 
 - With `--projects`, the script creates four links between three sessions and two projects through DSH workspace and Remote services. It checks history and receipts in A, verifies B is unchanged and checks that no legacy record appeared in the directory. Omit this flag for directory mode.
 - Without `--compute`, the script checks the account and prepares a task. Adding `--reports --compute` submits two reports on the same records, reconnects and checks each result and release.
 - `--compute --lose-receipt` trains a classifier and tests recovery of its original call. Add `--reload` to load the model in a separate read-only container and predict two new inputs. `--compute --cancel` requests two training runs to test cancellation through the tool and the DSH job. Each invocation creates a separate test project. Stopping a job retains its files.
 - `--projects --gpu --compute` runs a [two-field extraction experiment](evals/live/gpu/scenario.mjs). A site classifier learns from synthetic demonstrations and proposes labels. The test adapter confirms label use and single-GPU training separately. A CPU function reloads the small low-rank adapter read-only and reproduces original predictions. A separate scorer checks records, fields and critical false positives on held-out tickets. Check project history, site status and active tasks. This exercises the workflow. Automated approvals do not establish human review.
 - If training has success and release receipts but the project is missing results, stop that test's SDK Host. Use `--projects --resume <prior-test-home> --compute` to check the original order and sessions in a fresh copy and resume status checks and verification. Use only isolated test homes you created. Recovery reads the original materials and uses remote CPU resources without resubmitting GPU training.
+
+### Compare two supervised methods on public reviews
+
+The optional [review experiment](evals/live/llm/prepare.py) uses Kotzias, D. (2015), [Sentiment Labelled Sentences](https://doi.org/10.24432/C57604), UCI Machine Learning Repository, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Use the original UCI ZIP. The script normalizes whitespace, removes duplicate texts and samples equal class counts. It selects 512 Amazon product reviews for teacher labeling and reserves 100 Yelp restaurant reviews for a separate test. Existing labels stay out of the teacher request. The independent comparison uses a fixed keyword rule and allows at most five false positives among 50 negative reviews.
+
+1. Use the connected `eidolon` CLI. Set `PLUGIN` to the installed package directory. For uncached weights, follow [pretrained language models](packages/infra/README.md#pretrained-language-models). The teacher is `Qwen/Qwen2.5-1.5B-Instruct` at `989aa7980e4cf806f80c7fef2b1adb7bc71aa306`. The student is `Qwen/Qwen2.5-0.5B-Instruct` at `7ae557604adf67be50417f59c2c2f167def9a775`.
+2. Run `eidolon python eidolon/evals/live/llm/prepare.py <uci.zip> "$PLUGIN" <new-private-directory>` to reserve the evaluation inputs and run the teacher on a GPU. Keep the resulting files together outside the repository.
+3. Run `node eidolon/evals/live/run.mjs --projects --compute --gpu --llm <prepared-directory>`. The adapter approves the labels and training separately for each method. Verify identical partitions, distinct run receipts, read-only reloads, independent scores and stopped applications. These scripted decisions do not document human review or authorize release.
+
+If tracking stops after the first independent check and the second submission, close the isolated SDK Host and keep its project folder. Run `node eidolon/evals/live/run.mjs --projects --compute --llm <prepared-directory> --resume <original-test-home>`. The script checks the original files and uses a separate copy of the project database. It can follow the second call, confirm release and perform independent inference and scoring. It cannot approve another training run.
 
 ## Merge a new DSH version
 

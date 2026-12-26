@@ -5,7 +5,9 @@ import type { ResourceOpenContext, ResourceProvider } from '@deepseek-ai/dsh-cli
 import type {} from '@deepseek-ai/dsh-client-ui-workspace/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
-import type { LegacyPreview, LegacySelection, PlaygroundHistory, PlaygroundManagement, PlaygroundProject, PlaygroundProjects } from '../shared/training.ts'
+import type {
+  LegacyPreview, LegacySelection, PlaygroundHistory, PlaygroundManagement, PlaygroundProject, PlaygroundProjects, ReviewExamples, ReviewExamplesInput,
+} from '../shared/training.ts'
 import { currentBinding } from './feedback.ts'
 import { isProjectId } from '../shared/project-target.ts'
 
@@ -13,11 +15,13 @@ type Remote = Context['remote']['eidolonTraining']
 type Directory = PlaygroundProjects | { state: 'disconnected' }
 const PREFIX = 'dsh-resource://eidolon-projects/session/'
 const HISTORY = 'dsh-resource://eidolon-history/session/'
+const REVIEW = 'dsh-resource://eidolon-review/session/'
 
 declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface ResourceProtocolMap {
     'eidolon-projects': Directory
     'eidolon-history': PlaygroundHistory
+    'eidolon-review': ReviewExamples
   }
 }
 
@@ -34,6 +38,37 @@ export function historyAddress(sessionId: SessionId, project: PlaygroundProject)
 function decodeSession(encoded: string | undefined): SessionId | undefined {
   if (!encoded || /[/?#]/u.test(encoded)) return
   try { return decodeURIComponent(encoded) as SessionId } catch (_invalidEncoding) { return }
+}
+
+/** @param target - a published brief and the revision that authorizes reading it.
+ * @returns identifiers only. No excerpts or file paths enter the address.
+ */
+export function reviewAddress(target: ReviewExamplesInput): string {
+  return REVIEW + encodeURIComponent(target.sessionId) + '/' + target.projectId + '/' + target.revision + '/' + target.version
+}
+
+/** One transient sample. The registry releases it with the last visible owner. */
+export class ReviewSamples implements ResourceProvider<'eidolon-review'> {
+  readonly protocol = 'eidolon-review'
+
+  constructor(private readonly remote: Pick<Remote, 'reviewExamples'>) {}
+
+  async *open(address: string, { signal }: ResourceOpenContext): AsyncIterable<RemoteResult<ReviewExamples>> {
+    if (signal.aborted) return
+    const [encoded, projectId, revision, version, extra] = address.slice(REVIEW.length).split('/')
+    const sessionId = decodeSession(encoded)
+    if (!address.startsWith(REVIEW) || !sessionId || !projectId || !isProjectId(projectId) || extra !== undefined
+      || !revision || !version || ![revision, version].every(value => /^[1-9]\d*$/u.test(value) && Number.isSafeInteger(Number(value)))) {
+      yield { ok: true, value: { state: 'unavailable' } }
+      return
+    }
+    try {
+      const result = await this.remote.reviewExamples({ sessionId, projectId, revision: Number(revision), version: Number(version) }, signal)
+      if (!signal.aborted) yield result
+    } catch (_releasedRemote) {
+      if (!signal.aborted) yield { ok: true, value: { state: 'unavailable' } }
+    }
+  }
 }
 
 /** A historical menu holds a single read until it closes or the revision changes. */

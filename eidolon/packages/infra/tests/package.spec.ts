@@ -16,14 +16,17 @@ it('packs everything the installed plugin reads', () => {
     'lib/typert.remote-client.js', 'lib/typert.remote-client.d.ts', 'lib/typert.remote-client.d.ts.map',
     'locale/en.json', 'locale/zh.json', 'python/requirements.lock', 'skills/eidolon-infra/SKILL.md',
     'skills/eidolon-training/SKILL.md', 'train/launch.py', 'train/job.py', 'train/identity.py', 'train/report.py',
+    ...['label.py', 'llm.py', 'verification.py'].map(file => `skills/eidolon-training/teacher/${file}`),
+    ...['train.py', 'predict.py', 'learner.py', 'requirements.txt', 'stage.py'].map(file => `skills/eidolon-training/student/${file}`),
   ]))
   expect(paths.filter(path => /^python\/dist\/eidolon_cli-.*\.whl$/u.test(path))).toHaveLength(1)
+  expect(paths.filter(path => path.endsWith('.pyc'))).toEqual([])
   expect(paths.filter(path => /^(tests|scripts|src|python\/eidolon_cli)\/|\.tsbuildinfo$/u.test(path))).toEqual([])
 })
 
 it('publishes strict, cancellable project and training methods without client directory or acceptance arguments', () => {
   const methods = [trainingRemote.methods['eidolonTraining/selfTestErrors'], trainingRemote.methods['eidolonTraining/snapshot']]
-  const names = ['followProjects', 'history', 'legacyProject', 'manageProject', 'projects', 'selfTestErrors', 'snapshot']
+  const names = ['followProjects', 'history', 'legacyProject', 'manageProject', 'projects', 'reviewExamples', 'selfTestErrors', 'snapshot']
   expect(Object.keys(trainingRemote.methods).sort()).toEqual(names.map(name => `eidolonTraining/${name}`))
   expect(TYPERT).toMatchObject({
     package: trainingRemote.package,
@@ -31,6 +34,12 @@ it('publishes strict, cancellable project and training methods without client di
     invocations: names.map(name => ({ id: `${trainingRemote.package}#eidolonTraining/${name}`, cancellation: { parameter: 'signal' }, parameters: [{ codec: { mode: 'strict' } }] })),
   })
   const session = { sessionId: 'demo' }
+  const review = trainingRemote.methods['eidolonTraining/reviewExamples'].input({ strict: true }).create()
+  const sample = { ...session, projectId: 'project', version: 2, revision: 4 }
+  expect(review.parse({ input: sample })).toEqual({ input: sample })
+  for (const key of ['file', 'rows', 'offset', 'runId', 'commitId']) {
+    expect(() => review.parse({ input: { ...sample, [key]: 'x' } })).toThrow()
+  }
   const target = { projectId: 'a'.repeat(64), runId: 'run-2', version: 1 }
   for (const method of methods) {
     const input = method.input({ strict: true }).create()

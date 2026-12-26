@@ -10,6 +10,7 @@ Ask “Why keep v3?” in DSH chat. Use the right sidebar to review errors, cons
 
 ## Contents
 
+- [From a request to an informed decision](#collaboration)
 - [Chat and the Playground sidebar](#views)
 - [Manage links and the edit target](#linking)
 - [Six ways to start and finish](#entry)
@@ -21,16 +22,40 @@ Ask “Why keep v3?” in DSH chat. Use the right sidebar to review errors, cons
 
 -----
 
+<a id="collaboration"></a>
+## From a request to an informed decision
+
+**People use Chat to decide what to solve with AI. Playground shows progress and evidence for that work. People can bring their findings back to the conversation.** Users can read a conclusion or start from an existing result without creating a project, filling out a training form or knowing a run identifier.
+
+The [public review experiment](../../README.md) illustrates the intended experience. Counts come from one LoRA integration run. The dialogue and actions illustrate the design. The agent chooses the next step from the available evidence and the user’s goal for each task.
+
+| User question | Chat response | Where the action leads in Playground |
+| --- | --- | --- |
+| “I want to detect negative reviews.” | Ask “Which costs more, missing a negative review or flagging a positive one?” Suggest checking existing labels for disagreements. Offer “View data quality” | **Data** shows the source, splits and comparable subset. Users can finish with a list of issues |
+| “Can we trust the labels?” | “The teacher disagrees with 6 of 342 comparable training labels.” Offer “View sample” | **Data** shows 3 sampled examples, including 2 disagreements. Compare judgments and evidence. Separate disagreements, sampled rows and confirmed mistakes |
+| “Let a small model learn from these.” | Explain the base model, comparison, resources and stop conditions. Offer “Compare tuning plans” | **Experiments** compares last-block tuning with LoRA. Reviewing a plan, permitting label use and approving remote training are separate decisions |
+| “Has training finished?” | “LoRA training finished and saved the weights.” Offer “View training results” | **Experiments** locates the run status, curves and artifacts. Identify missing measurements |
+| “Can we use it now?” | “On 100 restaurant reviews, keyword rules made 29 mistakes and LoRA made 3. But among 50 negative reviews, positive predictions rose from 1 to 3. Evidence is insufficient. Investigate first.” Offer “Compare evaluations” | **Evaluation** shows the same run’s independent assessment, baseline, denominators and limitations. Restrict sealed data to permitted aggregates. Offer “Find similar errors in development data” |
+| “Explain the cause before retraining.” | The user selects authorized development cases and chooses “Ask AI to analyze”. Chat preserves the draft and previews the references and an editable question | **Evaluation** keeps filters and selection. After sending, distinguish evidence, hypotheses and proposed checks. Users can finish with the report |
+
+**One run can answer different questions.** Keep “View training results” and “Compare evaluations” distinct even in one turn. Combine repeated reports of the same status only. Fail the interaction check if both messages show only “OK” and the same “View run-2 · v2” action or both land at the top of the project.
+
+**Lead with the conclusion.** A message explains the outcome, its significance and any pending decision. The sidebar leads with the viewed project, stage, key finding and next step. Open Overview on first entry to a project. An explicit message link expands and highlights the relevant evidence. Background updates preserve the current selection.
+
+**Continue from the sidebar.** “Add to chat” references the selection. “Ask AI to analyze” also suggests a question. The composer separates the edit target or discussion mode from references. Preview the project name, version, sample range and content the model will receive. Users can remove a reference, undo or cancel without losing drafts or attachments. The model receives approved content only when the user sends it. Explain missing development evidence and offer to find further examples.
+
+-----
+
 <a id="views"></a>
 ## Chat and the Playground sidebar
 
-DSH groups sessions by workspace on the left. Messages, the composer and approvals stay in the conversation. Playground is a tab in the current session’s right sidebar. It displays projects, tasks, evidence and linked sessions. Users can find a project from a chat and trace a project back to its discussions.
+The mockup expands both the project picker and linked sessions to show their relationship. Both start collapsed in everyday use. DSH groups sessions by workspace on the left. Messages, the composer and approvals stay in the conversation. Playground is a tab in the current session’s right sidebar. It displays projects, tasks, evidence and linked sessions. Users can find a project from a chat and trace a project back to its discussions.
 
 ![In Support, S2 targets A for edits. The right sidebar lists S2’s projects A and B at the top, case 47 in A in the middle, and A’s sessions S2 and S1 below](chat-first.svg)
 
-**Find projects from a session.** In Support, S2 “Review refund promises” links to A “Service quality” and B “Escalation”. Both appear at the top of the sidebar. Select A to see its results. Candidate v4 gets 40 more fields right but marks four unconfirmed refunds as paid. The limit is one, so the recommendation is to keep v3. Choose “View case 47” beside the message to expand the [source and field comparison](#compare) in the sidebar.
+**Find projects from a session.** In Support, S2 “Review refund promises” links to A “Service quality” and B “Escalation”. Expand the project picker to see both. Select A to see its results. Candidate v4 gets 40 more fields right but marks four unconfirmed refunds as paid. The limit is one, so the recommendation is to keep v3. Choose “View case 47” beside the message to expand the [source and field comparison](#compare) in the sidebar.
 
-**Find sessions from a project.** The sidebar lists S2 and S1 under A, with S2 marked as current. Preview the authorized summary of S1 “Define refund promises” before choosing “Switch session” to continue there. For a separate discussion, choose “New session” and confirm creation in this workspace with only A linked. Letters and numbers identify the example. Show names in the product and use short identifiers to distinguish duplicates.
+**Find sessions from a project.** Expand “Linked sessions” under A to see S2 and S1, with S2 marked as current. Preview the authorized summary of S1 “Define refund promises” before choosing “Switch session” to continue there. For a separate discussion, choose “New session” and confirm creation in this workspace with only A linked. Letters and numbers identify the example. Show names in the product and use short identifiers to distinguish duplicates.
 
 **View B and keep A as the target.** Select B to see “Viewing B” and its linked sessions S2 and S3. The composer keeps A as the write target and retains “Find the cause first. Keep the model as is.” Preview the source, revision and content the model will receive before citing B. Choose discussion only to ask a question without a write target.
 
@@ -135,17 +160,17 @@ For a shared goal, show both per-task findings and the end-to-end decision. A re
 <a id="workspace"></a>
 ## Project navigation and runs
 
-Keep the DSH session list, composer, approvals and background jobs. Use the existing training sidebar as the Playground entry and expand results when needed. The [launch gallery](../references/monostate/README.md#comparisons) shows data, charts and past artifacts together. Organize the first version around task navigation, linked results and comparisons. Defer executable canvas editing.
+Keep the DSH session list, composer, approvals and background jobs. Use the existing training sidebar as the Playground entry and expand results when needed. The [launch gallery](../references/monostate/README.md#comparisons) shows data, charts and past artifacts together. Offer Overview, Data, Experiments, Evaluation and Models as relevant. Users can enter at any existing result. Expose deployment under Models based on site support and permissions.
 
 | Region | First view | On demand |
 | --- | --- | --- |
-| Fixed heading | Workspace, viewed project, linked sessions, task version, site and freshness | Switch project or task, manage links, revisit versions and inspect authorization and runs |
+| Fixed heading | Project name and picker, history and more actions | Find projects in the picker, manage links and sessions under more actions, inspect versions, sites and run IDs in history |
 | Overview | Plan, open decisions, recent results and suggested next action | Task dependencies, methods, parameters, alternatives, changes, resources and stop conditions |
 | Data | Version, origin, groups, changes and conflicts | Inspect transformations, sample, reject, revise, export or reference |
 | Experiments | Baseline, hypothesis, actual stage and usage | Select a run, inspect curves, shards, time, retries and stop results |
 | Evaluation | Hard checks, deltas, sample count and comparability issues | Trace a metric to a group and development case, compare evidence and outputs |
 | Models | Current and candidate revisions, origin, verification and scope | Try a new input, compare on matching inputs, run a batch, export or reference in an experiment |
-| Deployments | Serving revision, audience, lifetime and status | Review destination, request release, verify a call, roll back or stop |
+| Deployments under Models | Serving revision, audience, lifetime and status | Review destination, request release, verify a call, roll back or stop |
 
 ### When to open the sidebar
 

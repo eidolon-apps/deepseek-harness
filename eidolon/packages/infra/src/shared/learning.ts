@@ -4,6 +4,9 @@ interface Comparison { readonly baseline: number; readonly candidate: number }
 /** Aggregate teaching and independent evaluation evidence, without sealed answers or example text. */
 export interface LearningSummary {
   readonly model: string
+  readonly inputSource?: string
+  readonly current?: string
+  readonly comparison?: { readonly compared: number; readonly disagreements: number }
   readonly sourceDigest: string
   readonly callDigest: string
   readonly gate?: { readonly field: string; readonly falsePositive: string; readonly maxErrors: number }
@@ -11,6 +14,7 @@ export interface LearningSummary {
     readonly decision: 'accept' | 'reject'
     readonly reason: string
     readonly sampleSize: number
+    readonly sampledDisagreements?: number
   }
   readonly evaluation?: {
     readonly run: string

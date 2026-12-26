@@ -22,6 +22,12 @@
   color: var(--dsw-alias-label-secondary);
 }
 
+.roles {
+  display: grid;
+  grid-template-columns: fit-content(38%) minmax(0, 1fr);
+  gap: 4px 12px;
+}
+
 /* The tab body owns scrolling inside a docked pane or a floating panel. */
 .pane,
 .center {

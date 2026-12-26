@@ -50,6 +50,7 @@
     "lib/typert.remote-client.d.ts.map",
     "cordis.patch.yml",
     "skills",
+    "!skills/**/__pycache__/**",
     "train/*.py",
     "python/dist/*.whl",
     "python/requirements.lock"

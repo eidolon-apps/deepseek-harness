@@ -9,6 +9,7 @@ const measure = z.strictObject({ field: line, falsePositive: line, maxErrors: co
 /** A supplied teacher version, its generation inputs and optional preregistered independent check. */
 export const teacherSchema = z.strictObject({
   model: line, instruction: z.string().trim().min(1).max(1000), sourceDigest: digest, callDigest: digest,
+  inputSource: line.optional(),
   gate: measure.optional(), holdoutDigest: digest.optional(),
   artifact: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.-]*$/u).optional(),
 }).refine(v => !!v.gate === !!v.holdoutDigest, 'Provide both the holdout digest and the critical limit, or omit both.')
@@ -18,6 +19,7 @@ export const reviewSchema = z.strictObject({
   kind: z.literal('review'), at: z.iso.datetime(), version: z.int().positive(), decision: z.enum(['accept', 'reject']),
   reason: z.string().trim().min(1).max(500), trainDigest: digest, sample: z.array(z.int().positive()).min(1),
   sessionId: z.string().min(1), callId: z.string().min(1),
+  sampledDisagreements: count.optional(),
 })
 
 const comparison = z.strictObject({ baseline: count, candidate: count })
