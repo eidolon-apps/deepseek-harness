@@ -76,7 +76,7 @@ Each [ML Intern example in Hugging Face Chat UI](https://github.com/huggingface/
 | Build a demo | Create an interactive demo for a specified model | Start with a private trial. Offer separate choices for a batch, files or a persistent deployment. |
 | Generate a dataset | Synthesize tool calls and publish the dataset | Preview a sample. Authorize a larger batch and publication separately. |
 | Run an evaluation | Score a model on a specified benchmark | Use the same inputs for the baseline and candidate. A report can be the final deliverable. |
-| Review a dataset | Sample labels for a person to check individually | Preserve original labels, corrections and disagreements. Reviewed synthetic data keeps its provenance. |
+| Review a dataset | Sample labels for a person to check individually | Preserve original labels, corrections and disagreements. Keep synthetic examples marked as synthetic after review. |
 
 Add “Define a task” for people without a table. Keep generation and human review as separate actions under “Prepare data”. Extend demos to “Try and deliver”. The remaining entries are “Evaluate and compare”, “Train and improve” and “Reproduce an experiment”. A click prepares a draft. When the composer already contains text, preserve that text and let the user decide whether to append. See the [conversation and workspace design](../playground/README.md).
 
