@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Eidolon Infra",
+    "description": "Train and run models on Eidolon Infra from conversations.",
+    "detail": "docs/DETAIL.md"
+  }
+}

@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Eidolon Infra",
+    "description": "在对话里使用 Eidolon Infra 的算力训练和运行模型。",
+    "detail": "docs/DETAIL.zh.md"
+  }
+}

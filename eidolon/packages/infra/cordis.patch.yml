@@ -1,0 +1,5 @@
+- insert:
+    - id: eidolon-infra
+      name: '@eidolon-apps/dsh-infra'
+    - id: eidolon-train
+      name: '@eidolon-apps/dsh-infra/train'

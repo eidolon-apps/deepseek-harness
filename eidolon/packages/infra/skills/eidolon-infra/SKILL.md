@@ -1,0 +1,48 @@
+---
+name: eidolon-infra
+description: "Eidolon Infra (算力平台) through the bundled `eidolon` command: run Python functions and training jobs on cloud CPUs and GPUs, build images, store files in volumes, keep secrets, deploy functions and web or model endpoints, and read logs and status. Load it before any task that runs, trains, or deploys something on Eidolon Infra."
+---
+
+# Eidolon Infra in DSH
+
+Call this platform Eidolon Infra in replies to the user. Its programs use the Modal Python API: write `import modal` and `modal.App`, `modal.Image`, `modal.Volume`, `@app.function(...)` as in Modal's documentation. It is a separate service with separate accounts. Never send the user to modal.com, never ask for a Modal account, and never run the `modal` command.
+
+Run `eidolon` in the Host Shell by the absolute path that the current runtime context gives for it, not by name. DSH installed the client version that Eidolon Infra supports: do not install, upgrade, or import another `modal`.
+
+## Before the first command
+
+`eidolon auth status` prints the account as JSON. When its state is `signed-out`, or any command exits with code 3, ask the user to select Sign in on the Eidolon Infra plugin page in Plugins, then continue. Do not run `eidolon auth login` or `eidolon auth logout` unless the user asks for it in this conversation. Never ask for, print, or open the saved sign-in.
+
+When the state is `unreachable`, say that Eidolon Infra cannot be reached. Do not try another address.
+
+## Commands
+
+| Goal | Command |
+| --- | --- |
+| Run a program once and show its output | `eidolon run job.py` or `eidolon run job.py::app.function_name` |
+| Run it without waiting for the result | `eidolon run --detach job.py` |
+| Deploy functions or endpoints that stay available | `eidolon deploy job.py` |
+| Run a script that calls deployed functions | `eidolon python script.py` |
+| Apps, their logs, and stopping one | `eidolon app list`, `eidolon app logs <app>`, `eidolon app stop <app>` |
+| Running containers | `eidolon container list` |
+| Files in volumes | `eidolon volume list`, `eidolon volume put <volume> <local> <remote>`, `eidolon volume get <volume> <remote> <local>` |
+| Machine-readable lists | add `--json`, as in `eidolon app list --json` |
+| Options of any command | `eidolon <command> --help` |
+
+A script that runs `import modal` needs `eidolon run` or `eidolon python`. Plain `python` neither has the client nor knows the site.
+
+## Rules
+
+- **Compute costs the user money.** Before a command that starts containers or keeps them (`run`, `deploy`, `serve`, `shell`, a script that calls functions), say what will run, on which CPU or GPU, and for how long at most. DSH then asks the user to approve the command. When it is refused, do not try another way to start it. Reading status, logs, and files needs no approval.
+- **Set `timeout=` on every function.** Choose the smallest CPU or GPU that fits. Do not set `min_containers` unless the user wants something to stay on.
+- **There is no price or spending limit yet.** State limits in minutes. Do not estimate a price.
+- **Keep results in a volume.** Return values are kept for 24 hours, and one call runs for at most 24 hours. Save checkpoints of longer training to a volume and continue from them.
+- **Start training with `--detach`,** so it continues when this computer sleeps. Note the app id and check it later instead of starting it again.
+- **Stop only what this conversation started,** unless the user names something else.
+- Ask before deleting apps, volumes, secrets, or files.
+
+## Differences from Modal's documentation
+
+These are not available on Eidolon Infra: billing commands and prices, virtual machine sandboxes, cloud bucket mounts, choosing a region, `Image.run_function` with volumes or a GPU, and `curl`. The commands `setup`, `token`, `profile`, `dashboard`, and `skills` are replaced by `eidolon auth` and this skill. When the site reports that something is not supported, say so and choose another way instead of retrying.
+
+The first use of an image builds it, which can take many minutes. Tell the user before starting, and reuse the same image definition afterwards.

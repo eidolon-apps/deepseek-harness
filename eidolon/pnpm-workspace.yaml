@@ -1,0 +1,9 @@
+# Eidolon's own workspace: nothing here is part of the DSH workspace above, so merging DSH never touches it.
+packages:
+  - packages/*
+
+allowBuilds:
+  esbuild: true
+  koffi: true
+  node-pty: true
+  '@deepseek-ai/dsh-subprocess-local': true

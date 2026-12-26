@@ -1,0 +1,17 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "eidolon-cli"
+version = "0.1.0"
+description = "Runs the Modal-compatible client against Eidolon Infra"
+requires-python = ">=3.11,<3.16"
+# Eidolon Infra pins the client version it is tested with.
+dependencies = ["modal==1.7.1"]
+
+[project.scripts]
+eidolon = "eidolon_cli.main:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["eidolon_cli"]

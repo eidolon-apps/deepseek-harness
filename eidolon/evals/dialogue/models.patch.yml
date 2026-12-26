@@ -1,0 +1,21 @@
+# Model providers the examination can use besides DSH's own DeepSeek one. Keys come from the environment.
+- id: llm-pi-ai
+  config:
+    providers:
+      glm:
+        displayName: GLM
+        apiKeyEnv: GLM_API_KEY
+        api: openai-completions
+        baseURL: https://open.bigmodel.cn/api/paas/v4
+        compat:
+          supportsStore: false
+          supportsReasoningEffort: true
+          maxTokensField: max_tokens
+          thinkingFormat: zai
+        models:
+          - id: glm-5.4
+            name: GLM 5.4
+            contextWindow: 200000
+          - id: glm-5.3-flash
+            name: GLM 5.3 flash
+            contextWindow: 200000
