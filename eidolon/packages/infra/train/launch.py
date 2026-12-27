@@ -26,6 +26,8 @@ import job  # noqa: E402
 POLL_SECONDS = 5
 #: Time around the approved training seconds for writing the result.
 AROUND = 300
+_PENDING = object()
+_TRANSIENT = (ConnectionError, exception.ConnectionError, exception.ServiceError, TimeoutError, exception.TimeoutError)
 
 
 def say(stage, **more):
@@ -139,26 +141,39 @@ class Order:
         say("submitted")
 
     def follow(self):
+        said = None
+
+        def query(fetch, *args):
+            """Retry only reads of this order. Leave an extended outage for an explicit follow."""
+            nonlocal said
+            deadline = time.monotonic() + AROUND
+            while True:
+                try:
+                    return fetch(*args)
+                except _TRANSIENT:
+                    if said != {"stage": "unreachable"}:
+                        say("unreachable")
+                        said = {"stage": "unreachable"}
+                    if time.monotonic() + POLL_SECONDS >= deadline:
+                        raise
+                    time.sleep(POLL_SECONDS)
+
         call_id = self.call
         if not call_id and self.denied.exists() and not self.submitting.exists() and not self.app_path.exists():
             self.finish({"error": "deployment-denied", "detail": "Check deployment access and resource limits."})
             return
         if not call_id:
-            receipt = self.read("receipt.json")
+            receipt = query(self.read, "receipt.json")
             if not receipt or not self.submitting.exists() or receipt["nonce"] != self.submitting.read_text():
                 raise RuntimeError("Submission unknown. Check the original call again or stop this run.")
             call_id = receipt["call"]
             self.call_path.write_text(call_id)
             say("submitted")
         call = modal.FunctionCall.from_id(call_id)
-        said = None
         while True:
-            try:
-                result = call.get(timeout=POLL_SECONDS)
-            except exception.FunctionTimeoutError:
-                result = {"error": "timeout", "detail": ""}
-            except (TimeoutError, exception.TimeoutError):
-                state = self.read("state.json")
+            result = query(self.poll, call)
+            if result is _PENDING:
+                state = query(self.read, "state.json")
                 now = {"stage": state["stage"], "seconds": state["seconds"], "line": state["line"]} if state else {"stage": "queued"}
                 if state and not self.report and "curve" in state:
                     now["curve"] = state["curve"]
@@ -166,24 +181,28 @@ class Order:
                     said = now
                     say(**now)
                 continue
-            except exception.OutputExpiredError:
-                result = self.read("result.json") or {"error": "lost", "detail": "the result expired"}
-            except exception.ConnectionError:
-                say("unreachable")
-                said = None
-                time.sleep(POLL_SECONDS)
-                continue
-            except (exception.RemoteError, exception.ExecutionError, exception.FunctionCallError, exception.InputCancellation):
-                result = {"error": "platform"}
             if "error" not in result and self.submitting.exists():
                 nonce = self.submitting.read_text()
-                if result.pop("nonce", None) != nonce or self.read("receipt.json") != {"call": call_id, "nonce": nonce}:
+                if result.pop("nonce", None) != nonce or query(self.read, "receipt.json") != {"call": call_id, "nonce": nonce}:
                     raise RuntimeError("The result does not match the original submission")
             if not self.report and "curve" in result:
                 say("releasing", curve=result["curve"], seconds=result.get("seconds"))
             self.stop()
             self.finish(result)
             return
+
+    def poll(self, call):
+        """A normal polling timeout means the original call has no output yet."""
+        try:
+            return call.get(timeout=POLL_SECONDS)
+        except exception.FunctionTimeoutError:
+            return {"error": "timeout", "detail": ""}
+        except exception.OutputExpiredError:
+            return self.read("result.json") or {"error": "lost", "detail": "the result expired"}
+        except (TimeoutError, exception.TimeoutError):
+            return _PENDING
+        except (exception.RemoteError, exception.ExecutionError, exception.FunctionCallError, exception.InputCancellation):
+            return {"error": "platform"}
 
     def finish(self, result):
         if self.report:

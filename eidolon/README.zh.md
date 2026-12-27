@@ -41,7 +41,32 @@ uv pip install --python .venv/bin/python pytest
 <a id="try-a-plugin-in-dsh"></a>
 ## 在 DSH 中试用插件
 
-打包插件，然后添加打包得到的文件，用户安装的就是这个文件。请使用单独的 `DSH_HOME`，这样你自己的 DSH 保持不变。
+在仓库根目录执行 `pnpm install` 和 `pnpm run build`，准备好 DSH Web。按上文安装 Eidolon 工作区的依赖。以下命令都在仓库根目录执行。
+
+### 固定使用一个本地 Web 服务
+
+[开发启动脚本](dev/web.sh)默认使用 `~/.dsh/eidolon-dev`。如果设置了 `DSH_HOME`，请在每个终端使用同一个绝对路径。重启时保留该目录，即可沿用 Web profile、会话、项目和登录签名密钥。
+
+创建该目录，将站点的 DSH 补丁保存为其中的 `infra.yml`。参考[插件说明](packages/infra/README.zh.md)的「配置」一节，填写站点的 `eidolon-infra.config.serverUrl`。要复用已有连接，将 `eidolon-infra.config.home` 指向已连接的账号目录。凭据留在该目录中，不要放进仓库。
+
+| 使用场景 | 命令 | 结果 |
+| --- | --- | --- |
+| 首次启动或停服后更新 | `pnpm -C eidolon dev:web` | 构建并打包插件，通过 DSH 安装后启动 Web profile |
+| 直接启动已安装的版本 | `pnpm -C eidolon start:web` | 跳过构建和安装 |
+| 服务运行期间，在第二个终端更新 | `pnpm -C eidolon reload:web` | 重新构建并安装插件，然后更新 Web 补丁副本，请求 [DSH 热更新](../packages/boot/hmr/README.zh.md) |
+
+两个启动命令都会在修改 profile 前检查 3104 端口。端口已被占用时，命令会退出。开发期间让服务持续运行，更新后在服务所在终端查看加载结果。如果 DSH 提示需要重启，停止该实例后，用相同的目录执行 `start:web`。
+
+启动脚本管理 `DSH_HOME` 下的 `eidolon-web.generated.yml`。DSH 会比较补丁内容，因此每次安装成功后，脚本都会更新这份副本中的注释，保留 `infra.yml` 原样。若当前服务用旧版静态补丁启动，等进行中的操作结束后停服，执行一次 `pnpm -C eidolon dev:web`。之后更新用 `reload:web` 即可。若已打开并登录浏览器标签页，可在 `dev:web` 或 `start:web` 后追加 `--no-open`，沿用原标签页。
+
+在本机桌面启动时，DSH 会自动打开默认浏览器，写入登录 Cookie，再跳转到 `http://127.0.0.1:3104/`。请将这个不含凭据的地址存为书签。启动脚本会关闭登录链接的打印，避免泄露其中的凭据。
+
+- **403 Forbidden** 可能出现在从其他网站点击链接时。DSH 在登录前检查请求来源，拒绝带有 `Sec-Fetch-Site: cross-site` 标记的请求。请使用书签，或将不含凭据的地址直接粘贴到浏览器地址栏。
+- **401** 表示浏览器直接访问上述地址时没有有效的登录 Cookie，页面会提示登录。可以使用 DSH 自动打开的浏览器。需要换浏览器时，在新浏览器申请配对，然后在已登录浏览器的「设置 → 远程连接」中核对并批准配对码。
+
+### 单独测试安装包
+
+要手动测试打包文件，请在另一个终端中使用独立的 `DSH_HOME`。这个示例使用 DSH Web 的默认设置。
 
 ```bash
 (cd eidolon && pnpm build && cd packages/infra && pnpm pack --pack-destination /tmp/eidolon)
@@ -49,8 +74,6 @@ export DSH_HOME=/tmp/eidolon/home
 pnpm dsh plugin --profile web add /tmp/eidolon/eidolon-apps-dsh-infra-0.1.0.tgz
 pnpm dsh web
 ```
-
-DSH 只有在根目录执行过 `pnpm install` 和 `pnpm run build` 之后才能提供网页。
 
 也可以按文件夹添加插件，这样重启后就会使用新的构建结果。不要在同一个 profile 中从文件夹切换到打包文件：pnpm 会因此删除插件文件夹中的 `node_modules`。在 `eidolon` 中执行 `pnpm install` 可以恢复。
 
@@ -81,11 +104,13 @@ DSH 只有在根目录执行过 `pnpm install` 和 `pnpm run build` 之后才能
 
 ### 在 Web 对话中体验评论训练
 
-使用上文第 1、2 步得到的教师材料。将 `EIDOLON_LIVE_PLUGIN` 指向已安装的插件目录，`EIDOLON_LIVE_INFRA` 指向已连接的账号插件主目录。运行 `node eidolon/evals/live/llm/workspace.mjs <新工作区> <准备好的目录>`。[工作区准备脚本](evals/live/llm/workspace.mjs)核验已有教师调用，只将公开评论表、学生程序和任务说明放入新目录，不启动训练。两个目录应相互独立。如需独立复测，在 Web 配置的 `eidolon-train` 条目下设置 `config.holdoutFile`，填写私有准备目录中 `holdout.json` 的绝对路径。修改后重启 Web 主机。
+使用上文第 1、2 步得到的教师材料。将 `EIDOLON_LIVE_PLUGIN` 指向已安装的插件目录，`EIDOLON_LIVE_INFRA` 指向已连接的账号插件主目录。运行 `node eidolon/evals/live/llm/workspace.mjs <新工作区> <准备好的目录>`。[工作区准备脚本](evals/live/llm/workspace.mjs)核验已有教师调用，只将公开评论表、学生程序和任务说明放入新目录，不启动训练。两个目录应相互独立。如需独立复测，在 Web 配置的 `eidolon-train` 条目下设置 `config.holdoutFile`，填写私有准备目录中 `holdout.json` 的绝对路径。修改后重启 Web 主机。在现有 `eidolon-train.config` 中合并这些字段。同一条目的后续补丁会替换整段配置，须保留原目录和资源选项。大型记录超过读取限制时，按需调整 `maxViewBytes`。
 
 1. 在 DSH Web 打开新目录，选择对话模型。在训练场创建项目。当前会话只关联这一个有效项目时，检查输入框上方是否显示它为默认项目。若看到的是选择项目的按钮，点击它指定本次项目。
 2. 试着说“用这里的公开评论和已有教师标注，帮我用 LoRA 微调一个区分好评差评的小模型。请建议验收标准，先让我审核标注，再确认训练。”核对分歧后决定是否允许使用标注。再在单独的训练卡核对站点、显卡和时间上限。若只想查数据，可说“只给我一份数据质量报告，不要训练。”
-3. 在训练场跟进进度。训练完成后，在原对话里继续。若仍显示默认项目，直接说“请重新加载模型，用封存评论和原方案做独立比较，执行前先让我确认。不要重训和发布。”核对单独的复测授权。分别查看原验收预测的复现条数和 100 条新评论上的错误数。通过评测不代表允许发布。
+3. 等训练结束，在原对话说“请重新加载模型，用封存评论和原方案做独立比较，执行前先让我确认。不要重训或发布。”核对复测授权、原验收预测的复现条数和封存样本的错误数。小样本有 100 条封存评论，大样本有 1,000 条。
+4. 从内部验收详情打开自测错例，选一两条并让智能体分析。选择**准备改进版**，只修改一个条件。核对保留项，分别确认标注用途、再次训练和复测。打开**实验对比**，同时看总体错误和关键误报。
+5. 在通过复测的版本点**试用模型**，每行输入一条新评论。预览并发送，再确认试用。需要交付时另行预览并确认私有部署。用新评论调用一次，最后发“停用刚才部署的私有函数，核对释放回执”。每步都在原会话操作，按[试用与交付说明](packages/infra/README.zh.md#iteration)核对状态。
 
 ## 合并 DSH 新版本
 

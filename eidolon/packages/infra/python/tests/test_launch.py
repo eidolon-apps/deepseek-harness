@@ -5,7 +5,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, call, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "train"))
 import identity
@@ -108,6 +108,67 @@ class Launcher(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "unknown"):
                 self.order.follow()
         self.assertIsNone(self.order.call)
+
+    def test_outages_during_progress_and_receipt_reads_follow_only_the_original_call(self):
+        self.order.submitting.write_text("nonce")
+        receipt = {"call": "fc-original", "nonce": "nonce"}
+        state = {"stage": "training", "seconds": 47, "line": "progress", "curve": {"total": 8}}
+        read = self.enterContext(patch.object(self.order, "read"))
+        read.side_effect = [
+            launch.exception.ConnectionError(), receipt, state,
+            TimeoutError(), launch.exception.ServiceError(), state,
+            ConnectionResetError(), receipt,
+        ]
+        restore = self.enterContext(patch.object(launch.modal.FunctionCall, "from_id"))
+        restore.return_value.get.side_effect = [TimeoutError(), launch.exception.TimeoutError(), {"nonce": "nonce"}]
+        submit = self.enterContext(patch.object(self.order, "submit"))
+        stop = self.enterContext(patch.object(self.order, "stop"))
+        with patch.object(launch.time, "sleep"):
+            self.order.follow()
+        submit.assert_not_called()
+        restore.assert_called_once_with("fc-original")
+        self.assertEqual(self.order.call, "fc-original")
+        self.assertEqual(self.say.call_args_list, [
+            call("unreachable"), call("submitted"), call(**state),
+            call("unreachable"), call(**state), call("unreachable"), call("finished"),
+        ])
+        stop.assert_called_once()
+        self.assertEqual(json.loads(self.order.result_path.read_text()), {})
+
+    def test_expired_output_uses_the_saved_result_and_checks_the_original_receipt(self):
+        self.order.call_path.write_text("fc-original")
+        self.order.submitting.write_text("nonce")
+        read = self.enterContext(patch.object(self.order, "read"))
+        read.side_effect = [{"nonce": "nonce", "seconds": 43}, {"call": "fc-original", "nonce": "nonce"}]
+        restore = self.enterContext(patch.object(launch.modal.FunctionCall, "from_id"))
+        restore.return_value.get.side_effect = [launch.exception.OutputExpiredError()]
+        with patch.object(self.order, "stop") as stop:
+            self.order.follow()
+        self.assertEqual(read.call_args_list, [call("result.json"), call("receipt.json")])
+        self.assertEqual(json.loads(self.order.result_path.read_text()), {"seconds": 43})
+        stop.assert_called_once()
+
+    def test_an_extended_outage_preserves_the_order_for_explicit_follow(self):
+        self.order.call_path.write_text("fc-original")
+        restore = self.enterContext(patch.object(launch.modal.FunctionCall, "from_id"))
+        restore.return_value.get.side_effect = launch.exception.ConnectionError()
+        with patch.object(launch.time, "monotonic", side_effect=[0, 0, launch.AROUND]), \
+                patch.object(launch.time, "sleep") as sleep, self.assertRaises(launch.exception.ConnectionError):
+            self.order.follow()
+        sleep.assert_called_once_with(launch.POLL_SECONDS)
+        self.say.assert_called_once_with("unreachable")
+        self.assertEqual(self.order.call, "fc-original")
+        self.assertFalse(self.order.result_path.exists())
+        self.lookup.assert_not_called()
+
+    def test_denied_volume_read_stops_following_immediately(self):
+        self.order.submitting.write_text("nonce")
+        with patch.object(self.order, "read", side_effect=launch.exception.PermissionDeniedError()) as read, \
+                self.assertRaises(launch.exception.PermissionDeniedError):
+            self.order.follow()
+        read.assert_called_once_with("receipt.json")
+        self.say.assert_not_called()
+        self.lookup.assert_not_called()
 
     def test_order_cannot_accept_another_calls_result(self):
         self.order.submitting.write_text("nonce")

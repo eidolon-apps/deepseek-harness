@@ -41,7 +41,32 @@ uv pip install --python .venv/bin/python pytest
 <a id="try-a-plugin-in-dsh"></a>
 ## Try the plugin in DSH
 
-Pack the plugin and add the packed file, which is what users install. Use a separate `DSH_HOME`, so that your own DSH stays as it is.
+Run `pnpm install` and `pnpm run build` in the repository root to prepare DSH Web. Install the Eidolon workspace dependencies as described above. Run the commands below from the repository root.
+
+### Keep one local Web server
+
+The [development launcher](dev/web.sh) uses `~/.dsh/eidolon-dev` by default. If you set `DSH_HOME`, use the same absolute directory in every terminal. Keep it across restarts to reuse the Web profile, Sessions, projects and login signing key.
+
+Create the directory and put your site’s DSH patch in `infra.yml` inside it. Follow **Configuration** in the [plugin README](packages/infra/README.md). Set `eidolon-infra.config.serverUrl` for the site. To reuse an existing connection, point `eidolon-infra.config.home` at the connected account directory. Keep credentials there and outside the repository.
+
+| When | Command | Result |
+| --- | --- | --- |
+| First launch or update with the server stopped | `pnpm -C eidolon dev:web` | Builds and packs the plugin, installs it through DSH and starts the Web profile |
+| Start with the installed version | `pnpm -C eidolon start:web` | Skips the build and installation |
+| Update the running server from a second terminal | `pnpm -C eidolon reload:web` | Rebuilds and installs the plugin, then publishes a new copy of the Web patch to request [DSH hot reload](../packages/boot/hmr/README.md) |
+
+Both launch commands check port 3104 before changing the profile and stop if it is in use. Keep the server running while you work. After an update, check the server terminal for the reload result. If DSH requests a restart, stop that instance and use `start:web` with the same home.
+
+The launcher manages `eidolon-web.generated.yml` in `DSH_HOME`. DSH compares patch contents, so every successful install changes a comment in that copy and leaves `infra.yml` untouched. To switch a server launched with the older static patch, wait for active operations to finish, stop the server and run `pnpm -C eidolon dev:web` once. Subsequent updates use `reload:web`. If the browser tab is already open and signed in, append `--no-open` to `dev:web` or `start:web` to reuse it.
+
+On a local desktop, DSH opens the default browser, sets a login cookie and redirects to `http://127.0.0.1:3104/`. Bookmark this clean address. The launcher suppresses printing the login link, which contains a credential.
+
+- **403 Forbidden** can occur after following a link from another site. DSH checks the request source before sign-in and rejects requests marked `Sec-Fetch-Site: cross-site`. Use the bookmark or paste the clean address directly into the address bar.
+- **401** at the clean address shows the sign-in page when this browser has no valid cookie. Use the browser DSH opened. To sign in with another browser, request pairing and approve the matching code under **Settings → Remote connection** in the signed-in browser.
+
+### Test a separate installation
+
+To test the packed file manually, use a separate `DSH_HOME` in another terminal. This example uses the default DSH Web settings.
 
 ```bash
 (cd eidolon && pnpm build && cd packages/infra && pnpm pack --pack-destination /tmp/eidolon)
@@ -49,8 +74,6 @@ export DSH_HOME=/tmp/eidolon/home
 pnpm dsh plugin --profile web add /tmp/eidolon/eidolon-apps-dsh-infra-0.1.0.tgz
 pnpm dsh web
 ```
-
-DSH serves its web page only after `pnpm install` and `pnpm run build` in the root folder.
 
 Adding the plugin by its folder also works and picks up a new build after a restart. Do not switch the same profile from the folder to the packed file: pnpm then deletes `node_modules` in the plugin's folder. `pnpm install` in `eidolon` restores it.
 
@@ -81,11 +104,13 @@ If tracking stops after the first independent check and the second submission, c
 
 ### Try the review task through Web chat
 
-Use the teacher materials from steps 1 and 2. Set `EIDOLON_LIVE_PLUGIN` to the installed package directory and `EIDOLON_LIVE_INFRA` to the connected account plugin’s home. Run `node eidolon/evals/live/llm/workspace.mjs <new-workspace> <prepared-directory>`. The [workspace helper](evals/live/llm/workspace.mjs) checks the existing teacher run and copies only the public review table, student program and task notes into a fresh directory. It starts no training. Keep both directories separate. To enable independent evaluation, set `holdoutFile` under the Web profile’s `eidolon-train` config to the absolute path of `holdout.json` in the private prepared directory. Restart the Web Host after editing its profile.
+Use the teacher materials from steps 1 and 2. Set `EIDOLON_LIVE_PLUGIN` to the installed package directory and `EIDOLON_LIVE_INFRA` to the connected account plugin’s home. Run `node eidolon/evals/live/llm/workspace.mjs <new-workspace> <prepared-directory>`. The [workspace helper](evals/live/llm/workspace.mjs) checks the existing teacher run and copies only the public review table, student program and task notes into a fresh directory. It starts no training. Keep both directories separate. To enable independent evaluation, set `holdoutFile` under the Web profile’s `eidolon-train` config to the absolute path of `holdout.json` in the private prepared directory. Restart the Web Host after editing its profile. Merge these fields into the existing `eidolon-train.config`. A later patch for the same entry replaces the entire configuration, so preserve existing paths and resource settings. Adjust `maxViewBytes` if large records exceed the read limit.
 
 1. Open the new directory in DSH Web and choose a chat model. Create a project in Playground. When it is the session’s only active link, look for its name above the message field. If you see a button to select the project instead, choose it for this message.
 2. Try “Use these public reviews and the existing teacher labels to fine-tune a small sentiment model with LoRA. Suggest acceptance criteria, let me review the labels and ask before training.” Check disagreements, then approve or decline label use. Check the destination, GPU and time limit on the separate training card. For data checks alone, try “Give me only a data quality report. Skip training.”
-3. Follow progress in Playground. Once training finishes, continue in the same chat. With the default project still displayed, ask “Reload the model, compare it against the baseline on the sealed reviews and ask before running it. Skip training and publication.” Check the separate approval. Distinguish the count of reproduced test predictions from errors on the 100 new reviews. A passing score grants no permission to publish.
+3. When training finishes, ask in the same conversation, “Reload the model and compare it against the original baseline on the held-out reviews. Ask me first. Do not retrain or deploy.” Check the separate approval, the reproduced acceptance predictions and errors on the 100 or 1,000 held-out reviews for the small or large sample.
+4. Open self-test errors from internal acceptance, select one or two and ask the agent to analyze them. Prepare a revision that changes one condition. Check what stays fixed and approve label use, retraining and evaluation separately. Compare total errors and critical false positives across runs.
+5. Try a model that passed verification. Enter one new review per line, preview, send and confirm the trial. For delivery, preview and approve a private deployment separately. Invoke it on a new review, then ask “Stop the private function just deployed and check the shutdown receipt.” Stay in the original Session and check the [trial and delivery instructions](packages/infra/README.md#iteration).
 
 ## Merge a new DSH version
 

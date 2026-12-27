@@ -453,6 +453,30 @@ describe('Workspace projects', () => {
 })
 
 describe('Training page', () => {
+  it('keeps the latest reported step visible while inspecting the first loss sample', () => {
+    const show = (step: number) => {
+      const curve = { total: 1528, points: [{ step: 1, loss: 5.7 }, { step, loss: 0.34 }] }
+      renderTab(() => live({ ...ready, selected: { ...latest, curve } }))
+    }
+    show(53)
+    const slider = container.querySelector<HTMLInputElement>('input[type=range]')!
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(slider, '0')
+      slider.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    expect(container.textContent).toContain('历史采样 · 第 1 / 1528 步')
+    expect(container.textContent).toContain('最新采样 · 第 53 / 1528 步')
+    show(166)
+    expect(container.textContent).toContain('批次损失 5.7')
+    expect(container.textContent).toContain('最新采样 · 第 166 / 1528 步')
+    expect(slider.getAttribute('aria-description')).toBe('最新采样 · 第 166 / 1528 步')
+    click(zh.trainingLatest)
+    expect(container.textContent).not.toContain('历史采样')
+    expect(container.textContent).toContain('第 166 / 1528 步')
+    expect(container.textContent).toContain('批次损失 0.34')
+    expect(slider.hasAttribute('aria-description')).toBe(false)
+  })
+
   it('distinguishes pending, disconnected, unreachable, empty, loading and retryable failure states', () => {
     renderTab(() => ({ status: 'loading', value: undefined, failure: undefined }))
     expect(container.querySelector('[role=status]')?.getAttribute('aria-label')).toBe(zh.loading)

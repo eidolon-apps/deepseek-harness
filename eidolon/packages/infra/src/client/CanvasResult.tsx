@@ -13,7 +13,7 @@ import type { NS } from './locales.ts'
 import { DraftReview } from './Playground.tsx'
 import { ProposalFromSource } from './Proposal.tsx'
 import { TrainingLoss } from './TrainingLoss.tsx'
-import { Receipt } from './ModelDelivery.tsx'
+import { Receipt, returnedPredictions } from './ModelDelivery.tsx'
 import { completedRun } from './ErrorReference.ts'
 import { historyAddress } from './projects.ts'
 import { trainingAddress } from './resource.ts'
@@ -212,8 +212,10 @@ export function CanvasResult({ card, completion, overview, title, sessionId, dir
     </div>
   }
   const goal = kind === 'plan' ? value.plan?.goal : value.state === 'ready' ? value.project.goal : undefined
-  const canTry = card.independent && value.state === 'ready' && value.learning?.canDeliver
-    && value.learning.evaluation?.run === target.runId
+  const learning = value.state === 'ready' ? value.learning : undefined
+  const approved = learning?.canDeliver && learning.evaluation?.verdict === 'passed' && learning.evaluation.run === target.runId
+  const predictions = kind === 'delivery' && !occurrence.citation && approved && learning.delivery
+    && learning.delivery.run === target.runId && returnedPredictions(learning.delivery)
   const cite = () => {
     const body = t('canvasCitation', { name: title, version })
     const marker = artifactReference(occurrence, kind)
@@ -228,9 +230,9 @@ export function CanvasResult({ card, completion, overview, title, sessionId, dir
       {!overview && <DraftReview t={t} draft={draft} report={report} />}
     </div>
     {!overview && <div className={css.footer}>
-      <Button size="sm" variant="outline" onClick={() => detail()}>{t('canvasDetail')}</Button>
-      {canTry && <Button size="sm" onClick={() => detail('models')}>{t('tryModel')}</Button>}
-      <Button size="sm" onClick={reveal}>{t('canvasReveal')}</Button>
+      <Button size="sm" variant="outline" onClick={() => detail()}>{t(kind === 'delivery' ? 'modelAndService' : 'canvasDetail')}</Button>
+      {card.independent && approved && <Button size="sm" onClick={() => detail('models')}>{t('modelAndService')}</Button>}
+      <Button size="sm" onClick={reveal}>{t(predictions ? 'predictionsInChat' : 'canvasReveal')}</Button>
       <Button size="sm" icon={<IconQuoteOutlineRegular size={14} />} onClick={cite}>{t('canvasQuote')}</Button>
       {(kind === 'plan' || kind === 'run' || kind === 'evaluation' || kind === 'brief') && <ProposalFromSource t={t} source={{ projectId, commitId, target }}
         goal={goal} prepareDraft={prepareDraft} beginExploration={beginExploration} />}

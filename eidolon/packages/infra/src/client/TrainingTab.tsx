@@ -1,5 +1,5 @@
 /** Session workspace for training records and user-authored draft feedback. */
-import { type ComponentProps, useEffect, useId, useState } from 'react'
+import { type ComponentProps, type ReactNode, useEffect, useId, useState } from 'react'
 import {
   Button, FailureNotice, IconChevronDownOutlineRegular, IconGaugeOutlineRegular, IconLoadingOutlineRegular,
   IconRefreshOutlineRegular, Menu, SegmentedTabs, Tag, type SegmentedTab, type TagTone,
@@ -72,7 +72,22 @@ function Brief({ project, t, run }: Copy & { project: EidolonTrainingProject; ru
   </section>
 }
 
-function Progress({ run, t }: Copy & { run: EidolonTrainingRunDetail }) {
+function CheckProgress({ t, run, projectId, address, prepareDraft }: Copy & {
+  run: EidolonTrainingRun; projectId: PlaygroundProject['projectId']; address: string; prepareDraft: PrepareDraft
+}) {
+  const [draft, report] = useState<ReturnType<PrepareDraft>>()
+  const target = { projectId, version: run.version, runId: run.id }
+  return <>
+    <div className={css.actions}>
+      <Button size="sm" variant="outline" onClick={() => {
+        report(prepareDraft(t('askProgressPrompt', { run: run.id, version: run.version }), { address, projectId, target }))
+      }}>{t('askProgress')}</Button>
+    </div>
+    <DraftReview draft={draft} report={report} t={t} />
+  </>
+}
+
+function Progress({ run, t, children }: Copy & { run: EidolonTrainingRunDetail; children?: ReactNode }) {
   const { stage, status, seconds, created } = run
   const waiting = status === 'active' && (stage === 'preparing' || stage === 'checking' || stage === 'submitting')
   const showStage = stage !== undefined && stage !== 'unreachable'
@@ -88,6 +103,7 @@ function Progress({ run, t }: Copy & { run: EidolonTrainingRunDetail }) {
     {status === 'active' && !waiting && <div>{t('activeHint')}</div>}
     {status === 'pending' && stage !== 'unreachable' && <div className={css.label}>{t('pendingHint')}</div>}
     {stage === 'unreachable' && <FailureNotice message={t('unreachable')} role="status" />}
+    {children}
     <time className={css.label} dateTime={created}>{Number.isNaN(date.valueOf()) ? created : date.toLocaleString()}</time>
     <Limits limits={run} t={t} />
   </>
@@ -301,6 +317,10 @@ function TrainingHistory({ value, address, target, focus, change, choose, live, 
     ? { projectId: project.id, version: selected.version, runId: selected.id, ...reviewSource && { commitId: reviewSource.runEnd ?? reviewSource.occurrence.commitId } }
     : undefined
   const completed = selected?.status === 'done'
+  const progress = selected && <Progress run={selected} t={t}>
+    {selected.canCheckProgress && followUp && linked && !linked.archived && linked.linkedSessionIds.includes(sessionId) &&
+      <CheckProgress key={address} t={t} run={selected} projectId={linked.projectId} address={address} prepareDraft={prepareDraft} />}
+  </Progress>
   const evaluation = completed && learning?.evaluation?.run === selected.id ? learning.evaluation : undefined
   const delivery = completed && learning?.delivery?.run === selected.id ? learning.delivery : undefined
   const runActions = (record: Training, section: 'models' | 'evaluation') =>
@@ -345,7 +365,7 @@ function TrainingHistory({ value, address, target, focus, change, choose, live, 
         </section>
         <section className={css.highlight}>
           {evaluation && <EvaluationSummary t={t} evaluation={evaluation} />}
-          {!evaluation && <Summary value={matching} target={target} t={t} />}
+          {!evaluation && <Summary value={matching} progress={progress} target={target} t={t} />}
           <NextAction key={address} value={matching} t={t} change={change}
             prepareDraft={current && previous?.status !== 'active' && previous?.status !== 'pending' ? prepareDraft : undefined} />
         </section>
@@ -368,7 +388,7 @@ function TrainingHistory({ value, address, target, focus, change, choose, live, 
       </>}
       {focus === 'experiments' && <>
         <h3 className={css.heading}>{t('runSummary')}</h3>
-        {selected && <Progress run={selected} t={t} />}
+        {progress}
         {!selected && <div className={css.label}>{t(target || value.runs.length ? 'noVersionRun' : 'noRuns')}</div>}
         <Brief project={project} t={t} run={selected} />
         {selected?.acceptance && <div>
@@ -438,11 +458,11 @@ function AssessmentRequest({ value, prepareDraft, t }: Copy & { value: Training;
   </section>
 }
 
-function Summary({ value, target, t }: Copy & { value: Training; target: Selection }) {
+function Summary({ value, progress, target, t }: Copy & { value: Training; progress: ReactNode; target: Selection }) {
   const { selected, learning } = value
   if (selected) return <>
     <h3 className={css.heading}>{t('runSummary')}</h3>
-    <Progress run={selected} t={t} />
+    {progress}
     <Scores run={selected} t={t} synthetic={!!learning} summary />
     {learning && selected.status === 'done' && <span className={css.label}>
       {t(learning.gate ? 'learningPending' : 'learningUnregistered')}
@@ -465,7 +485,6 @@ function NextAction({ value, t, change, prepareDraft }: Copy & Pick<Navigation, 
   const [draft, report] = useState<ReturnType<PrepareDraft>>()
   const { selected, project, learning } = value
   const checkLabels = learning && learning.review?.decision !== 'accept'
-  const pending = selected?.status === 'active' || selected?.status === 'pending'
   const canReview = selected?.acceptance || selected?.selfTest
   const prepare = !selected && !checkLabels
   return <>
@@ -477,9 +496,6 @@ function NextAction({ value, t, change, prepareDraft }: Copy & Pick<Navigation, 
       {prepare && prepareDraft && <Button size="sm" variant="primary" onClick={() => {
         report(prepareDraft(t('prepareRunPrompt', { version: project.version })))
       }}>{t('requestTraining')}</Button>}
-      {pending && prepareDraft && <Button size="sm" variant="outline" onClick={() => {
-        report(prepareDraft(t('askProgressPrompt', { run: selected.id, version: selected.version })))
-      }}>{t('askProgress')}</Button>}
       <Button size="sm" onClick={() => { change('experiments') }}>{t('viewExperiment')}</Button>
     </div>
     <DraftReview draft={draft} report={report} t={t} />

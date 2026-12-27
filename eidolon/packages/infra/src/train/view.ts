@@ -85,6 +85,8 @@ export function readTrainingView(
       const source = briefs.find(row => row.version === brief.basedOn)
       selected = {
         ...details(run, item, stage), ...curve && { curve },
+        ...item.status === 'pending' && input.commitId === undefined && run.authorization?.sessionId === input.sessionId
+          && { canCheckProgress: true },
         ...source && run.version === brief.version && { adjustments: adjustments(source, brief) },
         ...end?.result && run.version === brief.version && { comparisonKey: comparisonKey(project, brief, run) },
       }

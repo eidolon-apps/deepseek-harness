@@ -163,9 +163,10 @@ it('retains measured training loss through a disconnect and stores numeric sampl
   report('queued')
   expect(snapshot()).toMatchObject({ selected: { stage: 'training', seconds: 22, curve } })
   report('unreachable')
-  expect(snapshot()).toMatchObject({ selected: { status: 'pending', stage: 'unreachable', seconds: 22, curve } })
+  expect(snapshot()).toMatchObject({ selected: { status: 'pending', stage: 'unreachable', seconds: 22, curve, canCheckProgress: true } })
   report('acceptance', { seconds: 30, curve: completed })
   expect(snapshot()).toMatchObject({ selected: { status: 'active', stage: 'acceptance', curve: completed } })
+  expect(snapshot()).not.toHaveProperty('selected.canCheckProgress')
   expect(status(open(), runs, 'run-1', {})).not.toHaveProperty('detail.curve')
   expect(open().run('run-1').end).toBeUndefined()
   infra.release!()
@@ -217,7 +218,7 @@ it('keeps the original call open if the release belongs to a different deploymen
 })
 
 it('reconnects the second run after a failed follow without resubmitting or changing the first result', async () => {
-  const { jobs, approve, infra, settings, open, attempts } = await fixture()
+  const { jobs, approve, infra, settings, open, attempts, sessionId, projectId, store } = await fixture()
   await (await approve())()
   expect(await jobs.outcomes[0]).toMatchObject({ status: 'completed' })
   const first = open().run()
@@ -228,10 +229,19 @@ it('reconnects the second run after a failed follow without resubmitting or chan
 
   const resumed = new Runs(infra, jobs, settings)
   const launcher = vi.spyOn(infra, 'python').mockResolvedValueOnce({ exitCode: 1, stderr: 'private diagnostics' })
+  const target = { sessionId, projectId, runId: 'run-2', version: 1 }
+  const snapshot = () => readTrainingView(open(), resumed, target)
+  expect(snapshot()).toMatchObject({ selected: { id: 'run-2', status: 'pending', canCheckProgress: true } })
+  const other = brandString<SessionId>('other')
+  expect(readTrainingView(open(other), resumed, { ...target, sessionId: other })).not.toHaveProperty('selected.canCheckProgress')
+  const commitId = store.get(projectId)!.commitId
+  expect(readTrainingView(open(), resumed, { ...target, commitId })).not.toHaveProperty('selected.canCheckProgress')
+  expect(launcher).not.toHaveBeenCalled()
   const check = () => status(open(), resumed, undefined, {})
   expect(check()).toMatchObject({ detail: { run: 'run-2', state: 'pending', stage: 'checking', submission: 'acknowledged' } })
   expect(await jobs.outcomes[2]).toMatchObject({ status: 'failed', detail: expect.stringContaining('lost sight of run-2') })
   expect(open().active).toMatchObject({ id: 'run-2', submitted: true })
+  expect(snapshot()).toHaveProperty('selected.canCheckProgress', true)
   infra.hold = false
   expect(check()).toMatchObject({ detail: { run: 'run-2', stage: 'checking' } })
   expect(await jobs.outcomes[3]).toMatchObject({ status: 'completed' })
@@ -241,6 +251,7 @@ it('reconnects the second run after a failed follow without resubmitting or chan
   expect(attempts).toHaveLength(2)
   expect(open().run('run-1')).toEqual(first)
   expect(open().run('run-2').end?.status).toBe('done')
+  expect(snapshot()).not.toHaveProperty('selected.canCheckProgress')
 })
 
 it('resumes the original order after losing contact, refuses another Session, and reconciles after unlink', async () => {

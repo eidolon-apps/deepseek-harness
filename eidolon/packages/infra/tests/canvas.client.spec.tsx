@@ -10,6 +10,7 @@ import type { EidolonTrainingRunDetail, EidolonTrainingSnapshot, EidolonWorkId, 
 import type { LearningSummary } from '../src/shared/learning.ts'
 import { arrange, cardKey, collectCards, overviewColumns, reportCompletion, tile } from '../src/client/canvas-layout.ts'
 import { artifactAddress } from '../src/client/canvas.ts'
+import type { PrepareDraft } from '../src/client/draft.ts'
 import { historyAddress } from '../src/client/projects.ts'
 import { en, zh } from '../src/client/locales.ts'
 import { TrainingTab } from '../src/client/TrainingTab.tsx'
@@ -186,6 +187,7 @@ afterAll(async () => { await page.current?.dispose() })
 function open(request?: CanvasTarget, failed = false, tracking?: { current: Partial<EidolonTrainingRunDetail> }) {
   const publication = {
     current: project, stamp: 32, examples: false, loading: new Set<string>(), other: [] as ArtifactOccurrence[],
+    retained: new Map<string, readonly ArtifactOccurrence[]>(),
     reports: [] as PlaygroundVersion[], layout: { revision: 3, items: [] } as BoardLayout,
     snapshot: undefined as ((address: string) => EidolonTrainingSnapshot) | undefined,
   }
@@ -193,7 +195,7 @@ function open(request?: CanvasTarget, failed = false, tracking?: { current: Part
   const fromMessage = request && 'occurrence' in request && request.error ? request.occurrence : undefined
   const save = vi.fn(async (_input: LayoutInput) => ({ state: 'ready', revision: 4 }))
   const reveal = vi.fn(async () => 'landed')
-  const draft = vi.fn(() => 'duplicate')
+  const draft = vi.fn<PrepareDraft>(() => 'duplicate')
   const read = vi.fn((address: string) => {
     if (address.startsWith('dsh-resource://eidolon-projects/')) return { state: 'ready', workspaceId: 'w', projects: [publication.current] }
     if (address.startsWith('dsh-resource://eidolon-board/')) return { state: 'ready', artifactSeq: publication.stamp, versions: [], layout: publication.layout }
@@ -204,6 +206,8 @@ function open(request?: CanvasTarget, failed = false, tracking?: { current: Part
       { kind: 'run', runId: 'run-1', version: 1, commitId: start.commitId },
     ] }
     if (address.startsWith('dsh-resource://eidolon-artifacts/')) {
+      const retained = publication.retained.get(address)
+      if (retained) return { state: 'ready', occurrences: retained, more: false }
       if (publication.reports.length) return { state: 'ready', occurrences: [submittedReport], more: false }
       if (tracking) return { state: 'ready', occurrences: fromMessage ? [fromMessage, start] : [...publication.other, start], more: false }
       return failed ? { state: 'unavailable' } : { state: 'ready', occurrences: fromMessage ? [fromMessage, ...entries] : [...publication.other, ...entries], more: false }
@@ -494,6 +498,60 @@ it('keeps one live card and focus while receipts update, then shows the same mea
   expect(draft).not.toHaveBeenCalled()
 })
 
+it('previews a check of the original pending order in Runs and Overview without submitting or changing the draft on cancel', () => {
+  const tracking: { current: Partial<EidolonTrainingRunDetail> } = { current: { status: 'pending', canCheckProgress: true } }
+  const { render, draft, save } = open(undefined, false, tracking)
+  const confirm = vi.fn(() => 'added' as const)
+  draft.mockImplementation(prompt => ({ prompt, confirm }))
+  click(container, zh.canvasDetail)
+  expect(container.textContent).toContain(zh.pendingHint)
+  const check = [...container.querySelectorAll('button')].find(node => node.textContent === zh.askProgress)!
+  act(() => { check.focus() })
+  tracking.current = { ...tracking.current, stage: 'unreachable' }
+  render()
+  expect(document.activeElement).toBe(check)
+  expect(container.textContent).toContain(zh.unreachable)
+  expect(draft).not.toHaveBeenCalled()
+  click(container, zh.askProgress)
+  const prompt = zh.askProgressPrompt.replace('{version}', '1').replace('{run}', 'run-1')
+  expect(draft).toHaveBeenCalledWith(prompt, { address: expect.stringMatching(/\/1\/run-1$/u), projectId: project.projectId, target }, project)
+  expect(page.current!.document.body.textContent).toContain('只恢复对这次调用的跟踪')
+  expect(page.current!.document.body.textContent).toContain('不要重新提交训练')
+  click(page.current!.document, zh.cancel)
+  expect(confirm).not.toHaveBeenCalled()
+  click(container, zh.sectionOverview)
+  click(container, zh.askProgress)
+  expect(draft.mock.calls[1]).toEqual(draft.mock.calls[0])
+  click(page.current!.document, zh.append)
+  expect(confirm).toHaveBeenCalledTimes(1)
+  expect(save).not.toHaveBeenCalled()
+  tracking.current = { status: 'active', stage: 'training' }
+  render()
+  expect(container.textContent).not.toContain(zh.askProgress)
+  click(container, zh.sectionExperiments)
+  expect(container.textContent).not.toContain(zh.askProgress)
+})
+
+it('withholds the progress draft for a linked session without the original order and dismisses it when access changes', () => {
+  const tracking: { current: Partial<EidolonTrainingRunDetail> } = { current: { status: 'pending' } }
+  const { render, publication, draft } = open(undefined, false, tracking)
+  const confirm = vi.fn(() => 'added' as const)
+  draft.mockImplementation(prompt => ({ prompt, confirm }))
+  click(container, zh.canvasDetail)
+  expect(container.textContent).not.toContain(zh.askProgress)
+  click(container, zh.sectionOverview)
+  expect(container.textContent).not.toContain(zh.askProgress)
+  tracking.current = { status: 'pending', canCheckProgress: true }
+  render()
+  click(container, zh.askProgress)
+  expect(page.current!.document.body.textContent).toContain(zh.draftPreview)
+  publication.current = { ...project, linkedSessionIds: [] }
+  render()
+  expect(page.current!.document.body.textContent).not.toContain(zh.draftPreview)
+  expect(container.textContent).not.toContain(zh.askProgress)
+  expect(confirm).not.toHaveBeenCalled()
+})
+
 it('inspects an actual optimizer step while new samples arrive and resumes following the latest loss', () => {
   const points = [{ step: 1, loss: 5.7 }, { step: 53, loss: 0.45 }, { step: 99, loss: 0.53 }]
   const tracking: { current: Partial<EidolonTrainingRunDetail> } = {
@@ -618,9 +676,10 @@ it.each([checked, afterVerification, start])('opens the original completion from
   }))
   await act(async () => { click(container, zh.canvasReveal) })
   expect(reveal).toHaveBeenCalledWith(source, 'run', expect.any(AbortSignal))
-  click(container, zh.canvasBack)
-  click(container.querySelectorAll('article')[2]!, zh.canvasDetail)
+  click(container, zh.openRetest)
   expect(container.textContent).not.toContain(zh.showErrors)
+  await act(async () => { click(container, zh.canvasReveal) })
+  expect(reveal).toHaveBeenLastCalledWith(test, 'evaluation', expect.any(AbortSignal))
 })
 
 it('returns from internal scores to the status call and from the retest to the verification call at the same commit', async () => {
@@ -658,6 +717,81 @@ it('loads self-test errors on request from internal acceptance only and keeps in
   expect(pages().length).toBeGreaterThan(0)
   expect(container.textContent).toContain(zh.noErrors)
   expect(draft).not.toHaveBeenCalled()
+})
+
+it('moves between published assessments of one run and returns to the corresponding message each time', async () => {
+  const { publication, render, reveal, draft } = open({ sessionId, occurrence: checked, kind: 'evaluation' })
+  publication.other = [second]
+  render()
+  click(container.querySelector('article[data-selected=true]')!, zh.canvasDetail)
+  expect(container.textContent).toContain(zh.showErrors)
+  click(container, zh.openRetest)
+  expect(container.textContent).not.toContain(zh.showErrors)
+  await act(async () => { click(container, zh.canvasReveal) })
+  expect(reveal).toHaveBeenLastCalledWith(test, 'evaluation', expect.any(AbortSignal))
+  click(container, zh.openAcceptance)
+  expect(container.textContent).toContain(zh.showErrors)
+  await act(async () => { click(container, zh.canvasReveal) })
+  expect(reveal).toHaveBeenLastCalledWith(checked, 'evaluation', expect.any(AbortSignal))
+  expect(draft).not.toHaveBeenCalled()
+})
+
+it('never offers another run’s internal results as the source of a retest', () => {
+  const { publication, render } = open()
+  publication.other = [second]
+  publication.snapshot = address => result(address.endsWith('/2/run-2') ? 2 : 1)
+  render()
+  click(container.querySelector('article')!, zh.canvasDetail)
+  expect(container.textContent).toContain(zh.independentAssessment)
+  expect(container.textContent).not.toContain(zh.openAcceptance)
+})
+
+it('links a newly published retest from training without interrupting the self-test or changing its chat source', async () => {
+  const { publication, render, reveal, draft, appendFeedback } = open(undefined, false, { current: { status: 'done' } })
+  publication.stamp = start.resultSeq
+  publication.retained.set(artifactAddress(sessionId, [project], 1, undefined, publication.stamp), [start])
+  publication.examples = true
+  render()
+  click(container, zh.reviewResults)
+  click(container, zh.showErrors)
+  const row = container.querySelector<HTMLInputElement>('input[type=checkbox]')!
+  act(() => { row.click() })
+  const editor = container.querySelector('textarea')!
+  editor.focus()
+  expect(container.textContent).not.toContain(zh.openRetest)
+  publication.stamp = test.resultSeq
+  const latest = artifactAddress(sessionId, [project], 1, undefined, publication.stamp)
+  publication.loading.add(latest)
+  publication.other = [test]
+  render()
+  expect(container.textContent).not.toContain(zh.openRetest)
+  publication.loading.clear()
+  render()
+  expect(container.textContent).toContain(zh.openRetest)
+  expect(row.isConnected && row.checked).toBe(true)
+  expect(document.activeElement).toBe(editor)
+  await act(async () => { click(container, zh.canvasReveal) })
+  expect(reveal).toHaveBeenLastCalledWith(start, 'run', expect.any(AbortSignal))
+  click(container, zh.openRetest)
+  expect(container.textContent).toContain(zh.independentAssessment)
+  expect(container.textContent).not.toContain(zh.showErrors)
+  await act(async () => { click(container, zh.canvasReveal) })
+  expect(reveal).toHaveBeenLastCalledWith(test, 'evaluation', expect.any(AbortSignal))
+  expect(draft).not.toHaveBeenCalled()
+  expect(appendFeedback).not.toHaveBeenCalled()
+})
+
+it('offers no training shortcut for a retest from another project, version or run', () => {
+  const { publication, render } = open(undefined, false, { current: { status: 'done' } })
+  publication.other = [
+    { ...test, target: { ...target, projectId: '00000000-0000-4000-8000-000000000002' as PlaygroundProject['projectId'] } },
+    { ...test, target: { ...target, version: 2 } },
+    { ...test, target: { ...target, runId: 'run-2' } },
+  ]
+  render()
+  click(container, zh.reviewResults)
+  expect(container.textContent).toContain(zh.showErrors)
+  expect(container.textContent).not.toContain(zh.openRetest)
 })
 
 type Receipt = NonNullable<LearningSummary['delivery']>
@@ -711,15 +845,65 @@ it('keeps each delivery receipt and its chat destination while using the latest 
   const receipts = container.querySelectorAll('article[aria-label="' + zh.artifactDelivery + '"]')
   expect(receipts).toHaveLength(2)
   expect(receipts[0]!.textContent).toContain(zh.deliveryStopped)
+  expect(receipts[0]!.textContent).toContain(zh.canvasReveal)
+  expect(receipts[0]!.textContent).not.toContain(zh.predictionsInChat)
   expect(receipts[1]!.textContent).toContain(zh.deliveryResponded)
-  click(receipts[1]!, zh.canvasDetail)
+  click(receipts[1]!, zh.modelAndService)
   expect(container.textContent).toContain(zh.lastReceipt)
   expect(container.textContent).toContain(zh.deliveryStopped)
+  const functionName = container.querySelector('details bdi')
+  expect(functionName?.textContent).toBe(served.name)
+  expect(functionName?.closest('details')?.open).toBe(false)
   expect(container.textContent).not.toContain(zh.previewStop)
   expect(container.textContent).not.toContain(zh.previewInvoke)
   expect(draft).not.toHaveBeenCalled()
   await act(async () => { click(container, zh.canvasReveal) })
   expect(reveal).toHaveBeenCalledWith(deploy, 'delivery', expect.any(AbortSignal))
+})
+
+it('takes each prediction link to its own trial, deployment or call and leaves the newer receipt separate', async () => {
+  const { publication, render, reveal, draft } = open()
+  const trial = occurrence(33, ['delivery'])
+  const released: Receipt = { ...served, action: 'trial', state: 'released', at: '2026-12-21T11:13:00Z' }
+  const called: Receipt = { ...served, action: 'invoke', rows: 1, at: '2026-12-21T11:17:00Z' }
+  publication.other = [trial, deploy, use]
+  publication.snapshot = address => result(1, address.includes(trial.commitId) ? released : address.includes(deploy.commitId) ? served : called)
+  render()
+  const receipts = container.querySelectorAll('article[aria-label="' + zh.artifactDelivery + '"]')
+  for (const [index, source] of [use, deploy, trial].entries()) {
+    await act(async () => { click(receipts[index]!, zh.predictionsInChat) })
+    expect(reveal).toHaveBeenLastCalledWith(source, 'delivery', expect.any(AbortSignal))
+  }
+  click(receipts[1]!, zh.modelAndService)
+  expect(container.textContent).toContain('输入 2 条')
+  expect(container.textContent).toContain(zh.lastReceipt)
+  expect(container.textContent).toContain('输入 1 条')
+  expect(container.textContent?.split(zh.canvasReveal)).toHaveLength(2)
+  expect(container.textContent).not.toContain(zh.predictionsInChat)
+  expect(container.textContent).toContain(zh.previewInvoke)
+  expect(container.textContent).toContain(zh.previewStop)
+  await act(async () => { click(container, zh.canvasReveal) })
+  expect(reveal).toHaveBeenLastCalledWith(deploy, 'delivery', expect.any(AbortSignal))
+  expect(draft).not.toHaveBeenCalled()
+})
+
+it('keeps the ordinary chat link for citations, uncertain calls and receipts without access to outputs', async () => {
+  const citation = { ...deploy, citation: { messageId: 'quote', turnSeq: 40, messageSeq: 42 } } as ArtifactOccurrence
+  const { publication, render, reveal } = open({ sessionId, occurrence: citation, kind: 'delivery' })
+  publication.other = [citation, deploy, use]
+  publication.snapshot = address => result(1, address.includes(use.commitId) ? { ...served, state: 'unknown' } : served)
+  render()
+  const receipts = () => container.querySelectorAll('article[aria-label="' + zh.artifactDelivery + '"]')
+  expect(container.textContent).not.toContain(zh.predictionsInChat)
+  await act(async () => { click(receipts()[1]!, zh.canvasReveal) })
+  expect(reveal).toHaveBeenLastCalledWith(citation, 'delivery', expect.any(AbortSignal))
+  const approved = result(1, served)
+  const { canDeliver, ...restricted } = approved.learning
+  publication.snapshot = () => ({ ...approved, learning: restricted })
+  render()
+  expect(container.textContent).not.toContain(zh.predictionsInChat)
+  await act(async () => { click(receipts()[0]!, zh.canvasReveal) })
+  expect(reveal).toHaveBeenLastCalledWith(use, 'delivery', expect.any(AbortSignal))
 })
 
 it('keeps private model actions in plain language with the version, separate approval and workspace impact', () => {
@@ -743,7 +927,7 @@ it('previews trial inputs against the older approved run and never forwards them
   const { publication, render, draft } = open()
   publication.snapshot = () => result(1)
   render()
-  click(container, zh.tryModel)
+  click(container, zh.modelAndService)
   const trial = () => [...container.querySelectorAll('button')].find(node => node.textContent === zh.previewTrial)!
   expect(trial().disabled).toBe(true)
   enterText('x'.repeat(513))
@@ -762,6 +946,8 @@ it('previews trial inputs against the older approved run and never forwards them
   publication.snapshot = () => result(1, served)
   render()
   expect(container.textContent).not.toContain(zh.previewDeploy)
+  expect(container.textContent).toContain(zh.manageService)
+  expect(container.querySelector('textarea')?.closest('label')?.textContent).toContain(zh.invokeInputs)
   enterText('Active private function')
   click(container, zh.previewInvoke)
   expect(draft).toHaveBeenLastCalledWith(expect.stringContaining('\n│ Active private function'), expect.objectContaining({ ...target }), project)
@@ -771,6 +957,7 @@ it('previews trial inputs against the older approved run and never forwards them
   publication.snapshot = () => result(1, { ...served, state: 'unknown' })
   render()
   expect(container.querySelector('textarea')).toBeNull()
+  expect(container.textContent).toContain(zh.resolveService)
   expect(container.textContent).toContain(zh.previewStop)
   expect(container.textContent).not.toContain(zh.previewInvoke)
   publication.snapshot = address => address.includes('/commit/') ? result(1) : result(1, { ...served, state: 'cancelled' })
@@ -792,6 +979,19 @@ it('previews trial inputs against the older approved run and never forwards them
   expect(container.textContent).not.toContain(zh.previewTrial)
 })
 
+it('offers a call or a stop on a newer deployment without changing the evaluation receipt', () => {
+  const { publication, render, draft } = open()
+  publication.snapshot = address => address.includes('/commit/') ? result(1) : result(1, served)
+  render()
+  click(container.querySelector('article[aria-label="' + zh.independentAssessment + '"]')!, zh.canvasDetail)
+  click(container, '调用或停用第 1 版')
+  expect(container.textContent).toContain(zh.previewInvoke)
+  expect(container.textContent).toContain(zh.previewStop)
+  expect(container.textContent).not.toContain(zh.previewDeploy)
+  expect(container.textContent).not.toContain(zh.previewTrial)
+  expect(draft).not.toHaveBeenCalled()
+})
+
 it('compares identical conditions, warns on critical regressions and removes the delta on a mismatched split', () => {
   const { publication, render, draft } = open()
   publication.other = [second]
@@ -803,21 +1003,77 @@ it('compares identical conditions, warns on critical regressions and removes the
   expect(metrics()?.textContent).toContain('增加 1 条')
   expect(metrics()?.textContent).toContain('减少 3 条')
   expect(container.textContent).toContain(zh.adjustInstruction)
-  expect(container.textContent).toContain(zh.compareHold)
+  expect(container.textContent).toContain('本版复测通过')
+  expect(container.textContent).toContain('试用第 2 版')
+  expect(container.textContent).toContain('暂不建议替换对照版。即使能试用，也请先核对错误变化和验收结果。')
+  expect(container.textContent).not.toContain(zh.compareCandidate)
   expect(draft).not.toHaveBeenCalled()
-  click(container, '试用对照版 · run-1 · 第 1 版')
+  click(container, '对照版操作 · run-1 · 第 1 版')
   enterText('Reference only.')
   click(container, zh.previewTrial)
   expect(draft).toHaveBeenLastCalledWith(expect.stringContaining('第 1 版 run-1'),
     expect.objectContaining({ ...target, scoring: 'scores-1' }), project)
-  click(container, zh.newIteration)
+  click(container, '基于第 2 版改进')
   expect(draft).toHaveBeenCalledWith(expect.stringContaining('第 2 版 run-2'), expect.objectContaining(second.target), project)
   publication.snapshot = address => address.endsWith('/2/run-2') ? result(2) : result(1, undefined, 'other')
   render()
   expect(container.textContent).toContain(zh.conditionsDiffer)
-  expect(container.textContent).not.toContain('试用对照版')
+  expect(container.textContent).not.toContain('对照版操作')
   expect(container.querySelector('textarea')).toBeNull()
   expect(metrics()).toBeNull()
+})
+
+it('names the selected trial even when the reference has since been deployed', () => {
+  const { publication, render, draft } = open()
+  publication.other = [second]
+  publication.snapshot = address => address.endsWith('/2/run-2') ? result(2) : result(1, address.includes('/commit/') ? undefined : served)
+  render()
+  click(container.querySelector('article')!, zh.canvasDetail)
+  click(container, '对照版操作 · run-1 · 第 1 版')
+  expect(container.textContent).toContain(zh.previewInvoke)
+  expect(container.textContent).not.toContain(zh.previewTrial)
+  expect(draft).not.toHaveBeenCalled()
+  click(container.querySelector('[role="group"][aria-label="run-2 · 第 2 版"]')!, '试用第 2 版')
+  enterText('Selected only.')
+  click(container, zh.previewTrial)
+  expect(draft).toHaveBeenLastCalledWith(expect.stringContaining('第 2 版 run-2'),
+    expect.objectContaining({ ...second.target, scoring: 'scores-2' }), project)
+})
+
+it.each(['trial', 'deploy'] as const)('explains when to wait and offers only a stop request until a %s result arrives', action => {
+  const { publication, render, draft } = open()
+  let receipt: Receipt = { ...served, action, state: 'unknown' }
+  publication.snapshot = address => address.includes('/commit/') ? result(1) : result(1, receipt)
+  render()
+  click(container.querySelector('article[aria-label="' + zh.independentAssessment + '"]')!, zh.canvasDetail)
+  click(container, '核对第 1 版状态')
+  expect(container.textContent).toContain('尚未收到结果')
+  expect(container.textContent).toContain('仍在执行，请等待结果')
+  expect(container.textContent).toContain('若操作已中断，请核对函数名并申请停用，不要重复提交')
+  expect(container.textContent).toContain(zh.previewStop)
+  expect(container.textContent).not.toContain(zh.previewInvoke)
+  expect(container.textContent).not.toContain(zh.previewTrial)
+  expect(container.textContent).not.toContain(zh.previewDeploy)
+  expect(container.querySelector('textarea')).toBeNull()
+  receipt = action === 'trial' ? { ...served, action, state: 'released' } : served
+  render()
+  expect(container.textContent).not.toContain(zh.deliveryUnknown)
+  expect(container.textContent).not.toContain(zh.serviceUnknown)
+  expect(container.textContent).toContain(action === 'trial' ? zh.previewTrial : zh.previewInvoke)
+  expect(draft).not.toHaveBeenCalled()
+})
+
+it('names the version to check before it has independent results', () => {
+  const { publication, render, draft } = open(undefined, false, { current: { status: 'done' } })
+  const first = result(1)
+  publication.snapshot = () => ({ ...first, project: { ...first.project, latestVersion: 1, versions: [1] }, learning: {
+    model: 'teacher', sourceDigest: 'data', callDigest: 'call', gate: { field: 'status', falsePositive: 'paid', maxErrors: 5 },
+  } })
+  render()
+  click(container.querySelector('article')!, zh.reviewResults)
+  expect(container.textContent).not.toContain('试用第 1 版')
+  click(container, '检查第 1 版复测条件')
+  expect(draft).toHaveBeenLastCalledWith(expect.stringContaining('第 1 版 run-1'), expect.objectContaining(target), project)
 })
 
 it('offers review and training on separate turns from a saved revision and hides both after submission', () => {

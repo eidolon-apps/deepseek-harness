@@ -172,7 +172,7 @@ export function registerTools(ctx: Context, runs: Runs, folderOf: (agent: Agent)
     execute: async (args, exec) => {
       const { project, ...started } = await runs.startApproved(() => read(exec), args.version, follower(exec), exec)
       return located(exec, project, args.version, {
-        ...started, note: 'Saved the approved order locally. The site has not acknowledged the training call yet. Say that confirmation is pending in Playground. End the turn and wait for the background update. Do not poll, resubmit or claim that training has started.',
+        ...started, note: 'The user approved this run. DSH queued the order locally. No further confirmation is needed. This receipt does not establish whether Infra accepted the order or training began. End the turn and wait for the background update. Do not poll or resubmit.',
       }, started.run)
     },
   }))
@@ -213,7 +213,7 @@ export function registerTools(ctx: Context, runs: Runs, folderOf: (agent: Agent)
 
   ctx.tools.register(defineTool({
     name: 'train_stop',
-    description: 'Stop a run on Eidolon Infra. Needs no confirmation. Call it as soon as the user says to stop, before replying.',
+    description: 'Cancel an active training run on Eidolon Infra immediately when asked, before replying. No confirmation needed. To stop a deployed private function, use train_deliver with action stop.',
     parameters: { ...projectParameters, run },
     output: locatedOutput,
     presentCall: () => ({ card: 'generic', kind: 'execute', title: 'Stop the training' }),

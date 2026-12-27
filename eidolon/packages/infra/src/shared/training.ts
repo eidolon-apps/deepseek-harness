@@ -226,6 +226,8 @@ export interface TrainingCurve {
 
 /** Approved resources, last observed stage, and aggregate scores from this run's own evaluation. */
 export interface EidolonTrainingRunDetail extends EidolonTrainingRun {
+  /** A pending order can be checked from its initiating Session at the project head. */
+  readonly canCheckProgress?: true
   /** Opaque evidence of matching evaluation conditions, scoped to the project. Absent without final scores. */
   readonly comparisonKey?: string
   /** Training parameters changed from the source version. Values and arbitrary keys are omitted. */

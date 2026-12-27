@@ -25,12 +25,26 @@ const states = {
   cancelled: 'deliveryCancelled',
 } as const
 const actions = { trial: 'deliveryTrial', deploy: 'deliveryDeploy', invoke: 'deliveryInvoke', stop: 'deliveryStop' } as const
+
+function modelAction(delivery: Delivery | undefined) {
+  if (delivery?.state === 'unknown') return { entry: 'resolveVersion', heading: 'resolveService' } as const
+  if (canStart(delivery, 'invoke')) return { entry: 'manageVersion', heading: 'manageService' } as const
+  return { entry: 'tryVersion', heading: 'modelActions' } as const
+}
+
 const options = [
   { action: 'trial', label: 'previewTrial', prompt: 'trialPrompt', variant: 'primary' },
   { action: 'deploy', label: 'previewDeploy', prompt: 'deployPrompt', variant: 'outline' },
   { action: 'invoke', label: 'previewInvoke', prompt: 'invokePrompt', variant: 'primary' },
   { action: 'stop', label: 'previewStop', prompt: 'stopPrompt', variant: 'outline' },
 ] as const
+
+/** @param receipt - one observation, including unsuccessful attempts with input counts.
+ * @returns whether a successful call recorded predictions in its original Chat result.
+ */
+export function returnedPredictions(receipt: Delivery): boolean {
+  return receipt.action !== 'stop' && receipt.rows > 0 && (receipt.state === 'ready' || receipt.state === 'released')
+}
 
 /** @param props - one published receipt, without inputs or predictions.
  * @returns a dated observation. Only the current run can offer follow-up actions.
@@ -43,8 +57,11 @@ export function Receipt({ t, receipt, compact }: Copy & { receipt: Delivery; com
       <strong className={css.heading}>{t(actions[action])}</strong>
       <Tag tone={state === 'unknown' ? 'warning' : 'neutral'}>{t(states[state])}</Tag>
     </div>
-    {rows > 0 && (state === 'ready' || state === 'released') && <div>{t('deliveryRows', { count: rows })}</div>}
-    {!compact && <bdi>{name}</bdi>}
+    {returnedPredictions(receipt) && <div>{t('deliveryRows', { count: rows })}</div>}
+    {!compact && <details className={css.details}>
+      <summary>{t('privateFunctionName')}</summary>
+      <bdi>{name}</bdi>
+    </details>}
     <time className={css.label} dateTime={at}>{t('receiptTime', { time: when.toLocaleString() })}</time>
   </div>
 }
@@ -93,13 +110,15 @@ function NextSteps({ t, run, data, initial, latest, openModel, prepare }: Form &
   const verified = initial.evaluation && data.canDeliver
   const source = { run: run.id, version: run.version }
   return <div className={css.group}>
-    <div className={css.row}>
+    <div className={css.row} role="group" aria-label={t('run', { id: run.id, version: run.version })}>
       <Button variant="outline" size="sm" onClick={() => { report(prepare(t('reviseRunPrompt', source))) }}>
-        {t('newIteration')}
+        {t('newIteration', source)}
       </Button>
-      {verified && <Button variant="primary" size="sm" onClick={openModel}>{t('tryModel')}</Button>}
-      {latest && data.gate && !data.evaluation && <Button variant="outline" size="sm"
-        onClick={() => { report(prepare(t('verifyPrompt', source))) }}>{t('checkVerification')}</Button>}
+      {verified && <Button variant="primary" size="sm" onClick={openModel}>
+        {t(modelAction(data.delivery).entry, source)}
+      </Button>}
+      {latest && data.gate && !data.evaluation && <Button variant="primary" size="sm"
+        onClick={() => { report(prepare(t('verifyPrompt', source))) }}>{t('checkVersion', source)}</Button>}
     </div>
     <DraftReview t={t} draft={draft} report={report} />
   </div>
@@ -110,6 +129,8 @@ function Trial({ t, run, data, prepare }: Form) {
   const [draft, report] = useState<ReturnType<PrepareDraft>>()
   const allowed = options.filter(option => canStart(data.delivery, option.action))
   const uncertain = data.delivery?.state === 'unknown'
+  const deployed = canStart(data.delivery, 'invoke')
+  const action = modelAction(data.delivery)
   const inputs = text.split(/\r\n?|[\n\u2028\u2029]/u).filter(row => row.trim())
   const valid = inputs.length > 0 && inputs.length <= MAX_TRIAL_INPUTS && inputs.every(isTrialInput)
   const preview = (option: typeof options[number]) => {
@@ -122,13 +143,13 @@ function Trial({ t, run, data, prepare }: Form) {
   const critical = data.evaluation?.critical
   return <section className={css.group}>
     <div className={css.row}>
-      <h3 className={css.heading}>{t('modelActions')}</h3>
+      <h3 className={css.heading}>{t(action.heading)}</h3>
       <span className={css.label}>{t('run', { id: run.id, version: run.version })}</span>
     </div>
-    {critical && critical.candidate > critical.baseline && <span className={css.warning}>{t('regression')}</span>}
+    {!uncertain && critical && critical.candidate > critical.baseline && <span className={css.warning}>{t('regression')}</span>}
     {uncertain ? <span className={css.warning}>{t('serviceUnknown')}</span> : <>
       <label className={css.editor}>
-        {t('trialInputs')}
+        {t(deployed ? 'invokeInputs' : 'trialInputs')}
         <textarea rows={3} autoComplete="off" value={text} placeholder={t('trialPlaceholder')} onChange={event => {
           edit(event.currentTarget.value); report(undefined)
         }} />

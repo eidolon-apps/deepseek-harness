@@ -60,17 +60,44 @@ class BoardFeed extends SessionFeed<BoardSnapshot> implements ResourceProvider<'
 
 class Artifacts implements ResourceProvider<'eidolon-artifacts'> {
   readonly protocol = 'eidolon-artifacts'
+  private readonly retries = new EventTarget()
 
   constructor(private readonly remote: Pick<Context['remote']['eidolonBoard'], 'artifacts'>) {}
 
+  /** @param address - failed listing still held by the canvas. */
+  retry(address: string): void {
+    this.retries.dispatchEvent(new Event(address))
+  }
+
   async *open(address: string, { signal }: ResourceOpenContext): AsyncIterable<RemoteResult<Listing>> {
-    if (signal.aborted) return
+    while (!signal.aborted) {
+      const result = await this.read(address, signal)
+      if (signal.aborted || !result) return
+      if (result.ok && result.value.state === 'ready') {
+        yield result
+        return
+      }
+      // Listen only after a failed read. Clicks during a pending read cannot queue another attempt.
+      const wake = Promise.withResolvers<void>()
+      const retry = () => { wake.resolve() }
+      this.retries.addEventListener(address, retry)
+      signal.addEventListener('abort', retry)
+      try {
+        yield result
+        await wake.promise
+      } finally {
+        this.retries.removeEventListener(address, retry)
+        signal.removeEventListener('abort', retry)
+      }
+    }
+  }
+
+  private async read(address: string, signal: AbortSignal): Promise<RemoteResult<Listing> | undefined> {
     const [session, depth, focus, stamp, ...ids] = address.slice(ARTIFACTS.length).split('/')
     const valid = (s: string | undefined) => !!s && /^\d+$/u.test(s) && Number.isSafeInteger(Number(s))
     if (!address.startsWith(ARTIFACTS) || !session || !valid(depth) || !Number(depth)
       || (focus !== '' && !valid(focus)) || (stamp !== '' && !valid(stamp))) {
-      yield { ok: true, value: { state: 'unavailable' } }
-      return
+      return { ok: true, value: { state: 'unavailable' } }
     }
     try {
       const sessionId = decodeURIComponent(session) as SessionId
@@ -78,16 +105,15 @@ class Artifacts implements ResourceProvider<'eidolon-artifacts'> {
       let more = false
       for (const projectId of new Set(ids)) {
         if (!isProjectId(projectId)) {
-          yield { ok: true, value: { state: 'unavailable' } }
-          return
+          return { ok: true, value: { state: 'unavailable' } }
         }
         let beforeSeq: number | undefined
         for (let page = 0; page < Number(depth); page++) {
           if (signal.aborted) return
           const result = await this.remote.artifacts({ sessionId, projectId, ...beforeSeq === undefined ? {} : { beforeSeq } }, signal)
           if (signal.aborted) return
-          if (!result.ok) { yield result; return }
-          if (result.value.state !== 'ready') { yield { ok: true, value: result.value }; return }
+          if (!result.ok) return result
+          if (result.value.state !== 'ready') return { ok: true, value: result.value }
           occurrences.push(...result.value.page.entries)
           beforeSeq = result.value.page.beforeSeq
           if (beforeSeq === undefined) break
@@ -97,14 +123,14 @@ class Artifacts implements ResourceProvider<'eidolon-artifacts'> {
         if (focus !== '' && Number(focus) < beforeSeq) {
           const result = await this.remote.artifacts({ sessionId, projectId, beforeSeq: Number(focus) + 1 }, signal)
           if (signal.aborted) return
-          if (!result.ok) { yield result; return }
-          if (result.value.state !== 'ready') { yield { ok: true, value: result.value }; return }
+          if (!result.ok) return result
+          if (result.value.state !== 'ready') return { ok: true, value: result.value }
           occurrences.push(...result.value.page.entries.filter(entry => (entry.citation?.messageSeq ?? entry.resultSeq) === Number(focus)))
         }
       }
-      yield { ok: true, value: { state: 'ready', occurrences, more } }
+      return { ok: true, value: { state: 'ready', occurrences, more } }
     } catch (_unavailable) {
-      if (!signal.aborted) yield { ok: true, value: { state: 'unavailable' } }
+      return { ok: true, value: { state: 'unavailable' } }
     }
   }
 }
@@ -112,9 +138,10 @@ class Artifacts implements ResourceProvider<'eidolon-artifacts'> {
 /** @param ctx - active client plugin. @param connection - generation owner. @returns the retry handle. */
 export function registerCanvas(ctx: Context, connection: ConnectionHandle) {
   const board = new BoardFeed(ctx, connection)
+  const artifacts = new Artifacts(ctx.remote.eidolonBoard)
   ctx.effect(() => ctx.resources.register(board), 'eidolon: session board')
-  ctx.effect(() => ctx.resources.register(new Artifacts(ctx.remote.eidolonBoard)), 'eidolon: session artifacts')
-  return board
+  ctx.effect(() => ctx.resources.register(artifacts), 'eidolon: session artifacts')
+  return { board, artifacts }
 }
 
 /**
@@ -141,7 +168,8 @@ export function openProposal(ctx: Context, sessionId: SessionId, versionId: Prop
 /** Sidebar actions do not submit messages or execute training. */
 export interface CanvasActions {
   openVersion(versionId: ProposalVersionId): void
-  refreshBoard(): void
+  /** @param failedListing - retry just this listing, or omit to refresh the board stream. */
+  refreshBoard(failedListing?: string): void
   saveLayout(input: LayoutInput, signal: AbortSignal): Promise<LayoutResult>
   revealResult(occurrence: ArtifactOccurrence, kind: ArtifactKind, signal: AbortSignal): ReturnType<typeof returnToMessage>
   revealCitation(citation: ArtifactCitation, signal: AbortSignal): ReturnType<typeof returnToCitation>
@@ -151,11 +179,14 @@ export interface CanvasActions {
  * @param ctx - current plugin scope.
  * @param sessionId - originating main Session.
  * @param connection - active Host generation.
- * @param board - shared stream retry handle.
+ * @param feeds - shared board and listing retry handles.
  * @returns actions restricted to the retained main Session.
  */
-export function canvasFor(ctx: Context, sessionId: SessionId, connection: ConnectionHandle, board: BoardFeed): CanvasActions {
-  const refreshBoard = () => { board.refresh(sessionId) }
+export function canvasFor(ctx: Context, sessionId: SessionId, connection: ConnectionHandle, feeds: ReturnType<typeof registerCanvas>): CanvasActions {
+  const refreshBoard = (failedListing?: string) => {
+    if (failedListing === undefined) feeds.board.refresh(sessionId)
+    else if (failedListing.startsWith(ARTIFACTS + encodeURIComponent(sessionId) + '/')) feeds.artifacts.retry(failedListing)
+  }
   return {
     refreshBoard,
     openVersion: versionId => { openProposal(ctx, sessionId, versionId) },

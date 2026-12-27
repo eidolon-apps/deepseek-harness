@@ -394,6 +394,14 @@ describe('DSH approval cards', () => {
     expect(ask).not.toHaveBeenCalled()
     const sent = await call('train_run', { version: 1 })
     expect(sent.isError).toBeFalsy()
+    expect(logs.at(-1)?.message.content).toMatchInlineSnapshot(`
+      [
+        {
+          "text": "{"run":"run-1","job":"training-1","note":"The user approved this run. DSH queued the order locally. No further confirmation is needed. This receipt does not establish whether Infra accepted the order or training began. End the turn and wait for the background update. Do not poll or resubmit."}",
+          "type": "text",
+        },
+      ]
+    `)
     expect(order(project)).toMatchObject({ identity: infra.identity })
     expect(JSON.stringify(logs.at(-1)?.message.content)).not.toContain('test-user')
     expect(ask).toHaveBeenCalledOnce()

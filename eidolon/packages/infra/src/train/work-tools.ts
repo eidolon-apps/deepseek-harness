@@ -73,7 +73,7 @@ export function registerWorkTools(ctx: Context, reports: Reports, folderOf: (age
 
   ctx.tools.register(defineTool({
     name: 'train_plan',
-    description: 'Read a work plan with only the project target, or edit it for train_report. Edits preserve omitted fields. Empty text clears an optional field. Planning reads no files and grants no execution permission.',
+    description: 'Plan a standalone standard, data report or baseline comparison for train_report. Use train_brief for training and teacher review. Pass only the project target to read. Edits preserve omitted fields. Empty text clears an optional field. Planning reads no files and grants no execution permission.',
     parameters: {
       ...projectParameters,
       revision: { type: 'integer', description: 'Plan revision returned by the read, initially 0. Omit to read.' },

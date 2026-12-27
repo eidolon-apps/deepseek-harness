@@ -91,6 +91,22 @@ function detailTarget({ target }: ArtifactOccurrence, kind: ArtifactKind, reques
   return { ...target, focus }
 }
 
+function assessmentPeer(source: ResultCard, cards: readonly Card[]) {
+  return cards.find((card): card is ResultCard => card.type === 'result' && card.address.kind === 'evaluation'
+    && card.independent !== source.independent && card.address.projectId === source.address.projectId
+    && card.address.runId === source.address.runId && card.address.version === source.address.version)
+}
+
+/** A new publication may add a retest while a reader is selecting errors on the pinned page. */
+function PublishedRetest({ t, useResource, address, source, open }: Pick<Props, 't' | 'useResource'> & {
+  address: string; source: ResultCard; open(peer: ResultCard): void
+}) {
+  const { status, value } = useResource<'eidolon-artifacts'>(address)
+  if (status !== 'live' || value?.state !== 'ready') return null
+  const peer = assessmentPeer(source, collectCards([], [source.project], value.occurrences).cards)
+  return peer && <Button size="sm" onClick={() => { open(peer) }}>{t('openRetest')}</Button>
+}
+
 function Board(props: Props & { visibleProjects: readonly PlaygroundProject[]; browse(): void }) {
   const view = useCanvasView()
   const { sessionId, useResource, request, visibleProjects, browse, t, prepareDraft, beginExploration, openVersion } = props
@@ -117,8 +133,8 @@ function Board(props: Props & { visibleProjects: readonly PlaygroundProject[]; b
   // Hold the selected publication page while reading. Current membership and the Host binding still gate every render.
   const initialRow = opened === undefined && request && 'error' in request && request.error
   const stamp = initialRow ? wanted?.citation?.messageSeq : board?.artifactSeq
-  const address = artifactAddress(sessionId, board ? projects : [], depth, wanted?.citation?.messageSeq ?? wanted?.resultSeq,
-    opened ? opened.stamp : stamp)
+  const index = (seq?: number) => artifactAddress(sessionId, board ? projects : [], depth, wanted?.citation?.messageSeq ?? wanted?.resultSeq, seq)
+  const address = index(opened ? opened.stamp : stamp)
   const source = useResource<'eidolon-artifacts'>(address)
   const listing = source.status === 'live' && source.value?.state === 'ready' ? source.value : undefined
   const { cards, focus } = collectCards(board?.versions ?? [], projects, listing?.occurrences ?? [], request, editing)
@@ -139,13 +155,24 @@ function Board(props: Props & { visibleProjects: readonly PlaygroundProject[]; b
     && reading?.target.version === current.address.version
   const internal = sameRun && current.address.kind === 'evaluation' && !current.independent
   const followRun = internal || (sameRun && current.address.kind === 'run' && (!current.historical || reading?.target.focus === 'evaluation'))
+  const assessment = sameRun && current.address.runId && (current.address.kind === 'run' || current.address.kind === 'evaluation')
+    ? current : undefined
+  const peer = assessment && assessmentPeer(assessment, cards)
+  const openAssessment = (card: ResultCard, stamp: number | undefined) => {
+    read({ id: cardKey(card.address), target: detailTarget(card.occurrence, 'evaluation'), stamp })
+  }
   const mode = sameRun && !reading?.target.plan && !reading?.target.itemId ? 'source' : 'history'
   const close = () => { view.focusOnEntry.current = true; read(null); original(false) }
   const record = (card: ResultCard, render: (completion?: string) => ReactNode) => {
     if (card.address.kind !== 'report' || card.historical) return render()
     return <ReportRecord card={card} sessionId={sessionId} useResource={useResource} render={render} />
   }
-  const refresh = () => { warn(undefined); props.refreshBoard(); props.refreshProjects() }
+  const refresh = () => {
+    warn(undefined)
+    if (board && !listing && (source.status === 'failed' || source.status === 'live')) return props.refreshBoard(address)
+    props.refreshBoard()
+    props.refreshProjects()
+  }
   const change = async (changes: LayoutInput['changes']) => {
     const signal = controller.current?.signal
     if (!board?.layout || !signal || signal.aborted) return false
@@ -187,13 +214,19 @@ function Board(props: Props & { visibleProjects: readonly PlaygroundProject[]; b
     <div className={css.toolbar}>
       <Button size="sm" variant="outline" onClick={close}>{t('canvasBack')}</Button>
       <span className={css.context}>{current.project.title}</span>
+      {peer && <Button size="sm" onClick={() => { openAssessment(peer, reading.stamp) }}>
+        {t(peer.independent ? 'openRetest' : 'openAcceptance')}
+      </Button>}
+      {!peer && assessment && !assessment.independent && board.artifactSeq !== undefined && board.artifactSeq !== reading.stamp &&
+        <PublishedRetest t={t} useResource={useResource} address={index(board.artifactSeq)} source={assessment}
+          open={card => { openAssessment(card, board.artifactSeq) }} />}
       {completion && <Button size="sm" onClick={() => { original(!showSource) }}>
         {t(showSource ? 'canvasFinished' : 'canvasOriginal')}
       </Button>}
       <Button size="sm" onClick={() => { void reveal(current) }}>{t('canvasReveal')}</Button>
     </div>
     {warning && <FailureNotice message={t(warning)} />}
-    <div className={css.detail}>
+    <div key={reading.id} className={css.detail}>
       {props.detail(current.project, completion && !showSource ? completion : current.address.commitId, reading.target,
         followRun
           ? { occurrence: current.occurrence, project: current.project, kind: internal ? 'evaluation' : 'run',

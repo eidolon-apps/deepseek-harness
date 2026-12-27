@@ -1,0 +1,7 @@
+# Keep the native login handoff out of terminal and service logs.
+- id: web-runtime
+  config:
+    publicUrl: !!js ctx.webStartup.publicUrl
+    surfaceContext: true
+    openBrowser: !!js ctx.webStartup.openBrowser
+    printUrl: false

@@ -295,7 +295,7 @@ function RunEvidence({ sessionId, directory, project, commitId, value, t, useRes
     <Differences t={t} comparison={comparison} previous={label} candidate={t('run', { id: current, version: value.project.version })} />
     {actions && <div className={css.row}>
       <Button size="sm" variant="outline" aria-expanded={expanded} onClick={() => { expand(!expanded) }}>
-        {t('tryReference', { label })}
+        {t('referenceActions', { label })}
       </Button>
     </div>}
     {expanded && actions}
