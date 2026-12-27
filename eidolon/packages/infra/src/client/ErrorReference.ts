@@ -23,8 +23,9 @@ const SOURCE = 'eidolon-self-test'
  * @returns the unique successful completion of this run, before any independent evaluation.
  */
 export function completedRun(source: ArtifactOccurrence, history: PlaygroundHistory | undefined): string | undefined {
-  // A status read after verification may share its turn's assessment marker. Only the run's own completion contains self-test pages.
-  if (history?.state !== 'ready' || !source.target.runId || !source.kinds.includes('run')
+  // A status query after verification can publish an internal score at the same commit as a retest.
+  const internal = source.kinds.includes('evaluation') && !source.assessment
+  if (history?.state !== 'ready' || !source.target.runId || (!source.kinds.includes('run') && !internal)
     || !history.versions.some(version => version.commitId === source.commitId && !version.archived)) return
   const endings = history.versions.filter(version => version.kind === 'end' && version.runId === source.target.runId)
   const [end] = endings
@@ -166,14 +167,10 @@ export function errorSource(ctx: Context, connection: ConnectionGenerationState)
         const original = result.value.page.entries.find(entry => !entry.citation && entry.target.projectId === projectId
           && entry.kinds.includes(kind) && artifactReference(entry, kind) === marker.token)
         if (!original || (kind === 'evaluation' && original.assessment === 'independent') || !original.target.runId) throw fail()
-        let commitId: string = original.commitId
-        if (kind === 'run') {
-          const history = await ctx.remote.eidolonTraining.history({ sessionId, projectId }, signal)
-          if (!current() || !history.ok) throw fail()
-          const completion = completedRun(original, history.value)
-          if (!completion) throw fail()
-          commitId = completion
-        }
+        const history = await ctx.remote.eidolonTraining.history({ sessionId, projectId }, signal)
+        if (!current() || !history.ok) throw fail()
+        const commitId = completedRun(original, history.value)
+        if (!commitId) throw fail()
         const { selected, include } = selection
         const checked = await verifySelection(ctx, sessionId, {
           projectId, version: original.target.version, runId: original.target.runId, commitId,
@@ -181,7 +178,7 @@ export function errorSource(ctx: Context, connection: ConnectionGenerationState)
         if (!current() || typeof checked === 'string') throw fail()
         const preview = errorChip(t, original, selected, include || digest ? checked : undefined, kind)
         const chip = digest
-          ? await excerptDraft(sessionId, commitId, preview, errorChip(t, original, selected, undefined, kind), t)
+          ? await excerptDraft(sessionId, kind === 'evaluation' ? original.commitId : commitId, preview, errorChip(t, original, selected, undefined, kind), t)
           : preview
         const sent = before.occurrences.filter(row => row.source === SOURCE)
         if (!chip || !current() || chip.ref !== ref || sent.length !== 1 || sent[0]?.label !== chip.label || sent[0].ref !== ref

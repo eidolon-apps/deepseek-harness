@@ -23,6 +23,8 @@ import type { NS } from './locales.ts'
 import type { ErrorOrigin } from './feedback.ts'
 import { ErrorReview, type ReviewActions } from './ErrorReview.tsx'
 import { ProjectBrowser } from './ProjectBrowser.tsx'
+import { CompareRuns } from './ProjectDecisions.tsx'
+import { RunActions, Receipt } from './ModelDelivery.tsx'
 import { BoardPanel } from './BoardPanel.tsx'
 import type { CanvasActions } from './canvas.ts'
 import type { ProjectActions } from './projects.ts'
@@ -72,17 +74,18 @@ function Brief({ project, t, run }: Copy & { project: EidolonTrainingProject; ru
 
 function Progress({ run, t }: Copy & { run: EidolonTrainingRunDetail }) {
   const { stage, status, seconds, created } = run
+  const waiting = status === 'active' && (stage === 'preparing' || stage === 'checking' || stage === 'submitting')
   const showStage = stage !== undefined && stage !== 'unreachable'
   const date = new Date(created)
   return <>
     <div className={css.row}>
-      <Tag tone={STATUS[status]}>{statusLabel(status, t)}</Tag>
+      {!waiting && <Tag tone={STATUS[status]}>{statusLabel(status, t)}</Tag>}
       {showStage && <span>{t(stage === 'acceptance' ? 'evaluating' : stage)}</span>}
       {seconds !== undefined && <span>{t('elapsed', { count: seconds })}</span>}
     </div>
     {run.curve && <TrainingLoss t={t} curve={run.curve} />}
     {!run.curve && status === 'done' && <div className={css.label}>{t('trainingNoSamples')}</div>}
-    {status === 'active' && <div>{t('activeHint')}</div>}
+    {status === 'active' && !waiting && <div>{t('activeHint')}</div>}
     {status === 'pending' && stage !== 'unreachable' && <div className={css.label}>{t('pendingHint')}</div>}
     {stage === 'unreachable' && <FailureNotice message={t('unreachable')} role="status" />}
     <time className={css.label} dateTime={created}>{Number.isNaN(date.valueOf()) ? created : date.toLocaleString()}</time>
@@ -141,8 +144,9 @@ export function TrainingTab({ useTabInfo, useProjection, ...props }: Props) {
     return <TrainingWorkspace key={key} {...props} directory={scope} initial={initial} />
   }
   return <BoardPanel key={key} {...props} directory={scope} request={request}
-    detail={(project, commitId, target, reviewSource, close, choose, followRun) => {
-      const record = { ...props, directory: scope, project, commitId, target, current: close, choose, followRun }
+    detail={(project, commitId, target, reviewSource, close, choose, mode) => {
+      const followRun = mode === 'follow'
+      const record = { ...props, directory: scope, project, commitId, target, current: close, choose, followRun, source: mode !== 'history' }
       return followRun && reviewSource ? <RunRecord key={commitId} {...record} reviewSource={reviewSource} />
         : <RecordView {...record} reviewSource={reviewSource} />
     }}>
@@ -191,11 +195,12 @@ function RunRecord(props: ComponentProps<typeof RecordView> & { reviewSource: Er
 }
 
 function RecordView({ directory, target, sessionId, useResource, refresh, retryPage, appendFeedback,
-  prepareDraft: edit, beginExploration, t, current, choose, project, commitId, hint, reviewSource, followRun }:
+  prepareDraft: edit, beginExploration, t, current, choose, project, commitId, hint, reviewSource, followRun, source }:
   WorkspaceProps & {
     project?: PlaygroundProject | undefined; commitId?: string | undefined
     reviewSource?: ErrorOrigin | undefined
     followRun?: boolean
+    source?: boolean
     hint?: StarterHint | undefined
     target: Selection; current(): void; choose(target: EidolonTrainingTarget): void
   }) {
@@ -248,6 +253,7 @@ function RecordView({ directory, target, sessionId, useResource, refresh, retryP
     {empty && writable && <Starters t={t} prepareDraft={prepareDraft}
       hint={hint ?? 'emptyHint'} />}
     {training && <TrainingHistory value={training} address={address} target={target} focus={focus} change={change} choose={choose}
+      directory={directory} refresh={refresh} commitId={commitId} followUp={!!project && status === 'live' && (writable || !!source)}
       live={live} prepareDraft={prepareDraft} linked={project} reviewSource={status === 'live' ? reviewSource : undefined}
       t={t} sessionId={sessionId} useResource={useResource} retryPage={retryPage} appendFeedback={appendFeedback} />}
     {plan && <div hidden={focus !== 'overview'}>
@@ -268,8 +274,11 @@ const sections = {
 
 type Navigation = { focus: Focus; change(focus: Focus): void }
 
-function TrainingHistory({ value, address, target, focus, change, choose, live, t, sessionId, useResource, retryPage, appendFeedback, prepareDraft, linked, reviewSource }:
-  Pick<WorkspaceProps, 'sessionId' | 'useResource' | 't'> & ReviewActions & Navigation & {
+function TrainingHistory({ value, address, target, focus, change, choose, live, t, sessionId, useResource, retryPage, appendFeedback, prepareDraft, linked, reviewSource,
+  directory, refresh, commitId, followUp }:
+  Pick<WorkspaceProps, 'sessionId' | 'useResource' | 't' | 'directory' | 'refresh'> & ReviewActions & Navigation & {
+    commitId: string | undefined
+    followUp: boolean
     prepareDraft: PrepareDraft
     linked: PlaygroundProject | undefined
     reviewSource: ErrorOrigin | undefined
@@ -293,6 +302,12 @@ function TrainingHistory({ value, address, target, focus, change, choose, live, 
     : undefined
   const completed = selected?.status === 'done'
   const evaluation = completed && learning?.evaluation?.run === selected.id ? learning.evaluation : undefined
+  const delivery = completed && learning?.delivery?.run === selected.id ? learning.delivery : undefined
+  const runActions = (record: Training, section: 'models' | 'evaluation') =>
+    record.selected?.status === 'done' && linked && followUp && record.learning &&
+      <RunActions t={t} sessionId={sessionId} directory={directory} project={linked} run={record.selected} focus={section}
+        initial={record.learning} useResource={useResource} prepareDraft={prepareDraft} refresh={refresh} openModel={() => { change('models') }} />
+  const actions = (focus === 'models' || focus === 'evaluation') && runActions(matching, focus)
   const tab = (value: Focus): SegmentedTab<Focus> => ({
     value, label: t(sections[value]), id: id + value, panelId: id + value + '-panel',
   })
@@ -307,6 +322,9 @@ function TrainingHistory({ value, address, target, focus, change, choose, live, 
       <SegmentedTabs items={tabs} value={focus} label={t('projectRecord')} size="sm" onChange={change} />
     </div>
     <div className={css.group} role="tabpanel" tabIndex={0} id={active.panelId} aria-labelledby={active.id}>
+      {!live && linked && followUp && !selected && learning && (focus === 'overview' || focus === 'data') &&
+        <BriefStep t={t} version={project.version} linked={linked} directory={directory} sessionId={sessionId}
+          useResource={useResource} prepareDraft={prepareDraft} />}
       {previous && <section className={css.group}>
         <div className={css.row}>
           <span className={css.warning}>{t('runMismatch', { version: previous.version })}</span>
@@ -358,19 +376,49 @@ function TrainingHistory({ value, address, target, focus, change, choose, live, 
         </div>}
       </>}
       {focus === 'evaluation' && <>
+        {completed && linked && <CompareRuns key={'compare:' + address} value={value} project={linked} sessionId={sessionId} commitId={commitId}
+          referenceActions={record => runActions(record, 'models')} directory={directory} useResource={useResource} refresh={refresh} t={t} />}
         {evaluation && <Comparison t={t} evaluation={evaluation} gate={learning?.gate} />}
+        {actions}
         {evaluation && reference}
         {selected && <Scores run={selected} t={t} synthetic={!!learning} actions={!evaluation && reference} />}
         {!selected && <div className={css.label}>{t('noSnapshot')}</div>}
         {review && <ErrorReview key={targetKey(review)} origin={reviewSource} recordAddress={address} sessionId={sessionId} target={review} useResource={useResource}
           retryPage={retryPage} appendFeedback={appendFeedback} t={t} />}
         {completed && learning && !evaluation && <AssessmentRequest key={address} t={t} value={value}
-          prepareDraft={current ? prepareDraft : undefined} />}
+          prepareDraft={current && !actions ? prepareDraft : undefined} />}
       </>}
-      {focus === 'models' && (evaluation ? <ModelRecord project={project} evaluation={evaluation} t={t} />
+      {focus === 'models' && (evaluation ? <>
+        {delivery && <Receipt t={t} receipt={delivery} />}
+        {actions}
+        <ModelRecord project={project} evaluation={evaluation} t={t} />
+      </>
         : <div className={css.label}>{t('noSnapshot')}</div>)}
     </div>
   </>
+}
+
+/** A version card can open the next confirmation only while the same brief is still untrained. */
+function BriefStep({ version, linked, t, directory, sessionId, useResource, prepareDraft }:
+  Pick<WorkspaceProps, 'sessionId' | 'directory' | 'useResource' | 't' | 'prepareDraft'> & { version: number; linked: PlaygroundProject }) {
+  const [draft, report] = useState<ReturnType<PrepareDraft>>()
+  const target = { projectId: linked.projectId, version }
+  const address = trainingAddress(sessionId, directory, target, linked)
+  const { value, status } = useResource<'eidolon-training'>(address)
+  if (status !== 'live' || value?.state !== 'ready' || !matchesTarget(target, value)
+    || value.selected || value.project.latestVersion !== version || !value.learning) return null
+  const decision = value.learning.review?.decision
+  if (decision === 'reject') return null
+  const reviewed = decision === 'accept'
+  const request = () => report(prepareDraft(t(reviewed ? 'prepareRunPrompt' : 'learningAllowPrompt', { version }),
+    { address, target, projectId: linked.projectId }))
+  return <section className={css.highlight}>
+    <div className={css.row}>
+      <span>{t(reviewed ? 'learningReady' : 'reviewHint')}</span>
+      <Button size="sm" variant="primary" onClick={request}>{t(reviewed ? 'requestTraining' : 'learningAllow')}</Button>
+    </div>
+    <DraftReview t={t} draft={draft} report={report} />
+  </section>
 }
 
 function AssessmentRequest({ value, prepareDraft, t }: Copy & { value: Training; prepareDraft: PrepareDraft | undefined }) {

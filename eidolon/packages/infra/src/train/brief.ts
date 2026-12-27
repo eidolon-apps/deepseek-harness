@@ -115,6 +115,8 @@ export const briefSchema = z.strictObject({
   version: z.number().int().positive(),
   /** The version it was changed from. */
   basedOn: z.number().int().positive().optional(),
+  /** A same-conditions revision pins one completed run even when its brief was executed multiple times. */
+  sourceRun: z.string().regex(/^run-[1-9]\d*$/u).optional(),
   /** Changes only when a limit or the main measure does; every result keeps the one it was judged by. */
   standardVersion: z.number().int().positive(),
   draft: draftSchema,

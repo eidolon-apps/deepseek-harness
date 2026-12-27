@@ -10,6 +10,7 @@
  *   node eidolon/evals/live/run.mjs --projects --reports --compute --resume "<closed SDK home>"
  *   node eidolon/evals/live/run.mjs --projects --gpu --compute
  *   node eidolon/evals/live/run.mjs --projects --gpu --compute --llm "<prepared reviews directory>"
+ *   node eidolon/evals/live/run.mjs --projects --gpu --compute --llm "<prepared reviews directory>" --delivery run-1
  *   node eidolon/evals/live/run.mjs --projects --compute --llm "<prepared reviews directory>" --resume "<closed SDK home>"
  *   node eidolon/evals/live/run.mjs --projects --resume "<stopped synthetic SDK home>" --compute
  *   node eidolon/evals/live/run.mjs --lose-receipt --reload --compute
@@ -28,7 +29,11 @@
  * then reloads the weights and scores a sealed challenge in separate CPU functions. No model is deployed.
  * --llm requires the verified public reviews produced by llm/prepare.py. It approves each teacher review and
  * training request in the test adapter, fine-tunes two methods on one split (15 min for UCI, 30 for Amazon Polarity) and
- * reloads each checkpoint on a separate GPU worker. It never authorizes deployment or a human review claim.
+ * reloads each checkpoint on a separate GPU worker. No human review is claimed.
+ * Only --delivery run-1 or --delivery run-2 authorizes a private function on a fresh --llm test. The selected
+ * student must pass its independent check. The script approves trial, deployment, invocation and stop separately.
+ * It sends only fixed synthetic reviews. An uncertain result requires checking the original app before any retry.
+ * Test this sequence offline with node --test eidolon/evals/live/llm/delivery.test.mjs.
  * --resume copies a closed SDK home under the new SDK installation and reuses its original working directory
  * for read-only access. Only resume your own test after its Host exits. With --llm the first run must already
  * be verified. Follow only the second call and independently reload it. Never approve or start training.
@@ -45,6 +50,7 @@ import { isDeepStrictEqual, parseArgs } from 'node:util'
 import { DeepSeekHarness } from '../../../packages/sdk/client/lib/index.js'
 import * as gpu from './gpu/scenario.mjs'
 import * as llm from './llm/scenario.mjs'
+import { checkDelivery } from './llm/delivery.mjs'
 
 const need = name => {
   assert(process.env[name], `Set ${name}`)
@@ -53,9 +59,14 @@ const need = name => {
 const { values: flags } = parseArgs({
   options: {
     projects: { type: 'boolean' }, isolation: { type: 'boolean' }, compute: { type: 'boolean' }, reports: { type: 'boolean' }, cancel: { type: 'boolean' },
-    'lose-receipt': { type: 'boolean' }, reload: { type: 'boolean' }, gpu: { type: 'boolean' }, llm: { type: 'string' }, resume: { type: 'string' },
+    'lose-receipt': { type: 'boolean' }, reload: { type: 'boolean' }, gpu: { type: 'boolean' }, llm: { type: 'string' },
+    delivery: { type: 'string' }, resume: { type: 'string' },
   },
 })
+if (flags.delivery !== undefined) {
+  assert(flags.projects && flags.compute && flags.gpu && flags.llm && flags.resume === undefined
+    && ['run-1', 'run-2'].includes(flags.delivery), 'Use --delivery run-1 or run-2 only with a fresh --projects --compute --gpu --llm test')
+}
 if (flags.isolation) assert(flags.projects && Object.keys(flags).length === 2, 'Use --projects --isolation alone on a fresh SDK home')
 if (flags.llm !== undefined) assert((flags.gpu || flags.resume) && flags.llm, 'Specify --gpu or --resume with the prepared public sample directory')
 assert(!(flags.cancel && flags.reports), 'Choose one scenario')
@@ -105,6 +116,8 @@ const plugin = join(profile, 'node_modules/@eidolon-apps/dsh-infra')
 console.log('Isolated SDK home', root)
 env.EIDOLON_LIVE_STEP = join(root, 'step.json')
 if (flags.projects) env.EIDOLON_LIVE_PROJECTS = '1'
+// The scripted adapter can replay the complete Session but cannot summarize it during compaction.
+if (flags.delivery) env.EIDOLON_LIVE_CONTEXT = process.env.EIDOLON_LIVE_CONTEXT ?? '1000000'
 const project = join(prior ?? root, 'project')
 const orders = join(root, 'orders')
 const patch = join(root, 'patch.yml')
@@ -209,7 +222,14 @@ async function host(test) {
       let required = flags.reports
         ? ['refunds.csv', permission.args.id, '2 CPU', '4096 MiB', '120 s', 'No training', account.workspace]
         : ['200 rows of tickets.csv', 'CPU only', flags.cancel ? '2 minutes' : '5 minutes', account.workspace]
-      if (student) {
+      if (permission.tool === 'train_deliver') {
+        assert(flags.delivery && flags.delivery === permission.args.run && typeof permission.approve === 'function')
+        assert.equal(params.sessionId, playground.sessions[1])
+        assert.equal(params.callId, permission.id)
+        assert(reason.includes(playground.a + ' · r' + permission.args.projectRevision + '. '))
+        permission.approve(reason)
+        required = []
+      } else if (student) {
         const { version } = permission.args
         const { teacher, method, minutes = 5 } = proposals[version - 1]
         required = permission.tool === 'train_review'
@@ -230,7 +250,6 @@ async function host(test) {
         assert(!approve && tool === 'train_report' && ['read', 'follow'].includes(args.action)
           && args.version === 1 && ['policy', 'handover'].includes(args.id), 'Recovery can only read or follow original report items')
       } else if (prior) assert(!approve && ['train_status', 'train_verify'].includes(tool), 'Recovery cannot submit work')
-      permission = approve ? { tool, args } : undefined
       const id = randomUUID()
       let prompt = id
       if (flags.projects && tool !== 'job_kill') {
@@ -238,6 +257,7 @@ async function host(test) {
         args = { ...args, projectId: playground.a, projectRevision: revision }
         prompt += ` projectId=${playground.a} projectRevision=${revision}`
       }
+      permission = approve ? { tool, args, id, approve } : undefined
       step({ tool, args, id, prompt, resume: playground })
       const result = await session.run(prompt)
       const calls = result.events.filter(e => e.type === 'tool/call')
@@ -450,6 +470,16 @@ for (const [index, proposal] of proposals.entries()) {
     assert.deepEqual(result.answers, ['hardware', 'account'])
     console.log('Independent inference', result)
   }
+}
+
+if (flags.delivery) {
+  const run = flags.delivery
+  const version = run === 'run-1' ? 1 : 2
+  await checkDelivery({
+    host, run, version, workspace: account.workspace, minutes: proposals[version - 1].minutes,
+    weights: data(orderFile(run, '.result.json')).weights,
+  })
+  console.log('Verified one temporary trial and one private deployment, invocation and stop', run)
 }
 
 function released(id) {

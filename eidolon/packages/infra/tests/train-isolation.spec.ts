@@ -600,7 +600,7 @@ it('leaves a declined approval and a changed teacher batch unreviewed', async ()
   expect(store.get(projectId)?.entries.map(item => item.kind)).toEqual(['brief'])
 })
 
-async function independentStudent(holdoutFile?: string) {
+async function independentStudent(holdoutFile?: string, limit = 25) {
   const weights = 'f'.repeat(64)
   const python = infra.python.bind(infra)
   const worker = vi.fn(async (_args: readonly string[]) => ({ exitCode: 0, stderr: '' }))
@@ -637,7 +637,9 @@ async function independentStudent(holdoutFile?: string) {
   const method = { ...change.method, gpus: 1 }
   const fixture = { fields, queries, expected, baseline, gate, holdoutDigest: frozen.holdoutDigest }
   if (holdoutFile) writeFileSync(holdoutFile, JSON.stringify(fixture))
-  expect((await call('train_brief', { ...change, method, teacher: metadata, ...revise(1) })).error).toBeUndefined()
+  expect((await call('train_brief', {
+    ...change, method, teacher: metadata, limits: [{ metric: 'wrong', max: limit, chosen_by: 'user' }], ...revise(1),
+  })).error).toBeUndefined()
   expect((await call('train_review', { ...revise(2), decision: 'accept', version: 1, reason: 'Approved inputs' })).error).toBeUndefined()
   expect((await call('train_run', { ...revise(3), version: 1 })).error).toBeUndefined()
   expect(await jobs.outcomes[0]).toMatchObject({ status: 'completed' })
@@ -758,4 +760,112 @@ it('explains an inconclusive retest with the original acceptance limit and no se
   })
   expect(store.get(projectId)?.entries.at(-1)).toMatchObject({ verdict: 'inconclusive' })
   for (const secret of ['sealed-', TEST, TEST_INPUT]) expect(output.text).not.toContain(secret)
+})
+
+async function readyStudent() {
+  for (const file of ['train.py', 'predict.py', 'learner.py', 'requirements.txt']) {
+    cpSync(new URL('../skills/eidolon-training/student/' + file, import.meta.url), join(folder, 'method', file))
+  }
+  infra.oracle = input => input === TEST_INPUT ? TEST : Number(input.slice('request-'.length)) % 2 === 0 ? 'blue' : 'red'
+  const { call, revise, base, evaluate, approval, worker, report, projectId, store, logs } =
+    await independentStudent(join(root, 'holdout.json'), 50)
+  report.verification.candidate = report.verification.expected
+  worker.mockImplementationOnce(async () => {
+    writeFileSync(base + '.verification.json', JSON.stringify(report))
+    return { exitCode: 0, stderr: '' }
+  })
+  expect((await evaluate()).error).toBeUndefined()
+  const entries = () => store.get(projectId)!.entries
+  expect(entries().at(-1)).toMatchObject({ kind: 'evaluation', verdict: 'passed' })
+  const deliver = (action: string, inputs?: string[]) => call('train_deliver', {
+    ...revise(store.get(projectId)!.revision), run: 'run-1', action, inputs,
+  })
+  const actual = ScriptedInfra.prototype.python.bind(infra)
+  const calls: string[] = []
+  let mismatch = false
+  let fault: 'cancelled' | 'submitting' | undefined
+  vi.mocked(infra.python).mockImplementation(async (args, options) => {
+    if (!args[0].endsWith('deliver.py')) return actual(args, options)
+    const { stdin } = options as { stdin?: string }
+    const { request, name, weights, action, inputs } = JSON.parse(stdin!)
+    expect(JSON.stringify(args)).not.toContain('trial text')
+    expect(entries().at(-1)).toMatchObject({ state: 'unknown', request, name, weights })
+    calls.push(action)
+    if (fault && action !== 'stop') {
+      options.onLine(JSON.stringify({ request, name, weights, state: fault }))
+      return { exitCode: fault === 'cancelled' ? 0 : 1, stderr: '' }
+    }
+    const common = { request, name, weights, app: 'ap-internal' }
+    if (action === 'stop') options.onLine(JSON.stringify({ ...common, state: 'stopped' }))
+    else options.onLine(JSON.stringify({
+      ...common, state: action === 'trial' ? 'released' : 'ready', call: '1'.repeat(64),
+      outputs: inputs.map(() => mismatch ? 'foreign' : 'red'),
+    }))
+    return { exitCode: 0, stderr: '' }
+  })
+  return {
+    deliver, calls, entries, approval, logs,
+    changeOutput: () => { mismatch = true },
+    fail: (phase: 'cancelled' | 'submitting') => { fault = phase },
+  }
+}
+
+it('releases a failed submission and never stops a same-named function on a failed preflight', async () => {
+  const { deliver, calls, entries, fail } = await readyStudent()
+  fail('cancelled')
+  expect((await deliver('trial', ['example'])).error?.info).toMatchObject({ code: 'INFRA_FAILED' })
+  expect(entries().at(-1)).toMatchObject({ action: 'trial', state: 'cancelled' })
+  expect(calls).toEqual(['trial'])
+  fail('submitting')
+  expect((await deliver('deploy', ['example'])).error?.info).toMatchObject({ code: 'INFRA_FAILED' })
+  expect(entries().at(-1)).toMatchObject({ action: 'deploy', state: 'stopped' })
+  expect(calls).toEqual(['trial', 'deploy', 'stop'])
+})
+
+it('keeps separate trial, deployment, private invocation and release receipts without retaining raw input in project history', async () => {
+  const { deliver, calls, entries, approval, logs } = await readyStudent()
+  const inputs = ['trial text #1', 'trial text #2']
+  approval.mockResolvedValueOnce('rejected')
+  expect((await deliver('trial', inputs)).error?.info).toMatchObject({ code: 'APPROVAL_REJECTED' })
+  const card = approval.mock.calls.at(-1)![0]
+  expect(card.reason).not.toContain('trial text')
+  expect(card.displayReason.zh).toContain('trial text #2')
+  expect(calls).toEqual([])
+  expect((await deliver('trial', inputs)).error).toBeUndefined()
+  expect(entries().at(-1)).toMatchObject({ kind: 'delivery', rows: 2, state: 'released' })
+  expect(logs.at(-1)?.meta).toMatchObject({ eidolonArtifacts: { kinds: ['delivery'] } })
+  expect((await deliver('invoke', inputs)).error?.info).toMatchObject({ code: 'BRIEF_NOT_READY' })
+  expect((await deliver('deploy', inputs)).error).toBeUndefined()
+  const deployment = entries().at(-1)
+  expect(deployment).toMatchObject({ kind: 'delivery', action: 'deploy', state: 'ready' })
+  if (deployment?.kind !== 'delivery') throw new Error('Missing private deployment')
+  expect((await deliver('deploy', inputs)).error?.info).toMatchObject({ code: 'BRIEF_NOT_READY' })
+  expect((await deliver('invoke', inputs)).error).toBeUndefined()
+  expect(entries().at(-1)).toMatchObject({ action: 'invoke', state: 'ready', name: deployment.name })
+  expect((await deliver('stop', inputs)).error?.info).toMatchObject({ code: 'BRIEF_INVALID' })
+  expect((await deliver('stop')).error).toBeUndefined()
+  expect(entries().at(-1)).toMatchObject({ action: 'stop', state: 'stopped', name: deployment.name })
+  expect(JSON.stringify(entries())).not.toContain('trial text')
+  expect(calls).toEqual(['trial', 'deploy', 'invoke', 'stop'])
+})
+
+it('blocks site changes at approval, rejects foreign predictions and permits only a scoped stop when uncertain', async () => {
+  const { deliver, calls, entries, approval, changeOutput } = await readyStudent()
+  const inputs = ['sample']
+  expect((await deliver('trial', [' '])).error?.info).toMatchObject({ code: 'BRIEF_INVALID' })
+  const original = infra.identity.environment
+  approval.mockImplementationOnce(async () => {
+    infra.identity.environment = 'another'
+    return 'allowed-once'
+  })
+  expect((await deliver('deploy', inputs)).error?.info).toMatchObject({ code: 'BRIEF_OUTDATED' })
+  expect(calls).toEqual([])
+  infra.identity.environment = original
+  expect((await deliver('deploy', inputs)).error).toBeUndefined()
+  changeOutput()
+  expect((await deliver('invoke', inputs)).error?.info).toMatchObject({ code: 'INFRA_FAILED' })
+  expect(entries().at(-1)).toMatchObject({ action: 'invoke', state: 'unknown' })
+  expect((await deliver('invoke', inputs)).error?.info).toMatchObject({ code: 'BRIEF_NOT_READY' })
+  expect((await deliver('stop')).error).toBeUndefined()
+  expect(calls).toEqual(['deploy', 'invoke', 'stop'])
 })

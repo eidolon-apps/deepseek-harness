@@ -17,7 +17,7 @@ import type { ResourceProtocolMap } from '@deepseek-ai/dsh-client-ui-slots/clien
 import type { SessionEvent, SessionId } from '@deepseek-ai/dsh-session/types'
 import { RemoteError, type RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
 import { errorChip, errorSource, errorSummary } from '../src/client/ErrorReference.ts'
-import type { ArtifactOccurrence } from '../src/shared/artifacts.ts'
+import { artifactReference, type ArtifactOccurrence } from '../src/shared/artifacts.ts'
 import { ErrorPages, errorsAddress, feedbackFor, type AppendFeedback } from '../src/client/feedback.ts'
 import { TrainingTab } from '../src/client/TrainingTab.tsx'
 import { ReportReference } from '../src/client/ReportReference.tsx'
@@ -1249,7 +1249,7 @@ describe('Self-test review', () => {
     const mounted = observable<SessionId | undefined>(SESSION)
     const held = observable({ status: 'live', value: errorsPage(0) })
     const directory = observable({ status: 'live', value: workspace })
-    const scope = observable({ status: 'live', value: currentPlan })
+    const scope = observable<{ status: 'live'; value: View['value'] }>({ status: 'live', value: currentPlan })
     const selfTestErrors = vi.fn(async ({ offset }: { offset: number }):
       Promise<RemoteResult<ResourceProtocolMap['eidolon-training-errors']>> => ({ ok: true, value: errorsPage(offset) }))
     const session = {
@@ -1440,6 +1440,33 @@ describe('Self-test review', () => {
       expect(quoted.draft).toContain(item.id)
       expect(quoted.draft).toContain(zh.analyzeQuestion)
       expect(draftTarget(quoted.draft)).toBeUndefined()
+      const operation = { projectId: support.projectId, address: 'scope', version: 1, runId: 'run-1', scoring: undefined }
+      editor.setDraft(artifactReference(publication, 'evaluation'))
+      expect(prepare('Try the model', operation, support)).toBe('finishDiscussion')
+      scope.set({ status: 'live', value: { ...ready, project: { ...ready.project, id: support.projectId, version: 1 }, selected: historical } })
+      editor.setDraft('My existing notes')
+      const trial = () => {
+        const preview = prepare('Try the model', operation, support)
+        if (typeof preview === 'string') throw new Error('Expected a trial preview')
+        return preview
+      }
+      const staleTrial = trial()
+      editor.setDraft('Edited notes')
+      expect(staleTrial.confirm()).toBe('draftBlocked')
+      const revokedTrial = trial()
+      directory.set({ status: 'live', value: { ...workspace, projects: [] } })
+      expect(revokedTrial.confirm()).toBe('draftBlocked')
+      directory.set({ status: 'live', value: workspace })
+      expect(editor.state.getSnapshot().draft).toEqual('Edited notes')
+      const automatic = draftFor(ctx, SESSION, generation, () => support)('Try a preview', operation, support)
+      if (typeof automatic === 'string') throw new Error('Expected an automatic project preview')
+      expect(automatic.marker).toBeUndefined()
+      expect(automatic.confirm()).toBe('added')
+      expect(editor.state.getSnapshot().draft).toEqual('Edited notes\nTry a preview')
+      editor.setDraft('Edited notes')
+      expect(trial().confirm()).toBe('added')
+      expect(editor.state.getSnapshot().draft).toContain('Edited notes\nTry the model')
+      expect(draftTarget(editor.state.getSnapshot().draft)).toBe(ref)
       scope.set({ status: 'live', value: currentPlan })
       editor.removeAttachment(attachment)
       editor.setDraft('只核对规则。')
@@ -1523,7 +1550,7 @@ describe('Self-test review', () => {
       directory.set({ status: 'live', value: workspace })
       editor.setDraft('Keep my question')
       const pinned = {
-        origin: { project: support, occurrence: publication },
+        origin: { project: support, occurrence: publication, kind: 'evaluation' as const },
         target: { ...firstTarget, projectId: support.projectId, commitId: publication.commitId },
         recordAddress: 'record', offset: 10, selected: [{ row: 3, offset: 0 }, { row: 86, offset: 10 }], prompt: zh.errorQuestion,
       }
@@ -1540,6 +1567,8 @@ describe('Self-test review', () => {
       expect(ordinaryDraft(first)).toBe(false)
       const line = await serialize(first.occurrences[0]!.ref, signal)
       expect(line).toContain('[self-test:rows:0.3,10.86]')
+      expect(line).toContain('/evaluation]')
+      expect(selfTestErrors).toHaveBeenLastCalledWith(expect.objectContaining({ commitId: runEnd }), signal)
       expect(line).not.toContain(support.projectId)
       expect(line).not.toContain('Sensitive input')
       expect(await add(pinned)).toBe('errorDuplicate')
@@ -1599,7 +1628,7 @@ describe('Self-test review', () => {
       await expect(serialize(previous.ref, signal)).rejects.toThrow('errorExpired')
       editor.setDraft('Review the completed run')
       const run: ArtifactOccurrence = { ...publication, kinds: ['run'], assessment: 'independent' }
-      expect(await add({ ...pinned, origin: { project: support, occurrence: run, runEnd },
+      expect(await add({ ...pinned, origin: { project: support, occurrence: run, kind: 'run', runEnd },
         target: { ...pinned.target, commitId: runEnd } })).toBe('added')
       const runRef = editor.state.getSnapshot().occurrences[0]!.ref
       const entry = { ok: true, value: { state: 'ready', page: { entries: [run] } } }
@@ -1802,6 +1831,7 @@ it('publishes an action on a successful training turn through live updates and r
         "查看标注审核 第 1 版",
         "",
         "查看标注审核 第 1 版",
+        "",
         "",
         "",
       ]

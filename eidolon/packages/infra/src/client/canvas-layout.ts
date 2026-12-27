@@ -1,6 +1,6 @@
 /** Stable card identities and automatic flow. Viewport settings never enter saved layouts. */
 import type { ArtifactKind, ArtifactOccurrence } from '../shared/artifacts.ts'
-import type { BoardLayout, CardAddress, Placement, ProjectCard, SavedProposal } from '../shared/board.ts'
+import { cardKey, type BoardLayout, type CardAddress, type Placement, type ProjectCard, type SavedProposal } from '../shared/board.ts'
 import type { PlaygroundHistory, PlaygroundProject } from '../shared/training.ts'
 import type { CanvasTarget } from './target.ts'
 
@@ -17,11 +17,7 @@ export type ResultCard = {
 /** The active version is fixed by a message link, or the latest reachable head. */
 export type Card = ResultCard | { type: 'proposal'; address: Extract<CardAddress, { kind: 'proposal' }>; version: SavedProposal }
 
-/** @param address - immutable record and section. @returns its placement key. */
-export function cardKey(address: CardAddress): string {
-  if (address.kind === 'proposal') return address.kind + ':' + address.versionId
-  return [address.projectId, address.commitId, address.kind, address.version, address.runId, address.itemId].join(':')
-}
+export { cardKey }
 
 /** @param card - an authorized card. @returns its window selection key across receipts of the same run. */
 export function selectionKey(card: Card): string {
@@ -55,6 +51,7 @@ function published(project: PlaygroundProject, entry: ArtifactOccurrence, kind: 
   const { version, runId, itemId } = entry.target
   return {
     projectId: project.projectId, commitId: entry.commitId, kind, version,
+    ...kind === 'evaluation' && { assessment: entry.assessment ?? 'internal' },
     ...runId ? { runId } : {}, ...itemId ? { itemId } : {},
   }
 }
@@ -93,14 +90,15 @@ export function collectCards(
     cards.push({ type: 'proposal', version, address })
   }
   const directory = new Map<string, PlaygroundProject>(projects.map(project => [project.projectId, project]))
-  const verified = new Set(occurrences.filter(row => row.assessment === 'independent').map(row => row.commitId))
   for (const entry of [...occurrences].sort((a, b) => b.resultSeq - a.resultSeq)) {
     const project = directory.get(entry.target.projectId)
     if (!project || project.archived) continue
     for (const kind of entry.kinds) {
       const address = published(project, entry, kind)
-      const independent = kind === 'evaluation' && verified.has(entry.commitId)
-      const key = [address.projectId, kind, address.version, address.runId, address.itemId, independent].join(':')
+      const independent = address.assessment === 'independent'
+      // Each approved trial or service change has its own receipt. Repeated links share the original card.
+      const key = kind === 'delivery' ? cardKey(address)
+        : [address.projectId, kind, address.version, address.runId, address.itemId, independent].join(':')
       const current = entries.get(key)
       const selected = request && 'occurrence' in request && request.kind === kind
         && request.occurrence.commitId === entry.commitId && sameMessage(request.occurrence, entry)
@@ -157,6 +155,18 @@ export function overviewColumns(count: number, viewport: { width: number; height
  */
 export function arrange(cards: Card[], layout: BoardLayout | null, columns: number, focus?: string) {
   const placed = new Map(layout?.items.map(item => [cardKey(item.address), item]))
+  // A legacy placement represented the retest whenever both evaluations shared a commit.
+  const legacy = new Map<string, Card>()
+  for (const card of cards) {
+    if (card.type !== 'result' || !card.address.assessment) continue
+    const { assessment, ...address } = card.address
+    const id = cardKey(address)
+    if (placed.has(id) && (assessment === 'independent' || !legacy.has(id))) legacy.set(id, card)
+  }
+  for (const [key, card] of legacy) {
+    const current = cardKey(card.address)
+    if (!placed.has(current)) placed.set(current, placed.get(key)!)
+  }
   const occupied: Placement[] = []
   const records = cards.flatMap(card => {
     const key = cardKey(card.address)

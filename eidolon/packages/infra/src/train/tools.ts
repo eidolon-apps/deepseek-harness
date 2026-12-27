@@ -6,6 +6,7 @@ import { defineTool, ToolContextUnavailableError, type ToolExecution } from '@de
 import { RUN_TOOL } from './approval.ts'
 import { baselineSchema } from './baseline.ts'
 import { MARKABLE, METRICS } from './brief.ts'
+import { registerDelivery } from './delivery.ts'
 import { TrainingError } from './error.ts'
 import { registerTeaching, teacherParameter } from './teaching.ts'
 import { errors, inspectTable, measureBaseline, status, TEMPLATES, writeBrief, type BriefChange } from './operations.ts'
@@ -57,6 +58,7 @@ export function registerTools(ctx: Context, runs: Runs, folderOf: (agent: Agent)
   const follower = (exec: ToolExecution): Follower => ({ owner: agentOf(exec).id, toolCall: { callId: exec.callId, rootCallId: exec.rootCallId } })
 
   registerTeaching(ctx, runs, read)
+  registerDelivery(ctx, runs.delivery, read)
 
   ctx.tools.register(defineTool({
     name: 'train_inspect',
@@ -121,6 +123,7 @@ export function registerTools(ctx: Context, runs: Runs, folderOf: (agent: Agent)
         type: 'array', items: { type: 'string', enum: MARKABLE },
         description: 'Arguments of this call whose values you chose because the user did not say. `limits` marks every limit of the call.',
       },
+      preserve_from_run: { type: 'string', description: 'When improving a finished run under the same conditions, name it here. Derive its brief and preserve data, split, baseline, code, base model, teacher, sealed set and all limits. Change only student settings.' },
       based_on: { type: 'integer', description: 'Start from this version instead of the newest, when the user names an older one.' },
     },
     output: locatedOutput,
@@ -169,14 +172,14 @@ export function registerTools(ctx: Context, runs: Runs, folderOf: (agent: Agent)
     execute: async (args, exec) => {
       const { project, ...started } = await runs.startApproved(() => read(exec), args.version, follower(exec), exec)
       return located(exec, project, args.version, {
-        ...started, note: 'Saved the approved order. End the turn now. Tell the user Playground tracks progress and a background notification will arrive. Do not call train_status, poll or resubmit.',
+        ...started, note: 'Saved the approved order locally. The site has not acknowledged the training call yet. Say that confirmation is pending in Playground. End the turn and wait for the background update. Do not poll, resubmit or claim that training has started.',
       }, started.run)
     },
   }))
 
   ctx.tools.register(defineTool({
     name: 'train_status',
-    description: 'Report the project history and one run in detail. During a run, show its stage, elapsed seconds and the last progress line from training only. Finished runs include scores for acceptance, self-test and the baseline. For an unclear limit, `needed` gives the number of rows needed to settle it.',
+    description: 'Report the project history and one run in detail. During a run, show its stage, elapsed seconds and the last progress line from training only. Finished runs include scores for acceptance, self-test and the baseline. For an unclear limit, `needed` gives the number of rows needed to settle it. For a finished revision, check comparison against its source run for comparable scores and regressions before suggesting a trial.',
     parameters: { ...projectParameters, run },
     output: locatedOutput,
     presentCall: () => ({ card: 'generic', kind: 'read', title: 'Look at the training record' }),

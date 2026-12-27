@@ -239,6 +239,8 @@ Offer a link with the first inspectable plan, dataset or job. Expand the sidebar
 <a id="compare"></a>
 ## Compare, correct and deliver
 
+**Available workflow.** In the original training Session, select self-test errors and ask for causes or an improvement plan. After discussion, prepare a revision from the experiment, check the change and decide separately whether to train. Try an authorized reference directly from an experiment comparison. The model view takes one input per line. Preview a trial, private deployment, invocation or stop before adding it to the original draft. Each execution needs separate approval. See [model trials](../../packages/infra/README.md#iteration) for coverage and data handling. The example below also illustrates planned batch files, exports and simultaneous comparison of multiple outputs.
+
 The simulated comparison uses 250 development conversations with four fields each. Version 3 gets 920 fields right and version 4 gets 960. Among 200 unconfirmed refunds, false confirmations rise from one to four, exceeding the agreed limit of one. Keep version 3 and offer the regression report.
 
 ![Case 47 is selected from four false positives. The draft cites this revision and retains its original text and explicit Service quality target](review.svg)

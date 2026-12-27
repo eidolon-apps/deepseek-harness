@@ -50,6 +50,8 @@ export interface SavedProposal {
 /** Several queries in one published commit can point to different runs or work items. */
 export interface ProjectCard extends PublishedDecision {
   readonly kind: ArtifactKind
+  /** Older evaluation placements did not distinguish an internal score from a retest. */
+  readonly assessment?: 'internal' | 'independent'
   readonly version: number
   readonly runId?: string
   readonly itemId?: EidolonWorkId
@@ -59,6 +61,13 @@ export interface ProjectCard extends PublishedDecision {
 export type CardAddress =
   | { readonly kind: 'proposal'; readonly versionId: ProposalVersionId }
   | ProjectCard
+
+/** @param card - one public section of a decision. @returns its identity for both layout storage and window navigation. */
+export function cardKey(card: CardAddress): string {
+  if (card.kind === 'proposal') return card.kind + ':' + card.versionId
+  const key = [card.projectId, card.commitId, card.kind, card.version, card.runId, card.itemId].join(':')
+  return card.assessment ? key + ':' + card.assessment : key
+}
 
 /** Canvas units only. The viewport and current selection belong to the window. */
 export interface Placement {

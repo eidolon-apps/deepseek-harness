@@ -24,8 +24,8 @@
   en: 92c986b4e4dbb7eb
   zh: cb8c380c36fc6a0c
 /eidolon-apps-dsh-infra/training:
-  en: 2b78fb07d9e47319
-  zh: 82d4ef6128b8d745
+  en: 339da65dd9375a8e
+  zh: 78aed2feaff14d94
 /eidolon-apps-dsh-infra/training/teacher-examples-and-student-training:
   en: efab29518397d91d
   zh: 8e96766c2632b3d8
@@ -33,11 +33,14 @@
   en: dadd78dc14ecbc0c
   zh: c9c78300228c3e4e
 /eidolon-apps-dsh-infra/training/training-workspace:
-  en: 04983b69f5c4fd86
-  zh: e76a185c97b42d13
+  en: ca980b1246c61ee9
+  zh: 060a490312a431fa
+/eidolon-apps-dsh-infra/training/from-errors-to-a-model-trial:
+  en: bde97a5c6acc4474
+  zh: ff79efa01ded1275
 /eidolon-apps-dsh-infra/what-leaves-this-computer:
-  en: 0ed246e80396225f
-  zh: 8f5ad1c4c75bc21b
+  en: 443576ad4a3cad84
+  zh: 0fb2fe14a30f7058
 /eidolon-apps-dsh-infra/configuration:
   en: 58e9c3e28ddfc8fc
   zh: 98ed78aa6449f674

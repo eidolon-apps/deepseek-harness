@@ -146,6 +146,7 @@ export function Comparison({ t, evaluation, gate }: Copy & { evaluation: Evaluat
           <td>{critical.baseline}</td><td><strong>{critical.candidate}</strong></td></tr>
       </tbody>
     </table>
+    {critical.candidate > critical.baseline && <span className={css.warning}>{t('regression')}</span>}
     {gate && <span>{t('learningGate', { field: gate.field, value: gate.falsePositive, limit: gate.maxErrors })}</span>}
     <span className={css.label}>{t('learningEvidence')}</span>
   </div>

@@ -10,6 +10,7 @@ import type {
   BoardSnapshot, CardAddress, LayoutInput, ProjectCard, ProposalId, ProposalInput, ProposalSource, ProposalVersionId, SavedProposal, SaveOperationId,
 } from '../../shared/board.ts'
 import { destination } from '../../shared/artifact-metadata.ts'
+import { cardKey } from '../../shared/board.ts'
 import { sourceFacts } from '../exploration.ts'
 import { artifactKinds, readTarget } from '../../shared/artifacts.ts'
 import { explorationSchema, lockedChanges } from '../../shared/exploration.ts'
@@ -52,24 +53,21 @@ const address = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('proposal'), versionId }),
   decision.extend({
     kind: z.enum(artifactKinds), version: z.int().positive(),
+    assessment: z.enum(['internal', 'independent']).optional(),
     runId: z.string().optional(), itemId: z.string().transform(brandString<EidolonWorkId>).optional(),
-  }).refine(value => readTarget(value) !== undefined),
+  }).refine(value => readTarget(value) !== undefined && (!value.assessment || (value.kind === 'evaluation' && !!value.runId))),
 ]).transform((value): CardAddress => {
   if (value.kind === 'proposal') return value
-  const { runId, itemId, ...base } = value
-  if (runId) return { ...base, runId }
+  const { runId, itemId, assessment, ...base } = value
+  if (runId) return { ...base, runId, ...assessment && { assessment } }
   if (itemId) return { ...base, itemId }
   return base
 })
 const placement = z.strictObject({
   x: z.number(), y: z.number(), width: z.number().positive(), height: z.number().positive(), hidden: z.boolean(),
 })
-function key(card: CardAddress): string {
-  if (card.kind === 'proposal') return card.kind + ':' + card.versionId
-  return [card.projectId, card.commitId, card.kind, card.version, card.runId, card.itemId].join(':')
-}
 function unique(items: readonly { address: CardAddress }[]) {
-  return new Set(items.map(item => key(item.address))).size === items.length
+  return new Set(items.map(item => cardKey(item.address))).size === items.length
 }
 const layout = z.strictObject({
   revision: z.int().positive(), items: z.array(z.strictObject({ address, placement })).refine(unique),
@@ -237,14 +235,14 @@ export class BoardStore {
     if (revision > base) conflict()
     const history = this.history(sessionId)
     const visible = this.visible(sessionId, access.workspaceId)
-    const items = new Map(current?.items.map(item => [key(item.address), item]))
+    const items = new Map(current?.items.map(item => [cardKey(item.address), item]))
     let changed = false
     for (const { address, previous, next } of changes) {
       if (address.kind === 'proposal') {
         const row = history.get(address.versionId)
         if (!row || !visible(row.source)) throw new ProjectStoreError('PROJECT_UNLINKED')
       } else if (!visible(address) || !access.hasCard(address)) throw new ProjectStoreError('PROJECT_UNLINKED')
-      const id = key(address)
+      const id = cardKey(address)
       const original = items.get(id)?.placement ?? null
       if (isDeepStrictEqual(original, next)) continue
       if (!isDeepStrictEqual(original, previous)) conflict()

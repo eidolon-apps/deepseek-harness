@@ -8,9 +8,9 @@ import type { Session, SessionEvent, SessionSeq } from '@deepseek-ai/dsh-session
 import type { ProjectionDefinition, ProjectionHandle } from '@deepseek-ai/dsh-session-projection'
 import { z } from 'zod'
 import { artifactMention, artifactReference, firstPublication, proposalMention, trainingTool, type ArtifactCitation, type ArtifactKind, type ArtifactOccurrence, type ArtifactPage } from '../shared/artifacts.ts'
-import type { ProposalVersionId } from '../shared/board.ts'
+import type { ProjectCard, ProposalVersionId } from '../shared/board.ts'
 import { destination, published, readPublication } from '../shared/artifact-metadata.ts'
-import type { EidolonTrainingTarget, PlaygroundProjectId } from '../shared/training.ts'
+import type { PlaygroundProjectId } from '../shared/training.ts'
 
 const seq = z.int().nonnegative().transform(brandNumber<SessionSeq>)
 const callId = z.string().min(1).transform(brandString<ToolCallId>)
@@ -124,7 +124,7 @@ function apply(state: State, event: SessionEvent): State {
 }
 
 const definition: ProjectionDefinition<'eidolon/artifacts', State> = {
-  key: 'eidolon/artifacts', stateVersion: 3, stateSchema,
+  key: 'eidolon/artifacts', stateVersion: 5, stateSchema,
   init: (_header, inherited) => ({ inherited }), apply,
 }
 
@@ -172,10 +172,11 @@ export class ArtifactLocations {
    */
   hasCard(
     session: Session, projectId: PlaygroundProjectId, commitId: ArtifactOccurrence['commitId'], kind: ArtifactKind,
-    target: Pick<EidolonTrainingTarget, 'version' | 'runId' | 'itemId'>,
+    target: Pick<ProjectCard, 'version' | 'runId' | 'itemId' | 'assessment'>,
   ): boolean {
     for (const entry of newest(this.handle.stateOf(session).head)) {
       if (entry.target.projectId === projectId && entry.commitId === commitId && entry.kinds.includes(kind)
+        && (!target.assessment || (kind === 'evaluation' && (entry.assessment ?? 'internal') === target.assessment))
         && entry.target.version === target.version && entry.target.runId === target.runId && entry.target.itemId === target.itemId) return true
     }
     return false

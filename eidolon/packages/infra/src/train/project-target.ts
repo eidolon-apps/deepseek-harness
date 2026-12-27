@@ -109,6 +109,16 @@ export function toolProject<T extends Project | undefined>(
     async publish(entries) {
       const { revision } = base
       const source = { projectId, revision, sessionId, entries }
+      const single = entries[0]
+      if (entries.length === 1 && single?.kind === 'delivery' && single.state !== 'unknown') {
+        const committed = await store.publishReceipt({ ...source, operationId: JSON.stringify(['delivery', single.request]) })
+        const previous = advances.get(agent)
+        if (previous?.message === message && previous?.turn === turn && previous?.projectId === projectId
+          && previous.revision === revision + 1 && committed.revision === revision + 2) {
+          advances.set(agent, { ...previous, revision: committed.revision })
+        }
+        return committed
+      }
       if (entries.every(entry => ['submitted', 'end', 'report-end'].includes(entry.kind))) {
         const operationId = JSON.stringify(entries.map(item => [item.kind, 'run' in item ? item.run : 'id' in item ? item.id : '']))
         return store.publishReceipt({ ...source, operationId })

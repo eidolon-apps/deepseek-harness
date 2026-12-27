@@ -1,11 +1,13 @@
 /** Explicit directory imports, read-only version comparisons and references between linked projects. */
-import { useEffect, useRef, useState } from 'react'
+import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { Button, FailureNotice, Modal } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {
   EidolonTrainingSnapshot, LegacyPreview, PlaygroundFailure, PlaygroundProject, PlaygroundProjectId, PlaygroundReference, PlaygroundVersion,
 } from '../shared/training.ts'
 import type { NS } from './locales.ts'
+import { compareTraining, type TrainingComparison } from '../shared/comparison.ts'
+import { matchesTarget } from './target.ts'
 import type { ProjectActions, WorkspaceDirectory } from './projects.ts'
 import { trainingAddress } from './resource.ts'
 import css from './TrainingTab.module.css'
@@ -14,6 +16,7 @@ type Copy = PropsLocale<typeof NS>
 type Session = Pick<PropsRuntime<'sidebar.right.pane.tab'>, 'useResource' | 'sessionId'>
 type Write = Copy & Pick<ProjectActions, 'manageProject'> & { workspace: WorkspaceDirectory; done(id: PlaygroundProjectId): void }
 type Ready = Extract<EidolonTrainingSnapshot, { state: 'empty' | 'ready' }>
+type RecordView = Extract<Ready, { state: 'ready' }>
 
 function usePublication({ manageProject, done }: Write) {
   const request = useRef<AbortController | undefined>(undefined)
@@ -197,6 +200,108 @@ function versionOptions({ versions, label }: Versions) {
   return versions.map(row => ({ id: row.commitId, name: row.commitId.slice(0, 8) + ' · ' + label(row) }))
 }
 
+const adjustments = {
+  instruction: 'adjustInstruction', lr: 'adjustRate', epochs: 'adjustEpochs', batch: 'adjustBatch', rank: 'adjustRank',
+  method: 'method', other: 'adjustOther',
+} as const
+const reasons = {
+  project: 'mismatch', conditions: 'conditionsDiffer', denominator: 'denominatorsDiffer', evidence: 'comparisonIncomplete', sameRun: 'sameRun',
+} as const
+const decisions = { review: 'compareReview', hold: 'compareHold', candidate: 'compareCandidate' } as const
+
+function Differences({ t, comparison, previous, candidate }: Copy & {
+  comparison: TrainingComparison; previous: string; candidate: string
+}) {
+  if (comparison.state !== 'ready') return <div className={css.label} role="status">
+    {comparison.reasons.map(key => t(reasons[key])).join(' ')}
+  </div>
+  const { whole, critical, acceptance, selfTest, decision } = comparison
+  const row = (label: string, { of, previous, candidate }: typeof acceptance) => {
+    const delta = candidate - previous
+    const difference = delta === 0 ? t('canvasSame') : t(delta > 0 ? 'canvasUp' : 'canvasDown', { count: Math.abs(delta) })
+    return <tr>
+      <th scope="row">{label}<span className={css.label}> · {of}</span></th>
+      <td>{previous}</td><td>{candidate}</td><td className={delta > 0 ? css.warning : undefined}>{difference}</td>
+    </tr>
+  }
+  return <>
+    <table className={css.changes} aria-label={t('runComparison')}>
+      <thead><tr>
+        <th scope="col">{t('errorPopulation')}</th>
+        <th scope="col">{previous}</th>
+        <th scope="col">{candidate}</th>
+        <th scope="col">{t('errorChange')}</th>
+      </tr></thead>
+      <tbody>
+        {whole && row(t('independentAssessment'), whole)}
+        {critical && row(t('criticalErrors'), critical)}
+        {row(t('canvasTest'), acceptance)}
+        {row(t('canvasDev'), selfTest)}
+      </tbody>
+    </table>
+    {!whole && <span className={css.label}>{t('missingRetest')}</span>}
+    <span className={decision === 'hold' ? css.warning : css.label}>{t(decisions[decision])}</span>
+  </>
+}
+
+type Runs = Session & Copy & {
+  value: RecordView; project: PlaygroundProject; commitId: string | undefined; directory: string; refresh(address: string): void
+  referenceActions(record: RecordView): ReactNode
+}
+
+/** @param props - one linked record and its saved run roster.
+ * @returns a comparison within the same published project, defaulting to the improved run’s original source.
+ */
+export function CompareRuns(props: Runs) {
+  const { value: { selected, runs, project }, t } = props
+  const [choice, choose] = useState<string>()
+  const candidates = runs.filter(row => row.id !== selected?.id && row.status === 'done')
+  const source = project.sourceRun ? candidates.find(row => row.id === project.sourceRun)
+    : candidates.find(row => row.version === project.basedOn)
+  const earlier = candidates.find(row => row.id === choice) ?? source ?? candidates[0]
+  if (!selected || !earlier) return null
+  const labels = selected.adjustments?.map(key => t(adjustments[key]))
+  return <section className={css.highlight}>
+    <div className={css.row}>
+      <h3 className={css.heading}>{t('runComparison')}</h3>
+      <span>{t('run', { id: selected.id, version: selected.version })}</span>
+    </div>
+    {project.basedOn && labels?.length && earlier === source ? <div className={css.label}>
+      {t('adjustedFrom', { version: project.basedOn, fields: labels.join(' · ') })}
+    </div> : null}
+    {candidates.length > 1 && <Picker label={t('compareFrom')} value={earlier.id} change={choose}
+      options={candidates.map(({ id, version }) => ({ id, name: t('run', { id, version }) }))} />}
+    <RunEvidence key={earlier.id} {...props} runId={earlier.id} version={earlier.version} current={selected.id} />
+  </section>
+}
+
+function RunEvidence({ sessionId, directory, project, commitId, value, t, useResource, refresh, runId, version, current, referenceActions }: Runs & {
+  runId: string; version: number; current: string
+}) {
+  const target = { projectId: project.projectId, runId, version }
+  const [expanded, expand] = useState(false)
+  const address = trainingAddress(sessionId, directory, target, { ...project, commitId })
+  const previous = useResource<'eidolon-training'>(address)
+  if (previous.status === 'loading') return <span role="status">{t('loading')}</span>
+  const source = previous.value
+  if (previous.status !== 'live' || source?.state !== 'ready' || !matchesTarget(target, source)) {
+    return <FailureNotice message={t('unavailable')} onRetry={() => { refresh(address) }} retryLabel={t('retry')} />
+  }
+  const label = t('run', { id: runId, version })
+  const comparison = compareTraining(source, value)
+  const actions = comparison.state === 'ready' && source.learning?.canDeliver && source.learning.evaluation?.run === runId &&
+    referenceActions(source)
+  return <>
+    <Differences t={t} comparison={comparison} previous={label} candidate={t('run', { id: current, version: value.project.version })} />
+    {actions && <div className={css.row}>
+      <Button size="sm" variant="outline" aria-expanded={expanded} onClick={() => { expand(!expanded) }}>
+        {t('tryReference', { label })}
+      </Button>
+    </div>}
+    {expanded && actions}
+  </>
+}
+
 /** @param props - two reachable immutable snapshots in the same project.
  * @returns changed task criteria, selection, results and training summaries.
  */
@@ -218,11 +323,16 @@ export function CompareVersions(props: Versions) {
     const current = facts(b, t)
     const changed = [...new Set([...original.keys(), ...current.keys()])].filter(key => original.get(key)?.text !== current.get(key)?.text)
     if (!changed.length) return <span>{t('compareEqual')}</span>
-    return changed.map(key => <div key={key} className={css.difference}>
-      <h4 className={css.heading}>{current.get(key)?.name ?? original.get(key)?.name}</h4>
-      <div className={css.label}>{t('compareFrom')}</div><div>{original.get(key)?.text ?? t('compareEmpty')}</div>
-      <div className={css.label}>{t('compareTo')}</div><strong>{current.get(key)?.text ?? t('compareEmpty')}</strong>
-    </div>)
+    const hasPair = a.state === 'ready' && b.state === 'ready' && a.selected?.status === 'done' && b.selected?.status === 'done'
+      && a.selected.id !== b.selected.id
+    return <>
+      {hasPair && <Differences t={t} comparison={compareTraining(a, b)} previous={a.selected.id} candidate={b.selected.id} />}
+      {changed.map(key => <div key={key} className={css.difference}>
+        <h4 className={css.heading}>{current.get(key)?.name ?? original.get(key)?.name}</h4>
+        <div className={css.label}>{t('compareFrom')}</div><div>{original.get(key)?.text ?? t('compareEmpty')}</div>
+        <div className={css.label}>{t('compareTo')}</div><strong>{current.get(key)?.text ?? t('compareEmpty')}</strong>
+      </div>)}
+    </>
   }
   return <div className={css.inventory}>
     <Picker label={t('compareFrom')} value={from} options={options.filter(row => row.id !== to)} change={setFrom} />

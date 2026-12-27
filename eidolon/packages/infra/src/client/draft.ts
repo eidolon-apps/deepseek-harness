@@ -8,18 +8,19 @@ import { contextStart, projectChip, SOURCE } from './ProjectReference.tsx'
 import type { InputState } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type { QuoteSummary } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { parseProjectTarget, projectReference } from '../shared/project-target.ts'
+import { artifactMention, proposalMention } from '../shared/artifacts.ts'
 import { currentBinding, showConversation } from './binding.ts'
 import { matchesTarget } from './target.ts'
 
-type Result = 'added' | 'duplicate' | 'draftBlocked' | 'targetConflict' | 'targetOnly' | 'quoteOnly'
+type Result = 'added' | 'duplicate' | 'draftBlocked' | 'targetConflict' | 'targetOnly' | 'quoteOnly' | 'finishDiscussion'
 type Selection = {
   address: string
   projectId: EidolonPlan['projectId']
   quoteSummary?: Pick<QuoteSummary, 'body' | 'detail'>
 } & (
   | { revision: number; quote?: string }
-  | { target: EidolonTrainingTarget; quote: string }
-  | { quote: string; runId: string; version: number; scoring: string | undefined }
+  | { target: EidolonTrainingTarget; quote?: string }
+  | { quote?: string; runId: string; version: number; scoring: string | undefined }
 )
 interface DraftPreview {
   readonly prompt: string
@@ -114,6 +115,9 @@ export function draftFor(
       const { phase, draft, attachmentIds, draftRev } = state
       if (phase !== 'plain' || !editor.canInsertReferences()) return 'draftBlocked'
       const before = draftTarget(draft)
+      const operation = selection && ('runId' in selection || 'target' in selection) && !quote
+      if (operation && (!project || !text.trim() || parseProjectTarget(text) !== undefined)) return 'draftBlocked'
+      if (operation && (artifactMention(draft) || proposalMention(draft) || ('hasQuotes' in state && state.hasQuotes))) return 'finishDiscussion'
       if (project && (!writable(ctx, sessionId, project) || (selection && selection.projectId !== project.projectId))) return 'draftBlocked'
       const sameTarget = () => {
         const implicit = defaultTarget?.()
@@ -136,6 +140,7 @@ export function draftFor(
           if (connection.getSnapshot()?.id !== generation.id || currentBinding(ctx, sessionId) !== binding
             || cwd.getSnapshot() !== folder || host.getSnapshot() !== machine || binding.ctx.get('conversation')?.input !== input
             || !editor.canInsertReferences() || editor.state.getSnapshot().phase !== 'plain'
+            || (operation && editor.state.getSnapshot().draftRev !== draftRev)
             || (selection && !currentRecord(ctx, selection))) return 'draftBlocked'
           const latest = editor.state.getSnapshot().draft
           if (project && (!writable(ctx, sessionId, project) || draftTarget(latest) !== before)) return 'draftBlocked'

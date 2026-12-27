@@ -78,7 +78,7 @@ export type PlaygroundProjects = PlaygroundFailure | {
 
 /** Published content decision, independent of revisions used for concurrency control. */
 export interface PlaygroundVersion {
-  readonly kind: 'created' | 'plan' | 'brief' | 'baseline' | 'standard' | 'report' | 'run' | 'submitted' | 'end' | 'report-end' | 'review' | 'evaluation' | 'reference' | 'imported'
+  readonly kind: 'created' | 'plan' | 'brief' | 'baseline' | 'standard' | 'report' | 'run' | 'submitted' | 'end' | 'report-end' | 'review' | 'evaluation' | 'delivery' | 'reference' | 'imported'
   readonly reference?: PlaygroundReference
   readonly taskId?: string
   readonly runId?: string
@@ -174,6 +174,8 @@ export interface EidolonTrainingProject {
   readonly id: EidolonTrainingProjectId
   readonly latestVersion: number
   readonly version: number
+  readonly basedOn?: number
+  readonly sourceRun?: string
   readonly standardVersion: number
   readonly versions: readonly number[]
   readonly goal: string
@@ -224,6 +226,10 @@ export interface TrainingCurve {
 
 /** Approved resources, last observed stage, and aggregate scores from this run's own evaluation. */
 export interface EidolonTrainingRunDetail extends EidolonTrainingRun {
+  /** Opaque evidence of matching evaluation conditions, scoped to the project. Absent without final scores. */
+  readonly comparisonKey?: string
+  /** Training parameters changed from the source version. Values and arbitrary keys are omitted. */
+  readonly adjustments?: readonly ('instruction' | 'lr' | 'epochs' | 'batch' | 'rank' | 'method' | 'other')[]
   readonly minutes: number
   readonly gpus: number
   readonly memoryGiB: number

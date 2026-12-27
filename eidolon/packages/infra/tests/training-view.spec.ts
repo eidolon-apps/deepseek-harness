@@ -175,7 +175,7 @@ function history() {
 it('keeps the CLI training tools available without Remote services', async () => {
   const { register } = await loadTraining()
   expect(register.mock.calls.map(([tool]) => tool.name)).toEqual([
-    'train_review', 'train_verify',
+    'train_review', 'train_verify', 'train_deliver',
     'train_inspect', 'train_brief', 'train_baseline', 'train_run', 'train_status', 'train_errors', 'train_stop', 'train_plan', 'train_report',
   ])
   expect(ctx.get('eidolonTraining')).toBeUndefined()

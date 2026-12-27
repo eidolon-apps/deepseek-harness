@@ -162,15 +162,24 @@ it('publishes each section once in a turn and preserves independent retests in l
     ['check', 'train_verify', another, ['evaluation']],
     ['refresh', 'train_status', another, ['run', 'evaluation']],
     ['again', 'train_verify', another, ['evaluation']],
+    ['trial', 'train_deliver', commitId, ['delivery']],
+    ['wrong', 'train_deliver', another, ['evaluation']],
   ] as const) {
     call(session, id, name)
     result(session, id, { eidolonTraining: target, eidolonArtifacts: { format: 1, commitId: commit, kinds: [...kinds] } })
   }
   expect(locations.page(session, projectId).entries).toMatchObject([
-    { callId: 'refresh', kinds: ['run'], assessment: 'independent' },
+    { callId: 'trial', kinds: ['delivery'] },
+    { callId: 'refresh', kinds: ['run', 'evaluation'] },
     { callId: 'check', kinds: ['evaluation'], assessment: 'independent' },
     { callId: 'first', kinds: ['run', 'evaluation'] },
   ])
+  const items = locations.page(session, projectId).entries
+  expect(items[1]!.assessment).toBeUndefined()
+  const independent = { ...target, assessment: 'independent' as const }
+  expect(locations.hasCard(session, projectId, items[1]!.commitId, 'evaluation', independent)).toBe(true)
+  expect(locations.hasCard(session, projectId, items[1]!.commitId, 'evaluation', { ...target, assessment: 'internal' })).toBe(true)
+  expect(locations.hasCard(session, projectId, items[3]!.commitId, 'evaluation', independent)).toBe(false)
 })
 
 it('pages over interleaved projects using the user message sequence for citations', async () => {

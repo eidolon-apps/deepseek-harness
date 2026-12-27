@@ -13,6 +13,7 @@ import type { EidolonInfra, ProgramOutcome } from '../service.ts'
 import { answerWith, checkBaseline } from './baseline.ts'
 import { openPoints, type Brief } from './brief.ts'
 import { readCode, type Code } from './code.ts'
+import { requireSourceConditions, runBaseline } from './comparison.ts'
 import { TrainingError } from './error.ts'
 import { evaluationScope, predictionDigest, verifyReport } from './verification.ts'
 import { destination, destinationLabel, type Identity } from './identity.ts'
@@ -103,6 +104,9 @@ export class Runs {
     private readonly settings: RunSettings,
   ) {}
 
+  /** Infra and local evidence for a confirmed student delivery. */
+  get delivery() { return { infra: this.infra, settings: this.settings } }
+
   /**
    * Check that a version can be trained as it was approved.
    * @param project - the project.
@@ -116,6 +120,7 @@ export class Runs {
       throw new TrainingError(`version ${String(version)} is not the newest; the newest is ${String(brief?.version ?? 'none')}`, 'BRIEF_OUTDATED')
     }
     if (active !== undefined) throw new TrainingError(`${active.id} has not ended; wait for it or stop it first`, 'RUN_ACTIVE')
+    requireSourceConditions(project, brief)
     if (brief.draft.teacher && (!project.sessionId || project.review(version)?.decision !== 'accept')) {
       throw new TrainingError('Review the exact teacher batch with train_review before proposing student training.', 'BRIEF_NOT_READY')
     }
@@ -551,8 +556,7 @@ export class Runs {
     const { table, parts } = this.rows(project, brief)
     const { standard } = brief.draft
     const below = handOverBelow(standard, parts.dev, dev)
-    const { current } = brief.draft.data
-    const baseline = current === undefined ? project.baselineBeforeRun(run) : { kind: 'column', column: current } as const
+    const baseline = runBaseline(project, brief, run)
     const uses = project.runs.filter(other => other.end?.status === 'done'
       && project.briefs.some(({ version, facts }) => version === other.version && facts.digests.test === brief.facts.digests.test)).length
     return {

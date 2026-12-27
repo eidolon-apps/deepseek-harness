@@ -114,6 +114,14 @@ function ErrorList({ t, origin, recordAddress, sessionId, target, useResource, r
           onChange={checked => { share(checked); report(undefined) }} />
       </>}
       <div className={css.goal} dir="auto">{lead}</div>
+      {origin && (text === t('errorQuestion') || text === t('errorStrategy')) && <div className={css.actions}>
+        <Button size="sm" disabled={busy} aria-pressed={text === t('errorQuestion')} onClick={() => {
+          report(undefined); edit(t('errorQuestion'))
+        }}>{t('analyzeCauses')}</Button>
+        <Button size="sm" disabled={busy} aria-pressed={text === t('errorStrategy')} onClick={() => {
+          report(undefined); edit(t('errorStrategy'))
+        }}>{t('planImprovement')}</Button>
+      </div>}
       <label className={css.editor}>
         {t(origin ? 'errorAsk' : 'suggestion')}
         <textarea rows={3} value={text} disabled={busy} autoComplete="off" placeholder={t('suggestionHint')}

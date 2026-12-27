@@ -33,14 +33,14 @@ export function readTarget(value: unknown): EidolonTrainingTarget | undefined {
 
 const TOOLS = new Set([
   'train_inspect', 'train_brief', 'train_run', 'train_status', 'train_errors', 'train_stop',
-  'train_baseline', 'train_plan', 'train_report', 'train_review', 'train_verify',
+  'train_baseline', 'train_plan', 'train_report', 'train_review', 'train_verify', 'train_deliver',
 ])
 
 /** @param name - root tool name. @returns whether this plugin owns its navigation. */
 export function trainingTool(name: string): boolean { return TOOLS.has(name) }
 
 /** A single project commit may publish several independently focusable results. */
-export const artifactKinds = ['brief', 'data', 'baseline', 'plan', 'report', 'review', 'run', 'evaluation'] as const
+export const artifactKinds = ['brief', 'data', 'baseline', 'plan', 'report', 'review', 'run', 'evaluation', 'delivery'] as const
 /** A kind selects the relevant part of a committed record. */
 export type ArtifactKind = typeof artifactKinds[number]
 
@@ -93,18 +93,17 @@ export interface ArtifactOccurrence {
  */
 export function firstPublication(entry: ArtifactOccurrence, previous: Iterable<ArtifactOccurrence>) {
   const { turnSeq, target, commitId } = entry
-  let { kinds, assessment } = entry
+  let { kinds } = entry
   for (const prior of previous) {
     if (prior.citation) continue
     if (prior.turnSeq !== turnSeq) break
     const other = prior.target
     if (prior.commitId !== commitId || other.projectId !== target.projectId || other.version !== target.version
       || other.runId !== target.runId || other.itemId !== target.itemId) continue
-    if (prior.assessment) assessment = prior.assessment
-    kinds = kinds.filter(kind => !prior.kinds.includes(kind))
+    kinds = kinds.filter(kind => !prior.kinds.includes(kind) || (kind === 'evaluation' && prior.assessment !== entry.assessment))
     if (!kinds.length) return
   }
-  return kinds === entry.kinds ? entry : { ...entry, kinds, ...assessment && { assessment } }
+  return kinds === entry.kinds ? entry : { ...entry, kinds }
 }
 
 /** Newest first. The next request excludes the oldest entry already returned. */
@@ -137,6 +136,7 @@ export function destinations(tool: string, target: EidolonTrainingTarget, scored
   if (target.itemId) return tool === 'train_report' ? ['report'] : []
   if (target.runId) {
     switch (tool) {
+      case 'train_deliver': return ['delivery']
       case 'train_verify':
       case 'train_errors': return ['evaluation']
       case 'train_run':

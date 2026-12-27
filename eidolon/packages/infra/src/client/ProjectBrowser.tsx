@@ -271,6 +271,7 @@ function Versions(props: VersionProps) {
 
 const changes = {
   imported: 'imported', reference: 'linkedEvidence', review: 'teacherReview', evaluation: 'independentAssessment',
+  delivery: 'artifactDelivery',
   created: 'createdProject', plan: 'changedPlan', brief: 'changedBrief', baseline: 'changedBaseline', standard: 'changedStandard',
   report: 'startedReport', run: 'startedRun', submitted: 'submittedRun', end: 'finishedRun', 'report-end': 'finishedReport',
 } as const satisfies Record<PlaygroundVersion['kind'], keyof typeof import('./locales.ts').zh>
@@ -289,6 +290,7 @@ function versionTarget(projectId: PlaygroundProjectId, row: PlaygroundVersion, h
   if (taskId) return readTarget({ projectId, version, itemId: taskId })
   if (kind === 'plan') return { projectId, version, plan: true }
   if (kind === 'review') return { projectId, version, focus: 'data' }
+  if (kind === 'delivery' && runId) return { projectId, version, runId, focus: 'models' }
   if (runId) return { projectId, version, runId, focus: kind === 'evaluation' ? 'evaluation' : 'experiments' }
 }
 

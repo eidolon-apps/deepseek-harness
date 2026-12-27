@@ -3,8 +3,9 @@ import { resolve } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import { defineTool, type PreToolDecision, type ToolExecution } from '@deepseek-ai/dsh-tools'
 import type { LearningSummary } from '../shared/learning.ts'
-import { projectCard } from './approval.ts'
+import { approvalQuote as quote, projectCard } from './approval.ts'
 import type { Brief } from './brief.ts'
+import { sourceComparison } from './comparison.ts'
 import { TrainingError } from './error.ts'
 import { reviewSchema } from './learning.ts'
 import { located, locatedOutput } from './output.ts'
@@ -37,7 +38,7 @@ export const teacherParameter = {
 } as const
 
 /** Project evidence suitable for the conversation or a client viewing the selected version. */
-export function learningSummary(project: Project, brief: Brief, run?: string): LearningSummary | undefined {
+export function learningSummary(project: Project, brief: Brief, run?: string, sessionId = project.sessionId): LearningSummary | undefined {
   const teacher = brief.draft.teacher
   if (!teacher) return
   const { model, sourceDigest, callDigest, gate, inputSource } = teacher
@@ -45,6 +46,11 @@ export function learningSummary(project: Project, brief: Brief, run?: string): L
   const { comparison } = brief.facts
   const review = project.review(brief.version)
   const evaluation = run ? project.evaluation(run) : undefined
+  const selected = run && evaluation ? project.run(run) : undefined
+  const canDeliver = sessionId && selected?.authorization?.sessionId === sessionId && selected.gpus === 1
+    && teacher.artifact === 'student.safetensors' && evaluation?.verdict === 'passed'
+    && evaluation.version === brief.version && selected.end?.result?.model.verification?.weights === evaluation.weights
+  const delivery = run ? project.delivery(run) : undefined
   return {
     model, sourceDigest, callDigest, ...gate ? { gate } : {},
     ...inputSource ? { inputSource } : {}, ...current ? { current } : {}, ...comparison ? { comparison } : {},
@@ -52,6 +58,10 @@ export function learningSummary(project: Project, brief: Brief, run?: string): L
       decision: review.decision, reason: review.reason, sampleSize: review.sample.length,
       ...review.sampledDisagreements === undefined ? {} : { sampledDisagreements: review.sampledDisagreements },
     } } : {},
+    ...canDeliver && { canDeliver: true },
+    ...delivery?.version === brief.version && { delivery: {
+      run: delivery.run, action: delivery.action, state: delivery.state, name: delivery.name, rows: delivery.rows, at: delivery.at,
+    } },
     ...evaluation?.version === brief.version ? {
       evaluation: {
         run: evaluation.run, weights: evaluation.weights, inference: evaluation.inference, scoring: evaluation.scoring,
@@ -66,10 +76,6 @@ const reviewArgs = reviewSchema.pick({ version: true, decision: true, reason: tr
 
 function refuse(): never {
   throw new TrainingError('Review the latest teacher batch in its linked Playground project and confirm the exact version.', 'BRIEF_OUTDATED')
-}
-
-function quote(text: string): string {
-  return JSON.stringify(text).replace(/[\p{Cf}\p{Zl}\p{Zp}<>&`\[\]*]/gu, c => '\\u{' + c.codePointAt(0)!.toString(16) + '}')
 }
 
 function excerpt(text: string, length: number): string {
@@ -202,7 +208,8 @@ export function registerTeaching(ctx: Context, runs: Runs, read: (exec: ToolExec
         + ' Passing requires internal acceptance met, fewer whole errors, eligible critical cases and no breach of maxErrors. A negative wholeErrorChange means fewer errors.'
         + ' Internal acceptance measures teacher agreement. An unclear limit has insufficient evidence. If given, needed is the total eligible count at the observed rate, not additional examples.'
         + ' Explain the verdict using this report alone. Do not inspect files, source code or use more tools.'
-      return located(exec, project, summary.version, { ...summary, source, note }, run)
+      const comparison = sourceComparison(project, project.run(run))
+      return located(exec, project, summary.version, { ...summary, source, note, ...comparison && { comparison } }, run)
     },
   }))
 }

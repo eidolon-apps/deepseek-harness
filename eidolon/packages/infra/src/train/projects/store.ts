@@ -88,6 +88,7 @@ function describe(fact: Entry | undefined): Decision {
     case 'brief': return { kind, version: fact.brief.version }
     case 'baseline': return { kind }
     case 'review': return { kind, version: fact.version }
+    case 'delivery':
     case 'evaluation': return { kind, version: fact.version, runId: fact.run }
     case 'standard': return { kind, taskId: fact.id, version: fact.version }
     case 'run': return { kind, runId: fact.id, version: fact.version }

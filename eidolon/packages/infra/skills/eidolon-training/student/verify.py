@@ -11,8 +11,8 @@ import uuid
 from pathlib import Path
 
 
-def infer(run, settings, digest, acceptance, challenge):
-    """Verify the actual learned tensors before scoring. This worker sees no answers."""
+def load_student(run, settings, digest):
+    """Verify learned tensors and bind them to the approved base and settings."""
     import learner
 
     folder = Path("/models") / run / "model"
@@ -20,6 +20,12 @@ def infer(run, settings, digest, acceptance, challenge):
         raise RuntimeError("The model artifact does not match the training result.")
     student = learner.Student(settings)
     student.load(folder)
+    return student
+
+
+def infer(run, settings, digest, acceptance, challenge):
+    """This scoring worker sees no answers."""
+    student = load_student(run, settings, digest)
     return student.predict(acceptance), student.predict(challenge)
 
 
@@ -109,19 +115,10 @@ def cleanup(order_path, plugin, order_digest, request_id):
     stopped(app, live_tasks)
 
 
-def main(order_path, plugin, holdout_path, order_digest, file_digest, request_id):
-
-    import modal
-
-    skill = plugin / "skills/eidolon-training"
-    student = skill / "student"
-    sys.path[:0] = [str(plugin / "train"), str(skill / "teacher"), str(student)]
+def checked_settings(order_path, order, student, identity):
+    """Approve only this package's single-GPU student and the signed-in training destination."""
     import learner
-    from identity import identity
-    from launch import live_tasks
-    from verification import holdout_digest, write_verification
 
-    order = checked(order_path, order_digest)
     run = order["run"]
     if (order["identity"] != identity() or order["volume"] != "eidolon-train-" + order_path.parent.name
             or not re.fullmatch(r"run-[1-9][0-9]*", run) or run != order_path.stem):
@@ -137,21 +134,47 @@ def main(order_path, plugin, holdout_path, order_digest, file_digest, request_id
     if (release["state"] != "STOPPED" or release["tasks"] != 0
             or release["call"] != order_path.with_suffix(".call").read_text()):
         raise ValueError("Confirm termination of the original call first.")
-    args = learner.configuration(order["args"])
-    fixture = checked(holdout_path, file_digest)
-    check_holdout(order, fixture, holdout_digest)
-    test = order["test"]
-    result = json.loads(order_path.with_suffix(".result.json").read_bytes())
-    expected = {row["id"]: row["output"] for row in result["test"]}
+    return learner.configuration(order["args"])
+
+
+def checked_volume(order, args, digest):
+    """Check the original training receipt before reloading a read-only model volume."""
+    import modal
+
+    run = order["run"]
     volume = modal.Volume.from_name(order["volume"])
     stats = json.loads(b"".join(volume.read_file(f"{run}/model/stats.json")))
     steps = math.ceil(len(order["train"]) / args["batch"]) * args["epochs"]
-    if (stats["digest"] != result["weights"] or stats["devices"] != 1
+    if (stats["digest"] != digest or stats["devices"] != 1
             or stats["method"] != args["method"] or stats["model"] != args["model"]
             or stats["revision"] != args["revision"] or stats["n"] != len(order["train"])
             or stats["steps"] != steps or not 0 < stats["update_l2"] < math.inf
             or not 0 < stats["trainable"] < stats["parameters"]):
         raise ValueError("Student training results do not match the order.")
+    return volume, stats
+
+
+def main(order_path, plugin, holdout_path, order_digest, file_digest, request_id):
+
+    import modal
+
+    skill = plugin / "skills/eidolon-training"
+    student = skill / "student"
+    sys.path[:0] = [str(plugin / "train"), str(skill / "teacher"), str(student)]
+    from identity import identity
+    from launch import live_tasks
+    from verification import holdout_digest, write_verification
+
+    order = checked(order_path, order_digest)
+    run = order["run"]
+    args = checked_settings(order_path, order, student, identity)
+    requirements = order["requirements"]
+    fixture = checked(holdout_path, file_digest)
+    check_holdout(order, fixture, holdout_digest)
+    test = order["test"]
+    result = json.loads(order_path.with_suffix(".result.json").read_bytes())
+    expected = {row["id"]: row["output"] for row in result["test"]}
+    volume, stats = checked_volume(order, args, result["weights"])
     image = modal.Image.debian_slim(python_version=order["python"])
     app = modal.App("eidolon-llm-check-" + str(uuid.UUID(request_id)), include_source=False)
     config = dict(

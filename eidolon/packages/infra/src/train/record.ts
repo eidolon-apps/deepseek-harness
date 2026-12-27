@@ -9,7 +9,7 @@ import type { ProjectSummary } from './projects/store.ts'
 import { baselineSchema, type Baseline } from './baseline.ts'
 import { briefSchema, type Brief } from './brief.ts'
 import { TrainingError } from './error.ts'
-import { evaluationSchema, reviewSchema } from './learning.ts'
+import { DeliveryHistory, deliverySchema, evaluationSchema, reviewSchema, type Delivery } from './learning.ts'
 import { authorization, workEntries, workHistory, type WorkHistory } from './plan.ts'
 
 const at = z.iso.datetime()
@@ -49,7 +49,7 @@ export const trainingCurve = z.strictObject({
 /** Persisted decisions and evidence accepted by both storage formats. */
 export const entry = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('project'), at, id: z.uuid() }),
-  ...workEntries, reviewSchema, evaluationSchema,
+  ...workEntries, reviewSchema, evaluationSchema, deliverySchema,
   z.object({ kind: z.literal('brief'), at, brief: briefSchema }),
   z.object({ kind: z.literal('baseline'), at, baseline: baselineSchema }),
   // Written before the submission, so that a crash in between never leads to a second one.
@@ -274,6 +274,11 @@ export class Project {
     return this.entries.find((row): row is Extract<Entry, { kind: 'evaluation' }> => row.kind === 'evaluation' && row.run === run)
   }
 
+  /** @param run - original run id. @returns its last private function intent or receipt. */
+  delivery(run: string): Delivery | undefined {
+    return this.entries.findLast((row): row is Delivery => row.kind === 'delivery' && row.run === run)
+  }
+
   /** The newest version. */
   get brief(): Brief | undefined { return this.briefs.at(-1) }
 
@@ -348,9 +353,15 @@ export function checkHistory(entries: readonly Entry[]): void {
   const completed = new Map<string, number>()
   const versions = new Map<string, number>()
   const verified = new Set<string>()
+  const deliverable = new Map<string, string>()
+  const deliveries = new DeliveryHistory()
   for (const [index, item] of entries.entries()) {
     if (isWork(item)) continue
     if (item.kind === 'brief' && item.brief.version === latest + 1) {
+      const { sourceRun, basedOn } = item.brief
+      if (sourceRun && (!basedOn || completed.get(sourceRun) !== basedOn)) {
+        throw new TrainingError('The source run does not match the original task version.', 'RECORD_DAMAGED')
+      }
       briefs.set(++latest, item.brief)
     } else if (item.kind === 'review' && item.version === latest && briefs.get(latest)?.draft.teacher
       && item.trainDigest === briefs.get(latest)?.facts.digests.train) {
@@ -374,6 +385,10 @@ export function checkHistory(entries: readonly Entry[]): void {
     } else if (item.kind === 'evaluation' && completed.get(item.run) === item.version && !verified.has(item.run)
       && briefs.get(item.version)?.draft.teacher?.gate && item.matched === briefs.get(item.version)?.facts.test) {
       verified.add(item.run)
+      if (item.verdict === 'passed') deliverable.set(item.run, item.weights)
+    } else if (item.kind === 'delivery' && completed.get(item.run) === item.version
+      && deliverable.get(item.run) === item.weights && deliveries.accept(item)) {
+      continue
     } else if (item.kind !== 'baseline' && item.kind !== 'submitted' && index !== 0) {
       throw new TrainingError('Ambiguous training history', 'RECORD_DAMAGED')
     }

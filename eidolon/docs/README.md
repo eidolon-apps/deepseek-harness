@@ -117,12 +117,12 @@ Review each decision separately. Linked chapters cover evidence, limits and vali
 | A1 · Session plans and placement | The [Host](../packages/infra/src/train/projects/board-remote.ts) and Web UI support previews, saves, edits and alternative methods. Older versions and manual placement survive reopening | Check required material, site capabilities and permissions for each plan. A selected method may still be unavailable |
 | A2 · Canvas and chat | The [session canvas](../packages/infra/src/client/SessionCanvas.tsx) supports zoom, placement, list mode, run navigation and sample inspection. Chrome checks covered returning to a self-test row and confirming locked edits | Check collapsed messages, paginated history and references together in longer conversations |
 | A3 · Sessions and access | Two clients verified concurrent saves, unlinking and read-only fork history after restart. Restored plain drafts in linked sessions require an explicit choice. Submission rechecks the source and connection | Browser validation of a real site switch during revocation remains open |
-| A4 · Reports and training | [Observations](roadmap/README.md#observed) cover 16,000 public short reviews, a standalone report, teacher labeling, single-GPU tuning, incremental samples, multiple cards and independent reload | Review increased false positives and recovery of interrupted long jobs. Other scenarios and methods require separate evidence |
+| A4 · Reports and training | [Observed results](roadmap/README.md#observed) cover 16,000 reviews, a standalone report, teacher labels, single-GPU training, reconnecting and multiple cards. Revisions can pin the original conditions | Use self-test cases to investigate causes and independent evaluation to check regressions. A previously seen holdout cannot serve as fresh release evidence |
 | P1 and P2 · Storage and execution | SQLite holds four business entities and their versions. Three sessions link to two projects and recover the original order and result across sessions | Single-host checks do not cover collaboration across accounts or synchronization across hosts |
 | P3 · Reuse | Import decisions, reject duplicate sources, compare versions and reference standards or reports under session access checks | Old runs and authorizations stay with the source. References grant no execution rights |
 | C1 · Data and evaluation | Stop after cleaning, criteria or separate reports. Reconnect to site execution | The six entries express intentions. Check inputs, executable code and criteria for each new task |
 | C2 · Models train models | Inspect teacher proposals, usage decisions, separate training approvals, independent reloads and critical false positives | Distinguish scripted confirmations from human judgments. Check each source and method separately and keep failed experiments |
-| C3 and C4 · Delivery and expansion | Find a model artifact by run | Candidate trials, batch inference, endpoint deployment and rollback still need end-to-end validation. Check additional modalities and methods individually |
+| C3 and C4 · Delivery and expansion | [Trials and private functions](../packages/infra/README.md#iteration) require the original Session and an independently tested, passing built-in single-GPU classifier. Deployment, invocation and stopping each require approval | File batches, managed endpoints and traffic rollback need separate validation. Evaluate additional modalities and methods individually |
 
 -----
 
@@ -131,7 +131,7 @@ Review each decision separately. Linked chapters cover evidence, limits and vali
 
 **First verify that people can produce a proposal they understand.** A newcomer asks to extract promises without training. A practitioner asks what is missing for DPO. Both paths retain intent, explain feasibility and allow an early stop. Earlier results open at the original version. Trying another method from a candidate preserves the experiment.
 
-The [development plan](roadmap/README.md#stages) has six stages, A0 through A5. A4 continues live acceptance of reports and training. A5 covers model trials, batch processing, service delivery and more scenarios.
+The [development plan](roadmap/README.md#stages) has six stages, A0 through A5. A4 covers comparing training versions and reconnecting to original calls. A5 checks trials and delivery. Workspace functions, managed endpoints and production cutovers require separate evidence.
 
 -----
 

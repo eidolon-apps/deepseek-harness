@@ -7,12 +7,13 @@ import { ToolArgsError } from '@deepseek-ai/dsh-tools'
 import { answerWith, type Baseline } from './baseline.ts'
 import { amend, changes, openPoints, revise, type Amendment, type Brief, type Facts, type Filter } from './brief.ts'
 import { readCode } from './code.ts'
+import { requireSourceConditions, sourceComparison } from './comparison.ts'
 import { describe } from './context.ts'
 import { TrainingError } from './error.ts'
 import { inspect, monthOf, type Inspection } from './inspect.ts'
 import { Project, type Run } from './record.ts'
 import { reviewSample } from './review-sample.ts'
-import { briefPath, type Follower, type Runs } from './runs.ts'
+import { briefPath, type Follower, type Progress, type Runs } from './runs.ts'
 import { judge, report, unconfirmable, type Judged, type Report } from './score.ts'
 import { divideForProject, verifiedParts } from './split.ts'
 import { readTable } from './table.ts'
@@ -59,6 +60,7 @@ function differences(from: Brief, to: { readonly draft: Brief['draft']; readonly
 export interface BriefWritten {
   version: number
   based_on?: number
+  preserve_from_run?: string
   /** What differs from the version it was changed from; absent for the first version. */
   changed?: Difference[]
   /** Present when the method is described differently although it does the same. */
@@ -74,6 +76,7 @@ export interface BriefWritten {
 /** The changes of one call, the version to start from when it is not the newest, and training code to copy first. */
 export type BriefChange = Omit<Amendment, 'method'> & {
   based_on?: number
+  preserve_from_run?: string
   method?: NonNullable<Amendment['method']> & { template?: typeof TEMPLATES[number] }
 }
 
@@ -89,7 +92,17 @@ export function writeBrief(source: string | Project, args: BriefChange): BriefWr
   const project = typeof source === 'string' ? Project.open(source) : source
   const { folder } = project
   const latest = project.brief
-  const { based_on: basedOn, method: { template, ...method } = {}, ...rest } = args
+  const { based_on: version, preserve_from_run: runId, method: { template, ...method } = {}, ...rest } = args
+  const sourceRun = runId === undefined ? undefined : project.run(runId)
+  if (sourceRun && (sourceRun.end?.status !== 'done' || !sourceRun.end.result
+    || (version !== undefined && version !== sourceRun.version))) {
+    throw new TrainingError('Use a completed run and its original brief version for this comparison.', 'BRIEF_INVALID')
+  }
+  if (sourceRun && (template !== undefined || Object.keys(rest).some(key => key !== 'chosen_by_agent')
+    || Object.keys(method).some(key => key !== 'summary' && key !== 'params'))) {
+    throw new TrainingError('Keep the original conditions. Supply only changed method.params and an optional method.summary.', 'BRIEF_INVALID')
+  }
+  const basedOn = sourceRun?.version ?? version
   const change: Amendment = { ...rest, ...args.method === undefined ? {} : { method } }
   const from = basedOn === undefined ? latest : project.briefs.find(({ version }) => version === basedOn)
   if (basedOn !== undefined && from === undefined) throw new TrainingError(`there is no version ${String(basedOn)}`, 'BRIEF_INVALID')
@@ -124,6 +137,13 @@ export function writeBrief(source: string | Project, args: BriefChange): BriefWr
   }
   const ofMethod = changed?.map(({ field }) => field).filter(field => field.startsWith('method.') || field === 'content of the training code')
   const brief = revise(latest, from, draft, facts)
+  if (sourceRun) {
+    if (!ofMethod?.some(field => field.startsWith('method.params.'))) {
+      throw new TrainingError('A comparison needs a change to a student parameter. Explain the expected improvement first.', 'BRIEF_INVALID')
+    }
+    brief.sourceRun = sourceRun.id
+    requireSourceConditions(project, brief)
+  }
   project.append({ kind: 'brief', brief })
   const open = openPoints(brief)
   if (draft.teacher) open.push('Review the teacher examples with train_review. Training requires a separate confirmation.')
@@ -131,6 +151,7 @@ export function writeBrief(source: string | Project, args: BriefChange): BriefWr
   return {
     version: brief.version,
     ...brief.basedOn === undefined ? {} : { based_on: brief.basedOn },
+    ...brief.sourceRun && { preserve_from_run: brief.sourceRun },
     ...changed === undefined ? {} : { changed },
     ...from?.draft.method !== undefined && ofMethod?.length === 1 && ofMethod[0] === 'method.summary'
       ? { warning: 'Only the description of the method changed. The training code and its parameters are the same, so the model would be trained as before.' }
@@ -161,11 +182,14 @@ export function measureBaseline(source: string | Project, baseline: Baseline): {
   return { on: 'self-test', version: brief.version, ...scores }
 }
 
-function summary(run: Run): Record<string, unknown> {
+function summary(run: Run, progress?: Progress) {
   const { id, version, minutes, gpus, memory_gib, end } = run
   const { result } = end ?? {}
+  const confirmed = progress && (progress.stage === 'submitted' || progress.stage === 'queued'
+    || progress.stage === 'training' || progress.stage === 'acceptance' || progress.stage === 'saving')
   return {
-    run: id, version, minutes_limit: minutes, gpus, memory_gib, state: end?.status ?? 'active',
+    run: id, version, minutes_limit: minutes, gpus, memory_gib, state: end?.status ?? (confirmed ? 'active' : 'pending'),
+    ...!end && { submission: run.submitted || confirmed ? 'acknowledged' : 'unconfirmed' },
     ...end?.seconds === undefined ? {} : { seconds: end.seconds },
     ...end?.error === undefined ? {} : { error: cut(end.error, LONGEST_CELL) },
     ...result === undefined ? {} : { acceptance: result.acceptance.verdict, main: result.acceptance.main },
@@ -189,6 +213,7 @@ export function status(source: string | Project | undefined, runs: Runs, id: str
     return {
       version: brief.version, standard_version: brief.standardVersion,
       ...brief.basedOn === undefined ? {} : { based_on: brief.basedOn },
+      ...brief.sourceRun && { preserve_from_run: brief.sourceRun },
       changed: before === undefined ? ['first version'] : differences(before, brief).map(({ field }) => field),
     }
   })
@@ -198,18 +223,28 @@ export function status(source: string | Project | undefined, runs: Runs, id: str
   if (run.end !== undefined) {
     const { result } = run.end
     const brief = briefs.find(item => item.version === run.version)!
-    return { versions, runs: all.map(summary), detail: { ...summary(run), ...result, learning: learningSummary(project, brief, run.id) } }
+    const comparison = sourceComparison(project, run)
+    return {
+      versions, runs: all.map(item => summary(item, item.end ? undefined : runs.progress(project, item.id))), ...comparison && { comparison },
+      detail: { ...summary(run), ...result, learning: learningSummary(project, brief, run.id) },
+    }
   }
   if (!project.sessionId || project.sessionId === run.authorization?.sessionId) runs.resume(project, follower)
   const progress = runs.progress(project, run.id)
+  const detail = summary(run, progress)
+  let note = 'The original call is active. Wait for the background update. Do not poll or submit it again.'
+  if (detail.state === 'pending') {
+    note = detail.submission === 'acknowledged'
+      ? 'The site acknowledged this call. Its current outcome is unknown. Check the original run only. Do not resubmit.'
+      : 'The local order exists but the site has not confirmed the training call. Do not claim that it started. Do not resubmit.'
+    if (!progress) note += ' Reconnect to the original site in the initiating Session to check this run.'
+  }
   return {
-    versions, runs: all.map(summary),
+    versions, runs: all.map(item => item.id === run.id ? detail : summary(item)),
     detail: {
-      ...summary(run), started: run.created,
+      ...detail, started: run.created,
       ...progress && { stage: progress.stage, seconds: progress.seconds, line: progress.line },
-      note: progress === undefined
-        ? 'Nobody follows this run on this computer, so its state is unknown. Do not submit it again.'
-        : 'Still going. You are told when it ends; do not wait or ask again by yourself.',
+      note,
     },
   }
 }

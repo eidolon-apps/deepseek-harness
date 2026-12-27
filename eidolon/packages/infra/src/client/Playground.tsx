@@ -97,16 +97,20 @@ export function DraftReview({ t, draft, report, inHero }: Copy & {
     if (inHero) return <Modal open title={t('draftPreview')} closeLabel={t('cancel')} onClose={cancel}>
       {t(draft)}
     </Modal>
-    if (draft === 'draftBlocked' || draft === 'targetConflict' || draft === 'targetOnly') return <FailureNotice message={t(draft)} />
+    if (draft === 'draftBlocked' || draft === 'targetConflict' || draft === 'targetOnly' || draft === 'finishDiscussion') return <FailureNotice message={t(draft)} />
     return <div role="status" className={css.label}>{t(draft)}</div>
   }
-  const description = draft.sourceTitle ? t('quoteSource', { title: draft.sourceTitle })
-    : draft.destination ? t('destinationHint', { title: draft.destination }) : t('appendHint')
+  let description = t('appendHint')
+  if (draft.destination) description = t('destinationHint', { title: draft.destination })
+  if (draft.sourceTitle) description = t('quoteSource', { title: draft.sourceTitle })
+  let confirmation = t('append')
+  if (draft.destination && !draft.prompt) confirmation = t('chooseTarget')
+  if (draft.replacing) confirmation = t('replaceTarget')
   return <Modal open title={t(draft.replacing ? 'replaceTarget' : 'draftPreview')}
     description={draft.proposalRevision ? t('proposalDraftHint') : description} closeLabel={t('cancel')} onClose={cancel}
     footer={<>
       <Button data-modal-autofocus onClick={cancel}>{t('cancel')}</Button>
-      <Button variant="primary" onClick={() => { report(draft.confirm()) }}>{t(draft.replacing ? 'replaceTarget' : draft.destination ? 'chooseTarget' : 'append')}</Button>
+      <Button variant="primary" onClick={() => { report(draft.confirm()) }}>{confirmation}</Button>
     </>}>
     {draft.prompt && <div className={css.prompt}>{draft.prompt}</div>}
     {(draft.marker || draft.quoteDetails) && <details className={css.details}>

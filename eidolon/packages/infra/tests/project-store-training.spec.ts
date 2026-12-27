@@ -9,6 +9,7 @@ import { brandString } from '@deepseek-ai/dsh-brand'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { ToolExecution } from '@deepseek-ai/dsh-tools'
 import { expect, it, onTestFinished, vi } from 'vitest'
+import { compareTraining } from '../src/shared/comparison.ts'
 import { status, writeBrief } from '../src/train/operations.ts'
 import { Project, trainingCurve } from '../src/train/record.ts'
 import { readTrainingView } from '../src/train/view.ts'
@@ -75,14 +76,64 @@ async function fixture() {
     minutes: 2, method: { summary: 'Synthetic classifier', template: 'text-classify-small' },
   })
   await project.commit()
-  async function approve() {
+  async function approve(version = 1) {
     const source = open()
     const exec = { token: Symbol() as ToolExecution['token'], signal: new AbortController().signal, callId: brandString<ToolExecution['callId']>(randomUUID()) }
-    await runs.forApproval(source, 1, exec)
-    return () => runs.startApproved(() => source, 1, {}, exec)
+    await runs.forApproval(source, version, exec)
+    return () => runs.startApproved(() => source, version, {}, exec)
   }
   return { store, projectId, sessionId, infra, settings, jobs, open, approve, experiments, attempts, folder, runs }
 }
+
+it('preserves a named run across a second attempt, an edit and a fresh confirmation', async () => {
+  const { jobs, approve, runs, sessionId, projectId, open, infra } = await fixture()
+  infra.oracle = () => 'unrecognized'
+  for (let i = 0; i < 2; i++) {
+    await (await approve())()
+    expect(await jobs.outcomes[i]).toMatchObject({ status: 'completed' })
+  }
+  const project = open()
+  const request = { preserve_from_run: 'run-1', method: { params: { instruction: 'Check context' } } }
+  expect(() => writeBrief(project, { ...request, based_on: 5 })).toThrow('original brief')
+  expect(() => writeBrief(project, { ...request, data: 'other.csv' })).toThrow('original conditions')
+  expect(() => writeBrief(project, { ...request, method: { summary: 'Only the summary changed' } })).toThrow('student parameter')
+  expect(() => writeBrief(project, { ...request, method: { params: { model: 'another' } } })).toThrow('original conditions')
+  expect(writeBrief(project, request)).toMatchObject({ version: 2, based_on: 1, preserve_from_run: 'run-1' })
+  await project.commit()
+  expect(open().brief?.sourceRun).toBe('run-1')
+  expect(infra.commands).toHaveLength(2)
+  await (await approve(2))()
+  expect(await jobs.outcomes[2]).toMatchObject({ status: 'completed' })
+  const snapshot = (runId: string) => readTrainingView(open(), runs, { sessionId, projectId, runId })
+  const selected = snapshot('run-3')
+  expect(selected).toMatchObject({ project: { basedOn: 1, sourceRun: 'run-1' }, selected: { adjustments: ['instruction'] } })
+  expect(JSON.stringify(selected)).not.toContain('Check context')
+  const comparison = compareTraining(snapshot('run-1'), selected)
+  expect(comparison).toMatchObject({ state: 'ready', decision: 'hold' })
+  expect(status(open(), runs, 'run-3', {})).toMatchObject({ comparison: { ...comparison, previousRun: 'run-1', previousVersion: 1 } })
+})
+
+it('does not publish a revision that names a run before its completion', async () => {
+  const { open } = await fixture()
+  const project = open()
+  project.append({ kind: 'brief', brief: { ...project.brief!, version: 2, basedOn: 1, sourceRun: 'run-1' } })
+  await expect(project.commit()).rejects.toMatchObject({ code: 'PROJECT_DAMAGED' })
+  expect(open().brief?.version).toBe(1)
+})
+
+it('detects a changed baseline after the revision and before approval', async () => {
+  const { jobs, approve, open, infra } = await fixture()
+  await (await approve())()
+  expect(await jobs.outcomes[0]).toMatchObject({ status: 'completed' })
+  const project = open()
+  writeBrief(project, { preserve_from_run: 'run-1', method: { params: { strength: 5 } } })
+  await project.commit()
+  const changed = open()
+  changed.append({ kind: 'baseline', baseline: { kind: 'constant', answer: '1' } })
+  await changed.commit()
+  await expect(approve(2)).rejects.toThrow('original conditions')
+  expect(infra.commands).toHaveLength(1)
+})
 
 it('retains measured training loss through a disconnect and stores numeric samples only with the final receipt', async () => {
   const { jobs, approve, infra, runs, sessionId, projectId, open } = await fixture()
@@ -178,7 +229,7 @@ it('reconnects the second run after a failed follow without resubmitting or chan
   const resumed = new Runs(infra, jobs, settings)
   const launcher = vi.spyOn(infra, 'python').mockResolvedValueOnce({ exitCode: 1, stderr: 'private diagnostics' })
   const check = () => status(open(), resumed, undefined, {})
-  expect(check()).toMatchObject({ detail: { run: 'run-2', stage: 'checking' } })
+  expect(check()).toMatchObject({ detail: { run: 'run-2', state: 'pending', stage: 'checking', submission: 'acknowledged' } })
   expect(await jobs.outcomes[2]).toMatchObject({ status: 'failed', detail: expect.stringContaining('lost sight of run-2') })
   expect(open().active).toMatchObject({ id: 'run-2', submitted: true })
   infra.hold = false

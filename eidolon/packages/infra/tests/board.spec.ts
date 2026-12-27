@@ -205,6 +205,26 @@ it('requires a matching Session occurrence for project placements and distinguis
   expect(view.layout?.items).toEqual(changes.map(change => ({ address: change.address, placement: change.next })))
 })
 
+it('reopens legacy and distinct internal and independent score placements without changing their addresses', async () => {
+  const open = fixture()
+  const { store, workspaceId, ctx } = await open()
+  const { projectId, commitId } = await store.create({ sessionId, workspaceId, name: 'Scores', operationId: randomUUID() })
+  const access = { workspaceId, checkAccess() {}, hasCard: () => true }
+  const score = { projectId, commitId, kind: 'evaluation' as const, version: 2, runId: 'run-4' }
+  const changes = [
+    { ...score, runId: 'run-1' }, { ...score, assessment: 'internal' as const }, { ...score, assessment: 'independent' as const },
+  ].map((address, index) => ({ address, previous: null, next: { ...placement, x: 440 * index } }))
+  expect(await store.saveLayout({ sessionId, revision: 0, changes }, access)).toBe(1)
+  const invalid = { ...score, kind: 'run' as const, assessment: 'independent' as const }
+  await expect(store.saveLayout({ sessionId, revision: 1, changes: [{ address: invalid, previous: null, next: placement }] }, access))
+    .rejects.toThrow()
+  await ctx.fiber.dispose()
+  const { remote } = await open()
+  const view = await remote.board(session, signal)
+  if (view.state !== 'ready') throw new Error(view.state)
+  expect(view.layout?.items).toEqual(changes.map(change => ({ address: change.address, placement: change.next })))
+})
+
 it('uses a linked teacher version as format evidence without reading rows or inheriting approval', async () => {
   const { ctx, remote, folder, store, workspaceId } = await fixture()()
   ctx.provide('eidolonInfra', { available: () => true })

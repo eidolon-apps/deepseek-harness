@@ -10,7 +10,8 @@ import { toolProject } from './project-target.ts'
 import { Project } from './record.ts'
 import type { Runs } from './runs.ts'
 
-function title(value: string): string {
+/** @param value - one user-controlled field. @returns a quoted value without Markdown or directional controls. */
+export function approvalQuote(value: string): string {
   return JSON.stringify(value).replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}<>&`\[\]*]/gu, character =>
     `\\u{${character.codePointAt(0)!.toString(16)}}`)
 }
@@ -23,9 +24,9 @@ function title(value: string): string {
 export function projectCard(project: Project, text: { en: string; zh: string }) {
   const { names } = project
   if (!names) return { reason: text.en, displayReason: text }
-  const target = `${title(names.workspace)} / ${title(names.project)} · ${project.viewId.slice(0, 8)} · r${String(project.projectRevision)}`
+  const target = `${approvalQuote(names.workspace)} / ${approvalQuote(names.project)} · ${project.viewId.slice(0, 8)} · r${String(project.projectRevision)}`
   return {
-    reason: `Workspace ${title(names.workspace)} · Project ${title(names.project)} · ${project.viewId} · r${String(project.projectRevision)}. ${text.en}`,
+    reason: `Workspace ${approvalQuote(names.workspace)} · Project ${approvalQuote(names.project)} · ${project.viewId} · r${String(project.projectRevision)}. ${text.en}`,
     displayReason: { en: `${text.en}\n${target}`, zh: `${text.zh}\n${target}` },
   }
 }

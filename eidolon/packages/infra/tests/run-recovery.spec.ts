@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it } from 'vitest'
 import type { EidolonInfra } from '../src/service.ts'
-import { writeBrief } from '../src/train/operations.ts'
+import { status, writeBrief } from '../src/train/operations.ts'
 import { Project } from '../src/train/record.ts'
 import { Runs } from '../src/train/runs.ts'
 import { Jobs } from './support/jobs.ts'
@@ -89,7 +89,11 @@ it('preserves an uncertain call and refuses a new training before reconciliation
   const saved = Project.open(folder)
   expect(saved.active?.submitted).toBe(false)
   expect(() => runs.start(saved, 1, {}, destination)).toThrow('has not ended')
-  runs.resume(saved, {})
+  expect(status(saved, runs, undefined, {})).toMatchObject({
+    runs: [{ state: 'pending', submission: 'unconfirmed' }],
+    detail: { state: 'pending', submission: 'unconfirmed', note: expect.stringContaining('Do not resubmit') },
+  })
+  expect(() => writeBrief(saved, { preserve_from_run: 'run-1', method: { params: { strength: 4 } } })).toThrow('completed run')
   await jobs.outcomes[1]
   expect(calls).toEqual(['start', 'follow'])
   expect(Project.open(folder).active?.id).toBe('run-1')

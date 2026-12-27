@@ -1,3 +1,4 @@
+.changes,
 .comparison {
   width: 100%;
   table-layout: fixed;
@@ -5,6 +6,8 @@
   font-variant-numeric: tabular-nums;
 }
 
+.changes th,
+.changes td,
 .comparison th,
 .comparison td {
   font-weight: 400;
@@ -13,11 +16,25 @@
   border-bottom: 0.5px solid var(--dsw-alias-border-l3);
 }
 
+.changes th:first-child {
+  width: 31%;
+  text-align: start;
+}
+
+.changes td,
+.changes th {
+  overflow-wrap: anywhere;
+  vertical-align: bottom;
+  padding-block: 7px;
+  padding-inline-start: 3px;
+}
+
 .comparison th:first-child {
   width: 55%;
   text-align: start;
 }
 
+.changes thead,
 .comparison thead {
   color: var(--dsw-alias-label-secondary);
 }

@@ -17,7 +17,7 @@ import { readTarget, targetKey } from './target.ts'
 
 export type RunTarget = EidolonTrainingTarget & { readonly runId: string; readonly commitId?: string }
 /** The panel has already checked the version against the owner-visible board. */
-export interface ErrorOrigin { occurrence: ArtifactOccurrence; project: PlaygroundProject; runEnd?: string; row?: MarkedRow }
+export interface ErrorOrigin { occurrence: ArtifactOccurrence; project: PlaygroundProject; kind: 'evaluation' | 'run'; runEnd?: string; row?: MarkedRow }
 export type DraftResult = 'added' | 'duplicate' | 'blocked' | 'mismatch' | 'forbidden' | 'failed' | 'errorsFailed'
   | 'errorDuplicate' | 'excerptUnavailable' | 'quoteOnly' | 'feedbackNeedsProject' | 'feedbackOtherProject' | 'targetExpired'
 /** Stable page position carried in a reference without copying any source material. */
@@ -135,9 +135,9 @@ export function feedbackFor(ctx: Context, sessionId: SessionId, connection: Conn
       if (!origin && project && project.projectId !== target.projectId) return 'feedbackOtherProject'
       if (project && !writable(ctx, sessionId, project)) return 'targetExpired'
       if (origin) {
-        const { occurrence } = origin
-        if ((origin.runEnd ?? occurrence.commitId) !== target.commitId || (!origin.runEnd && occurrence.assessment === 'independent')
-          || !occurrence.kinds.includes(origin.runEnd ? 'run' : 'evaluation')
+        const { occurrence, kind } = origin
+        if ((origin.runEnd ?? occurrence.commitId) !== target.commitId || (kind === 'evaluation' ? !!occurrence.assessment : !origin.runEnd)
+          || !occurrence.kinds.includes(kind)
           || origin.project.projectId !== target.projectId || targetKey(occurrence.target) !== targetKey(target)
           || selected.length > PAGE_SIZE || new Set(selected.map(item => item.row)).size !== selected.length) return 'mismatch'
         if (artifactMention(draft) || artifactMention(prompt)) return 'errorDuplicate'
@@ -161,11 +161,12 @@ export function feedbackFor(ctx: Context, sessionId: SessionId, connection: Conn
       if (!current()) return 'blocked'
       if (origin) {
         const t = ctx.locale.bind(NS)
-        const kind = origin.runEnd ? 'run' : 'evaluation'
+        const { kind } = origin
         const preview = errorChip(t, origin.occurrence, selected, examples && verified, kind)
         if (parseProjectTarget(preview.ref) !== undefined || !artifactMention(preview.ref)
           || preview.ref !== errorChip(t, origin.occurrence, selected, examples, kind).ref) return 'mismatch'
-        const chip = examples ? await excerptDraft(sessionId, origin.runEnd ?? origin.occurrence.commitId, preview,
+        const source = kind === 'evaluation' ? origin.occurrence.commitId : origin.runEnd!
+        const chip = examples ? await excerptDraft(sessionId, source, preview,
           errorChip(t, origin.occurrence, selected, undefined, kind), t) : preview
         if (!chip) return 'excerptUnavailable'
         if (!current() || !editor.addReferences([chip])) return 'blocked'

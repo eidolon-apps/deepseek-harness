@@ -13,6 +13,7 @@ import type { NS } from './locales.ts'
 import { DraftReview } from './Playground.tsx'
 import { ProposalFromSource } from './Proposal.tsx'
 import { TrainingLoss } from './TrainingLoss.tsx'
+import { Receipt } from './ModelDelivery.tsx'
 import { completedRun } from './ErrorReference.ts'
 import { historyAddress } from './projects.ts'
 import { trainingAddress } from './resource.ts'
@@ -64,7 +65,8 @@ function Progress({ t, run, value, review }: Copy & RunReading & { review?: (() 
       [t('canvasTrain'), project.train], [t('canvasDev'), project.dev], [t('canvasTest'), project.test],
     ]} />}
     {stage === 'unreachable' && <span className={css.summary}>{t('unreachable')}</span>}
-    {active && !curve && <span className={css.context}>{t('trainingWait')}</span>}
+    {active && !curve && (stage === 'queued' || stage === 'training') && <span className={css.context}>{t('trainingWait')}</span>}
+    {status === 'pending' && stage !== 'unreachable' && <span className={css.summary}>{t('pendingHint')}</span>}
   </div>
 }
 
@@ -124,6 +126,11 @@ function Summary({ card, value, t, ...read }: Reading & { value: Content }) {
   if (value.state !== 'ready') return null
   const { project, selected: run, learning } = value
   const evaluation = learning?.evaluation
+  if (kind === 'delivery') {
+    const receipt = learning?.delivery
+    if (!receipt || receipt.run !== run?.id) return <span>{t('canvasMissing')}</span>
+    return <Receipt receipt={receipt} t={t} compact />
+  }
   if (card.independent && evaluation && evaluation.run === run?.id) {
     const { whole, critical, verdict, rows } = evaluation
     return <>
@@ -189,7 +196,7 @@ function Summary({ card, value, t, ...read }: Reading & { value: Content }) {
 export function CanvasResult({ card, completion, overview, title, sessionId, directory, useResource, t, prepareDraft, beginExploration, detail, reveal, refresh }:
   Copy & ExplorationAction & {
     card: ResultCard; completion: string | undefined; overview: boolean; title: string; sessionId: SessionId; directory: string; useResource: UseResource
-    prepareDraft: PrepareDraft; detail(requested?: 'evaluation'): void; reveal(): void; refresh(address: string): void
+    prepareDraft: PrepareDraft; detail(requested?: 'evaluation' | 'models'): void; reveal(): void; refresh(address: string): void
   }) {
   const { project, occurrence, address: { commitId, projectId, kind, version } } = card
   const { target } = occurrence
@@ -205,6 +212,8 @@ export function CanvasResult({ card, completion, overview, title, sessionId, dir
     </div>
   }
   const goal = kind === 'plan' ? value.plan?.goal : value.state === 'ready' ? value.project.goal : undefined
+  const canTry = card.independent && value.state === 'ready' && value.learning?.canDeliver
+    && value.learning.evaluation?.run === target.runId
   const cite = () => {
     const body = t('canvasCitation', { name: title, version })
     const marker = artifactReference(occurrence, kind)
@@ -220,6 +229,7 @@ export function CanvasResult({ card, completion, overview, title, sessionId, dir
     </div>
     {!overview && <div className={css.footer}>
       <Button size="sm" variant="outline" onClick={() => detail()}>{t('canvasDetail')}</Button>
+      {canTry && <Button size="sm" onClick={() => detail('models')}>{t('tryModel')}</Button>}
       <Button size="sm" onClick={reveal}>{t('canvasReveal')}</Button>
       <Button size="sm" icon={<IconQuoteOutlineRegular size={14} />} onClick={cite}>{t('canvasQuote')}</Button>
       {(kind === 'plan' || kind === 'run' || kind === 'evaluation' || kind === 'brief') && <ProposalFromSource t={t} source={{ projectId, commitId, target }}

@@ -13,6 +13,7 @@
 | [`packages/infra`](packages/infra/README.zh.md) | 连接 Eidolon Infra 账号、为 agent 提供 `eidolon` 命令，并通过对话训练模型的 DSH 插件 |
 | [`evals/dialogue`](evals/dialogue/README.zh.md) | 由真实模型与模拟用户进行的对话，用来检查 agent 如何引导一次训练 |
 | [离线回放](evals/replay/run.mjs) | 构建 DSH 并在独立 SDK home 中安装插件后，将 `EIDOLON_LIVE_SDK` 指向该目录。从仓库根目录运行 `node eidolon/evals/replay/run.mjs --legacy` 检查旧会话、导入、引用和冲突。运行 `node eidolon/evals/replay/projects.mjs` 检查关联、目标与重启。另加 `--teacher` 回放教师示范审核和拒绝训练。均无需账号凭据 |
+| [同条件改版回放](evals/replay/iteration.mjs) | 使用上述 SDK 目录运行 `node eidolon/evals/replay/run.mjs --iteration`，检查来源运行、内部退化和更换基座被拒绝的情况。无需凭据 |
 | [站点联调](evals/live/run.mjs) | 脚本化模型用合成记录驱动 DSH SDK profile 和单次审批。显式开启计算后，在已连接的开发站点运行 |
 
 ## 开发
@@ -74,6 +75,7 @@ DSH 只有在根目录执行过 `pnpm install` 和 `pnpm run build` 之后才能
 1. 使用已连接的 `eidolon` 命令，将 `PLUGIN` 指向已安装的插件目录。缺少权重时按[预训练语言模型](packages/infra/README.zh.md#pretrained-language-models)准备。教师为 `Qwen/Qwen2.5-1.5B-Instruct`，版本 `989aa7980e4cf806f80c7fef2b1adb7bc71aa306`。学生为 `Qwen/Qwen2.5-0.5B-Instruct`，版本 `7ae557604adf67be50417f59c2c2f167def9a775`。
 2. 运行 `eidolon python eidolon/evals/live/llm/prepare.py <原始压缩包或来源目录> "$PLUGIN" <新私有目录>`，封存复测材料并在 GPU 上运行教师。要单独核对大样本规则基线，运行 `python3.13 eidolon/evals/live/llm/prepare.py --report <来源目录> <新建的评测表路径>`。评测表的 `label` 是原极性，`baseline` 是规则判断。训练表的 `label` 是教师建议，`current` 是原极性。输出放在仓库外。
 3. 运行 `node eidolon/evals/live/run.mjs --projects --compute --gpu --llm <准备好的目录>`。适配器为两种方法分别确认标注用途和训练。核对数据分区一致、运行回执独立、权重只读重载、独立评分和应用停机。脚本确认不能用作人工审核或发布授权。
+4. 需要验证私有交付时，在上一步的新实验中附加 `--delivery run-1` 或 `--delivery run-2`。脚本对指定的通过复测的模型分别申请试用、私有部署、调用和停用。它使用已连接的工作空间和真实 GPU，不能与 `--resume` 合用。中断后先核对原函数和停机回执，避免重复部署。
 
 第一版复测完成、第二版提交后若跟踪中断，关闭隔离的 SDK 主机并保留原项目目录。运行 `node eidolon/evals/live/run.mjs --projects --compute --llm <准备好的目录> --resume <原测试目录>`。脚本核对原始文件，使用独立的项目数据库副本，续查第二次调用、确认资源释放并执行独立推理和评分。恢复流程不能批准新的训练。
 

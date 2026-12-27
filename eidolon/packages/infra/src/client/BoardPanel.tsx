@@ -28,7 +28,7 @@ type Props = Copy & CanvasActions & ExplorationAction & {
   children: ReactNode; sessionId: SessionId; directory: string; request: CanvasTarget | undefined
   useResource: UseResource; prepareDraft: PrepareDraft; refresh(address: string): void; refreshProjects(): void
   detail(project: PlaygroundProject, commit: string, target: EidolonTrainingTarget, review: ErrorOrigin | undefined, close: () => void,
-    choose: (target: EidolonTrainingTarget) => void, followRun: boolean): ReactNode
+    choose: (target: EidolonTrainingTarget) => void, mode: 'history' | 'source' | 'follow'): ReactNode
 }
 
 function Version({ t, version, versions, openVersion }: Copy & Pick<CanvasActions, 'openVersion'> & {
@@ -83,8 +83,11 @@ function ReportRecord({ card, sessionId, useResource, render }: Pick<Props, 'ses
 }
 
 function detailTarget({ target }: ArtifactOccurrence, kind: ArtifactKind, requested?: EidolonTrainingTarget['focus']): EidolonTrainingTarget {
-  const focus = kind === 'run' ? (requested ?? 'experiments') : kind === 'evaluation' || kind === 'baseline' ? 'evaluation'
-    : kind === 'data' || kind === 'review' ? 'data' : 'overview'
+  if (requested || kind === 'delivery') return { ...target, focus: requested ?? 'models' }
+  let focus: EidolonTrainingTarget['focus'] = 'overview'
+  if (kind === 'run') focus = 'experiments'
+  if (kind === 'evaluation' || kind === 'baseline') focus = 'evaluation'
+  if (kind === 'data' || kind === 'review') focus = 'data'
   return { ...target, focus }
 }
 
@@ -134,7 +137,9 @@ function Board(props: Props & { visibleProjects: readonly PlaygroundProject[]; b
   }, [revoked])
   const sameRun = current?.type === 'result' && reading?.target.runId === current.address.runId
     && reading?.target.version === current.address.version
-  const followRun = sameRun && current.address.kind === 'run' && (!current.historical || reading?.target.focus === 'evaluation')
+  const internal = sameRun && current.address.kind === 'evaluation' && !current.independent
+  const followRun = internal || (sameRun && current.address.kind === 'run' && (!current.historical || reading?.target.focus === 'evaluation'))
+  const mode = sameRun && !reading?.target.plan && !reading?.target.itemId ? 'source' : 'history'
   const close = () => { view.focusOnEntry.current = true; read(null); original(false) }
   const record = (card: ResultCard, render: (completion?: string) => ReactNode) => {
     if (card.address.kind !== 'report' || card.historical) return render()
@@ -174,7 +179,7 @@ function Board(props: Props & { visibleProjects: readonly PlaygroundProject[]; b
       </div>
       {warning && <FailureNotice message={t(warning)} />}
       <div className={css.detail}>
-        {props.detail(originProject, occurrence.commitId, selection ?? detailTarget(occurrence, kind), undefined, close, choose, false)}
+        {props.detail(originProject, occurrence.commitId, selection ?? detailTarget(occurrence, kind), undefined, close, choose, 'history')}
       </div>
     </>
   }
@@ -190,10 +195,11 @@ function Board(props: Props & { visibleProjects: readonly PlaygroundProject[]; b
     {warning && <FailureNotice message={t(warning)} />}
     <div className={css.detail}>
       {props.detail(current.project, completion && !showSource ? completion : current.address.commitId, reading.target,
-        (current.address.kind === 'evaluation' || followRun) && !current.independent && sameRun
-          ? { occurrence: current.occurrence, project: current.project, ...reading === fromChat && requestedRow && { row: requestedRow } }
+        followRun
+          ? { occurrence: current.occurrence, project: current.project, kind: internal ? 'evaluation' : 'run',
+            ...reading === fromChat && requestedRow && { row: requestedRow } }
           : undefined,
-        close, target => { read({ ...reading, target }) }, followRun)}
+        close, target => { read({ ...reading, target }) }, followRun ? 'follow' : mode)}
     </div>
   </>)
   return <>

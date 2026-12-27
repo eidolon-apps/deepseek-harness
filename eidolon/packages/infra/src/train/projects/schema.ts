@@ -80,6 +80,7 @@ const asset = z.discriminatedUnion('kind', [
   z.strictObject({ ...owner, kind: z.literal('standard'), taskVersionId: taskId, decision: facts('standard') }),
   z.strictObject({ ...owner, kind: z.literal('review'), taskVersionId: taskId, decision: facts('review') }),
   z.strictObject({ ...owner, kind: z.literal('evaluation'), runId, decision: facts('evaluation') }),
+  z.strictObject({ ...owner, kind: z.literal('delivery'), runId, decision: facts('delivery') }),
   z.strictObject({ ...owner, kind: z.literal('model'), runId, volume: z.string(), path: z.string() }),
   z.strictObject({ ...owner, kind: z.literal('report'), runId, digest }),
 ])

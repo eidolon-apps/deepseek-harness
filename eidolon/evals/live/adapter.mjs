@@ -11,13 +11,20 @@ class Adapter extends LlmAdapter {
     this.host = ctx
   }
 
+  async resolveModel(provider, id, signal) {
+    if (process.env.EIDOLON_LIVE_CONTEXT === undefined) return super.resolveModel(provider, id, signal)
+    const contextWindow = Number(process.env.EIDOLON_LIVE_CONTEXT)
+    if (!Number.isSafeInteger(contextWindow) || contextWindow <= 0) throw new Error('EIDOLON_LIVE_CONTEXT must be a positive integer')
+    return { provider, id, name: id, context: { contextWindow } }
+  }
+
   async *stream({ messages, signal }) {
     signal?.throwIfAborted()
     const { tool, args, id, prompt, playground } = JSON.parse(readFileSync(process.env.EIDOLON_LIVE_STEP, 'utf8'))
     const pending = messages.slice(messages.findLastIndex(message => message.role === 'assistant') + 1)
     const matches = pending.some(message => message.role === 'user' && message.content.some(block => block.type === 'text' && block.text === (prompt ?? id)))
     if (matches && tool) {
-      if (!/^(train_(inspect|brief|baseline|run|status|errors|stop|plan|report|review|verify)|job_kill)$/u.test(tool)) throw new Error('Unexpected tool')
+      if (!/^(train_(inspect|brief|baseline|run|status|errors|stop|plan|report|review|verify|deliver)|job_kill)$/u.test(tool)) throw new Error('Unexpected tool')
       const input = JSON.stringify(args)
       yield { type: 'block-start', index: 0, blockType: 'tool-call' }
       yield { type: 'tool-call-delta', index: 0, id, name: tool, argumentsDelta: input }

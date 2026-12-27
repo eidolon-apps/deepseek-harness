@@ -68,7 +68,7 @@ const expected = read(join(folder, name))
 assertSessionFixtureVersion(name, expected)
 const bound = expected.replaceAll('{{project:1}}', a)
 const turns = teacher ? recordedTurns(bound) : projectTurns(a)
-assert.equal(turns.length, teacher ? 8 : 4)
+assert.equal(turns.length, teacher ? 9 : 4)
 const review = teacher ? teacherReview(cwd, a, turns[0].args.teacher) : undefined
 if (!recording) writeFileSync(replay, bound)
 {
@@ -135,5 +135,5 @@ if (recording) {
   assert.deepEqual(snapshot(actual, cwd), snapshot(expected, '{{cwd}}'))
 }
 console.log(recording ? 'Recorded' : 'Replayed', teacher
-  ? 'teacher review decisions, a denied training request and a restart. No compute requested.'
+  ? 'teacher review, denied training, a blocked trial and a restart. No compute requested.'
   : 'an edit and a follow-up, then rejected untargeted and stale edits. Second project unchanged.')

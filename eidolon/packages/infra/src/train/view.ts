@@ -3,13 +3,13 @@
 import { isDeepStrictEqual } from 'node:util'
 import type {
   EidolonTrainingErrors, EidolonTrainingErrorsInput, EidolonTrainingSnapshotInput,
-  EidolonTrainingProject, EidolonTrainingReport, EidolonTrainingRun,
+  EidolonTrainingProject, EidolonTrainingRun,
   EidolonTrainingRunDetail, EidolonTrainingSnapshot,
 } from '../shared/training.ts'
-import { METRICS, type Brief } from './brief.ts'
-import { TrainingError } from './error.ts'
+import { changes, type Brief } from './brief.ts'
+import { comparisonKey, trainingReport as report } from './comparison.ts'
 import { mistakes, MOST_SHOWN_ROWS, previewMistake } from './operations.ts'
-import type { Project, Run, RunResult } from './record.ts'
+import type { Project, Run } from './record.ts'
 import { learningSummary } from './teaching.ts'
 import { runStages, type Runs } from './runs.ts'
 import { report as scoreReport } from './score.ts'
@@ -21,7 +21,8 @@ function projectView(project: Project, brief: Brief, latestVersion: number, vers
   const { method, minutes } = draft
   return {
     id: project.viewId, version, latestVersion, standardVersion, versions,
-    goal: draft.goal,
+    goal: draft.goal, ...brief.basedOn !== undefined && { basedOn: brief.basedOn },
+    ...brief.sourceRun && { sourceRun: brief.sourceRun },
     ...method === undefined ? {} : { method: method.summary, gpus: method.gpus },
     ...method?.memory_gib === undefined ? {} : { memoryGiB: method.memory_gib },
     ...minutes === undefined ? {} : { minutes },
@@ -29,21 +30,10 @@ function projectView(project: Project, brief: Brief, latestVersion: number, vers
   }
 }
 
-/** Stored measure names can include the class after a dot. */
-function metricOf(stored: string): EidolonTrainingReport['metric'] {
-  const metric = METRICS.find(name => stored === name || stored.startsWith(name + '.'))
-  if (metric === undefined) throw new TrainingError('Unrecognized training metric', 'RECORD_DAMAGED')
-  return metric
-}
-
-function report({ rows, verdict, main, limits }: RunResult['acceptance']): EidolonTrainingReport {
-  const { value, errors, of } = main
-  return {
-    rows, verdict, metric: metricOf(main.name), value, errors, of,
-    limits: limits.map(limit => ({
-      isMain: limit.name === main.name, metric: metricOf(limit.name), value: limit.value, max: limit.max, verdict: limit.verdict,
-    })),
-  }
+function adjustments(before: Brief, after: Brief) {
+  const fields = ['instruction', 'lr', 'epochs', 'batch', 'rank', 'method'] as const
+  const delta = changes(before.draft, after.draft).filter(item => item.field.startsWith('method.params.'))
+  return [...new Set(delta.map(item => fields.find(key => item.field === 'method.params.' + key) ?? 'other'))]
 }
 
 function details(run: Run, item: EidolonTrainingRun, stage: EidolonTrainingRunDetail['stage']): EidolonTrainingRunDetail {
@@ -81,7 +71,7 @@ export function readTrainingView(
   const version = targetVersion ?? (runId === undefined ? latest.version : target?.version)
   const brief = briefs.find(item => item.version === version)
   if (!brief) return { state: 'mismatch' }
-  const learning = learningSummary(project, brief, target?.id)
+  const learning = learningSummary(project, brief, target?.id, input.sessionId)
   let selected: EidolonTrainingRunDetail | undefined
   const history = records.map((run): EidolonTrainingRun => {
     const { id, version, created, end } = run
@@ -92,7 +82,12 @@ export function readTrainingView(
     const item: EidolonTrainingRun = { id, version, created, status: end?.status ?? current, ...seconds === undefined ? {} : { seconds } }
     if (run === target) {
       const curve = end?.curve ?? live?.curve
-      selected = { ...details(run, item, stage), ...curve && { curve } }
+      const source = briefs.find(row => row.version === brief.basedOn)
+      selected = {
+        ...details(run, item, stage), ...curve && { curve },
+        ...source && run.version === brief.version && { adjustments: adjustments(source, brief) },
+        ...end?.result && run.version === brief.version && { comparisonKey: comparisonKey(project, brief, run) },
+      }
     }
     return item
   })

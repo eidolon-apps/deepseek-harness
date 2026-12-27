@@ -69,6 +69,8 @@ A fork uses DSH’s `inheritedEventCount` to identify inherited events. Parent e
 
 Keep the existing [TrainingTab](../../../packages/infra/src/client/TrainingTab.tsx) in its sidebar slot. One authorized artifact list per session supplies the canvas, chronological list and focused detail. Keep the existing viewer for details initially and put project management in the existing picker. Placement and any visible links convey position and origin. Training tools and native approvals control execution.
 
+**Two evaluations in one commit.** For the review classifier, internal acceptance uses teacher labels. Independent evaluation scores held-out data after reloading the weights. Even when two tool results share a project commit, the assessment identified by each message determines the card, its position and the return link. The original acceptance result remains accessible when the independent evaluation precedes a request for training results in Chat. Repeated views of the same result still share a card.
+
 | Interaction | Available mechanism | Eidolon responsibility |
 | --- | --- | --- |
 | Fit, zoom and rearrange | [Public primitives](../../../../packages/client/ui-primitives/src/client/index.ts) export [ZoomControls](../../../../packages/client/ui-primitives/src/client/ZoomControls.tsx), menus and buttons. The sidebar expands the entire tab | Fit the bounds of visible cards. Keep positions in canvas coordinates. Drag a header to move its card or the background to pan. Keep scrolling, selection and buttons inside a card independent |
@@ -111,6 +113,14 @@ The [demo at 00:17 through 00:47](../../references/monostate/demo/README.md#time
    A [task report](../../../packages/infra/src/client/BoardPanel.tsx) can resolve a completion from the linked project’s published history. It needs a unique match for the task, version and run. The launch message retains its return path without a fabricated conversation event. Training details keep the selected loss sample by optimizer step until the user resumes following the latest value.
 3. **Finish.** Published reports and models become independent Artifacts available from the run on its originating canvas. Only that session gets them automatically. When completion has no message of its own, label the actual destination as the launch or status query. Only actual tool results or sent references add conversation positions. Plain background text creates no card. If project publication survives a missing session result, retain the project record and use an authorized status query for a new entry. Never fabricate the original message or resubmit training.
 4. **Disconnect.** Discard old subscriptions and late responses by connection generation and session. Reconcile receipts on reconnect. Show unknown acceptance or termination as pending verification. Replay, switching, closing and restoring a canvas cannot submit, stop or deploy anything.
+
+### Comparable runs and delivery
+
+[Run comparison](../../../packages/infra/src/train/comparison.ts) resolves the recorded brief and baseline for a completed run. When a revision names its source run, saving and launching check data and partition digests, code, task conditions, teacher, base model and evaluation rules. Chat and canvas use [one decision](../../../packages/infra/src/shared/comparison.ts). Deltas require matching projects, conditions, measures and denominators. If either reload is missing, only internal scores are comparable. Local registration and a site receipt are separate. Checking alone cannot confirm acceptance.
+
+[The delivery tool](../../../packages/infra/src/train/delivery.ts) checks the original training Session, project revision, run, site, weights and inputs for a single approval. It records the request as a project asset version before dispatch. With no verifiable receipt, the UI retains an unknown state and allows only a stop request. Confirmed cancellation before submission, release or shutdown permits a new request. Evaluation, trial, deployment, invocation and stopping have separate records.
+
+[The location projection](../../../packages/infra/src/train/artifacts.ts) uses `stateVersion: 4` to rebuild delivery cards and message positions from native tool results. Replay makes no site calls. Each card retains its own observation. [The model view](../../../packages/infra/src/client/ModelDelivery.tsx) rereads the currently authorized record and distinguishes historical receipts from subsequent stops. Project delivery records carry summaries. Read individual inputs and predictions in the original Session.
 
 <a id="checks"></a>
 ## Acceptance criteria

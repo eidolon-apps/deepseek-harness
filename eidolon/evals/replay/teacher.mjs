@@ -66,8 +66,10 @@ export function teacherReview(cwd, projectId, teacher) {
         assert.match(text, /sampledDisagreements out of sampleSize/u)
         assert.match(text, /Never claim human review/u)
       }
-      assert(results[7].message.isError)
-      assert.match(results[7].message.content[0].text, /no run "run-1"/u)
+      for (const index of [7, 8]) {
+        assert(results[index].message.isError)
+        assert.match(results[index].message.content[0].text, /no run "run-1"/u)
+      }
     },
   }
 }

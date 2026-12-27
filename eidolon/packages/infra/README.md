@@ -84,6 +84,7 @@ The `eidolon-training` skill guides the agent on when to suggest training. These
 | `train_status` | Reports versions, runs, and results |
 | `train_errors` | Shows self-test mistakes. Pass up to ten source record numbers in `rows` to return only those mistakes, numbered from one after the header |
 | `train_stop` | Stops a run |
+| `train_deliver` | Request a trial, private deployment, invocation or stop for a built-in single-GPU student that passed independent evaluation |
 
 The plugin checks each version before submission.
 
@@ -142,6 +143,17 @@ The training card shows confirmed stages. Measured steps and batch cross-entropy
 
 In the experiment details, use the sample slider to inspect an earlier step. The selection stays in place when samples arrive. Return to the latest step to resume following. The plot shows batch cross-entropy against optimizer steps with up to 64 samples.
 
+<a id="iteration"></a>
+### From errors to a model trial
+
+1. Select self-test errors and ask for causes or an improvement plan. Preview the draft before sending. Discuss one testable change, such as distinguishing praise for the product from praise for something else. Keep the examples in the self-test set.
+2. Prepare a revision from the original experiment. Ask the agent to identify the run with `preserve_from_run` in `train_brief`. The host refuses to save a controlled comparison if data, partitions, training code, base, teacher, baseline or evaluation conditions changed. Review the brief, then approve label use and training separately. After local registration, wait for site acceptance. If submission is uncertain, check the original run. Request another attempt only after a confirmed stop.
+3. Compare experiments in the evaluation view. Read self-test and internal scores first. Request independent evaluation for each run to compare whole-record errors and critical false positives. Keep the current version if errors increase. Reusing the same holdout checks for regressions. Reserve fresh independent data before release.
+4. In the original training Session, open a model that passed independent evaluation or try the reference version. Enter one new input per line, 1 to 10 lines per request. Each line may contain up to 512 characters and must fit the model's token limit. Preview the trial, check the run and inputs, then add it to the draft. After sending, approve compute separately. A trial returns predictions in order and stops the temporary function.
+5. Preview a private deployment of a Modal function named `classify` in the connected workspace. The first call must return predictions for the expected weights before the host reports success. Each call uses an independent single-GPU container. Invoking or stopping the function requires fresh approval. Stopping affects all callers in this workspace and retains weights and history. If the outcome is unknown, check and stop the function first. Historical receipts only describe their own operation.
+
+This workspace-only classifier has no public URL, managed chat endpoint or production traffic switch.
+
 Custom clients call `eidolonTraining.projects({ sessionId })` with the bound session. Use `manageProject` for explicit creation or changes to that session’s links, `followProjects` to observe directory changes and `history` to list published versions. Pass session and project IDs to `snapshot` with an optional historical `commitId`. Include the original project identity when querying old runs. Denied requests expose no project content.
 
 Owner clients can check choices with `eidolonBoard.preview` in a bound main Session. Use `board` and `followBoard` to read and watch proposals and placements. `saveProposal` and `saveLayout` use the SQLite storage domain described above. Read again on conflict. After Session recovery, `artifacts` returns authorized result locations. Manual saves add no messages, publish no project version and approve no compute.
@@ -162,6 +174,8 @@ Owner clients can check choices with `eidolonBoard.preview` in a bound main Sess
 | Training excerpts with teacher and reference labels | DSH approval clients that receive localized prompts | During a review. The approval reason in the session records a summary and row IDs. Protect the local table and verification file like the original material |
 | Sample row numbers and excerpts of training inputs and both labels | Authenticated owner client | When expanding the sample in the side pane. Collapsing it hides the excerpts |
 | Original acceptance inputs, sealed inputs, predictions, baseline and answers | Connected Eidolon Infra workspace | After separate evaluation approval, the GPU receives inputs alone. The CPU scorer receives predictions, baseline and answers |
+| Trial inputs, run and operation | DSH draft, Session and conversation model | Remove the draft before sending to withhold inputs. Sending shares them with the model. Approval cards show inputs. Declining compute retains the sent message |
+| New inputs, student settings and weight identifier | Connected Eidolon Infra workspace | After separate approval for a trial, deployment or invocation. The Session and conversation model receive predictions. The project records the action, digests and status. Stopping retains sent inputs and results |
 | Public repository, revision and file names | Hugging Face and, if selected for worker downloads, HF Mirror | Only when staging a model. The connected workspace receives either the files or a list of assets with their sizes and digests |
 | The rows that the brief names, the class names, and the training code. Self-test and acceptance rows go without their answers | Eidolon Infra | After the user confirms the card of a run |
 | Complete files for the selected data or baseline report, their digests and column settings | The connected Eidolon Infra workspace | After confirmation for this item version |

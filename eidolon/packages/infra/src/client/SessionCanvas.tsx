@@ -13,7 +13,7 @@ import css from './Canvas.module.css'
 
 const titles = {
   proposal: 'canvasProposal', plan: 'canvasPlan', brief: 'trainingGoal', report: 'canvasReport', review: 'canvasReview',
-  run: 'canvasRun', evaluation: 'canvasScore', baseline: 'baselineReport', data: 'canvasData',
+  run: 'canvasRun', evaluation: 'canvasScore', baseline: 'baselineReport', data: 'canvasData', delivery: 'artifactDelivery',
 } as const
 type Position = ReturnType<typeof arrange>[number]
 type Movement = { id: string; placement: Placement }
@@ -263,8 +263,10 @@ export function SessionCanvas({ t, layout, focus, cards, change, body, version, 
           const top = y * zoom + gap
           const { kind } = card.address
           const title = t(card.type === 'result' && card.independent ? 'independentAssessment' : titles[kind])
-          const Icon = kind === 'run' ? IconGaugeOutlineRegular : kind === 'evaluation' || kind === 'baseline'
-            ? IconCompareSplitOutlineRegular : kind === 'data' || kind === 'report' ? IconLayersOutlineRegular : IconListPenOutlineRegular
+          let Icon = IconListPenOutlineRegular
+          if (kind === 'run') Icon = IconGaugeOutlineRegular
+          if (kind === 'evaluation' || kind === 'baseline') Icon = IconCompareSplitOutlineRegular
+          if (kind === 'data' || kind === 'report' || kind === 'delivery') Icon = IconLayersOutlineRegular
           const nearby = id === selected || visible.has(id) || typeof IntersectionObserver === 'undefined'
           return <article key={id} data-position={id} data-overview={overview} ref={id === selected ? active : undefined}
             aria-label={title} className={css.card} data-selected={id === selected} data-list={list}

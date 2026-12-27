@@ -36,6 +36,22 @@
   overflow-wrap: anywhere;
 }
 
+.predictions {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.predictions summary {
+  cursor: pointer;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.predictions ol {
+  list-style: decimal outside;
+  margin-block: 6px;
+  padding-inline-start: 2em;
+}
+
 .version {
   color: var(--dsw-alias-label-secondary);
   font-variant-numeric: tabular-nums;

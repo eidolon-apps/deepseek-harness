@@ -132,12 +132,13 @@ export class ProjectHistory {
         if (asset.kind === 'baseline') this.baseline = id
         else if (asset.kind === 'review') {
           if (this.briefs.get(asset.decision.version) !== asset.taskVersionId) damaged()
-        } else if (asset.kind === 'evaluation') {
+        } else if (asset.kind === 'evaluation' || asset.kind === 'delivery') {
           if (this.runs.get(asset.decision.run) !== asset.runId) damaged()
           const run = this.owned(this.domain.table('runs'), asset.runId)
           if (run.request.kind !== 'run' || this.briefs.get(asset.decision.version) !== run.taskVersionId) damaged()
           const terminal = this.owned(this.domain.table('run_events'), required(this.last.get(asset.runId))).receipt
           if (terminal.kind !== 'end' || terminal.status !== 'done') damaged()
+          if (asset.kind === 'delivery' && asset.decision.weights !== terminal.result?.model.verification?.weights) damaged()
         }
         else if (asset.kind !== 'standard' || this.tasks.get(asset.decision.id) !== asset.taskVersionId) damaged()
         this.entries.push(asset.decision)
@@ -208,6 +209,7 @@ export class ProjectHistory {
     for (const raw of entries) {
       const value = entry.parse(raw)
       const receipt = value.kind === 'submitted' || value.kind === 'end' || value.kind === 'report-end'
+        || (value.kind === 'delivery' && value.state !== 'unknown')
       if (receipt !== receiptOnly) throw new ProjectStoreError('PROJECT_UNLINKED')
       const change = await this.write(value, sessionId, operationId)
       if (change) {
@@ -248,6 +250,11 @@ export class ProjectHistory {
       case 'review': {
         const taskVersionId = required(this.briefs.get(value.version))
         return { table: 'asset_versions', id: await this.insert('asset_versions', { projectId, kind: 'review', taskVersionId, decision: value }) }
+      }
+      case 'delivery': {
+        const runId = required(this.runs.get(value.run))
+        if (this.owned(this.domain.table('runs'), runId).sessionId !== sessionId) throw new ProjectStoreError('PROJECT_UNLINKED')
+        return { table: 'asset_versions', id: await this.insert('asset_versions', { projectId, kind: 'delivery', runId, decision: value }) }
       }
       case 'evaluation': {
         const runId = required(this.runs.get(value.run))

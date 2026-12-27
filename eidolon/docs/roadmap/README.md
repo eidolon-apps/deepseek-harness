@@ -14,7 +14,7 @@ In [current progress](../README.md#implementation), P0 through P3 cover foundati
 
 - [Monostate screens and video](#evidence)
 - [Ownership and dependencies](#stages)
-- [A0 through A4 observations](#observed)
+- [A0 through A5 observations](#observed)
 - [Acceptance for both entry points](#paths)
 - [One conversation from start to finish](#walkthrough)
 - [Release and rollback](#release)
@@ -51,7 +51,7 @@ Work on `eidolon_dev`, primarily in `eidolon/`. The coordinator owns [product se
 | A5 · C3 and further coverage | Run comparable trials and new scenario adaptation in parallel. Check sample units and scores for extraction, retrieval or temporal tasks. Stage [additional methods](../capabilities/README.md#methods), batch and service delivery | Keep inputs, counterexamples, reload and regression evidence for each combination. Verify batch retry. With separate authorization check private endpoint invocation, rollback and release. Extend C4 coverage per scenario |
 
 <a id="observed"></a>
-### A0 through A4 observations
+### A0 through A5 observations
 
 | Path | Observations and limits |
 | --- | --- |
@@ -77,8 +77,14 @@ Work on `eidolon_dev`, primarily in `eidolon/`. The coordinator owns [product se
 | Live curve and multiple cards | Fifteen distinct progress readings on one run card matched the final series. At 30, 121, 347 and 407 seconds, the browser showed steps 46, 676, 2,341 and 2,794 respectively. The run retained 64 samples. A selection at step 46 remained in place while the worker reached step 1,081. During training, 13 separate proposals and four results made 17 cards in the same session. Acceptance and independent evaluation brought the total to 19. No proposal was executed |
 | Independent reload and regression | Identical weights reproduced 2,437 internal predictions. On 1,000 sealed reviews with original polarities, total errors fell from 257 to 50. False positives on 500 negatives increased from 32 to 40 within the prior limit of 50. This sample alone cannot establish readiness for release. The report, teacher, training and verification receipts showed stopped with zero active tasks. Nothing was deployed |
 | Reopening and following up across pages in Chrome | The updated UI reopened the original run. The report showed 4,148/16,000. Fitting four columns at 52% kept all 19 cards visible on desktop. The selected training card stayed in view at 390 pixels and back on desktop. A draft included previewed excerpts from self-test errors on different pages, source rows 82 and 2,878. After a reload the agent sent the question and the model explained the irony and contrast. Each reference opened its own row and the canvas returned to the same question. No retraining took place |
+| From errors to revision two | Only the classification instruction changed. Code, data splits, base model and training settings stayed fixed. Two attempts returned no successful training result. The site confirmed shutdown. The original Session resumed tracking the third attempt without resubmission. The site recorded 766 seconds, 2,794 steps and 64 loss samples. Self-test errors rose from 66/2,390 to 73/2,390. Row 2,878 changed to correct and row 82 stayed wrong. Internal acceptance errors fell from 91/2,437 to 86/2,437 |
+| Identical held-out inputs | The original Web Session requested separate approval for revision two. Reloading its weights reproduced all 2,437 acceptance predictions. Both evaluations used identical inputs, answers, baseline and limit. Errors fell from 50 to 48 per 1,000 with eight corrections and six new mistakes. False positives fell from 40 to 36 per 500 negative reviews, above the rule baseline of 32 and within the limit of 50. The comparison recommends holding the replacement. Selection based on this result needs a fresh sample before release |
+| Identical trial inputs | The DSH SDK resumed both runs in an isolated copy of the original Session and project database. A script separately approved two live trials. Both versions classified the synthetic English reviews about a good-looking printer that jams and a product that exceeded expectations for a year as negative and positive respectively. Each used its verified weights and released its temporary function. Trials leave evaluation scores unchanged and do not establish improvement. An earlier configuration load failed. Shutdown was verified before fixing the issue and retrying |
+| Private deployment and shutdown | The same SDK copy requested separate approvals to deploy, invoke and stop revision two. Its workspace-private `classify` function reproduced both trial outputs on first use. A third synthetic English review about a good idea that broke after an hour returned negative. Invocation and shutdown matched the deployed function name and weights. The original connection confirmed that all three apps across two trials and one deployment stopped with zero active tasks. No HTTP address was exposed or production traffic switched |
+| Delivery review in Chrome | Reopened the SDK copy with the updated plugin. Both desktop and 390-pixel views showed four denominators and deltas, a recommendation to keep the existing model and a working revision-one trial panel. The original message expanded predictions in order. The stop message opened the stopped card. Previewing and cancelling a two-input draft triggered no new call. A script drove delivery and individual approvals. The browser copy had no conversational model configured |
+| Evaluation links in both directions | Independent evaluation preceded the training status query at the same project commit. Reopening the Session copy yielded 32 cards. Revision two’s internal acceptance link selected 86/2,437. Its independent evaluation link selected 48/1,000 and 36/500. Returning to Chat from each card focused its own message. Four historical actions retained prediction disclosures. The shutdown receipt had none |
 
-**Next.** Continue A4 with browser checks of paginated history, site changes during revocation and recovery of interrupted training. Review critical false positives before expanding the comparison. A5 separately tests trials under equal conditions, batch processing and private endpoint rollback.
+**Next.** A4 still needs live checks for paged history, site changes and concurrent access revocation. A5 needs a single Web Session covering natural-language trial through shutdown, followed by side-by-side trials, file batch retries, managed endpoints and traffic rollback. Expand to other Sessions and training methods after separate checks of permissions, reloading and regressions.
 
 ### A2 interactions and A3 integration checks
 

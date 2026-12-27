@@ -88,7 +88,7 @@ export function sourceFacts(
   const run = last.kind === 'submitted' || last.kind === 'end'
     ? entries.find(entry => entry.kind === 'run' && entry.id === last.id) : undefined
   const version = last.kind === 'brief' ? last.brief.version
-    : last.kind === 'run' || last.kind === 'review' || last.kind === 'evaluation' ? last.version
+    : last.kind === 'run' || last.kind === 'review' || last.kind === 'evaluation' || last.kind === 'delivery' ? last.version
     : run?.kind === 'run' ? run.version : undefined
   const task = entries.find(entry => entry.kind === 'brief' && entry.brief.version === version)
   if (task?.kind !== 'brief') return { title }
