@@ -56,7 +56,9 @@ export function proposalMention(text: string) {
   const matches = text.matchAll(/^(\[proposal:|eidolonProposal=)([a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12})(\]?)$/gmu)
   const first = matches.next().value
   if (!first || !matches.next().done || (first[1] === '[proposal:') !== (first[3] === ']')) return
-  return { start: first.index, end: first.index + first[0].length, versionId: first[2] as ProposalVersionId }
+  const end = first.index + first[0].length
+  const request = text.startsWith('\n[revise-proposal]\n', end) ? '\n[revise-proposal]' : ''
+  return { start: first.index, end: end + request.length, versionId: first[2] as ProposalVersionId, ...request && { revise: true } }
 }
 
 /** @param text - user text including ordinary DSH Markdown quotes. @returns one candidate, pending Session verification. */

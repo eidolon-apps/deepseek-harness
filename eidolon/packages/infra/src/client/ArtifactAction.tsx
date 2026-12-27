@@ -7,6 +7,7 @@ import {
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { ArtifactKind, ArtifactOccurrence } from '../shared/artifacts.ts'
 import { RESULT_NODE } from './artifact-navigation.ts'
+import type { MarkedRow } from './feedback.ts'
 import type { NS } from './locales.ts'
 import css from './Chat.module.css'
 
@@ -44,7 +45,7 @@ export const artifactAction: ConversationNodeDefinitionInput<null> = {
 
 /** The board rechecks Session and project membership before revealing a record. */
 export interface ArtifactActionInjected {
-  openArtifact(occurrence: ArtifactOccurrence, kind: ArtifactKind): void
+  openArtifact(occurrence: ArtifactOccurrence, kind: ArtifactKind, error?: MarkedRow): void
 }
 
 const entries = {

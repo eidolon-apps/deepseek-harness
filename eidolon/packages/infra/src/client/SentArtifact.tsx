@@ -4,10 +4,12 @@ import { Button, QuotePreview, Tag } from '@deepseek-ai/dsh-client-ui-primitives
 import type { InjectFace, PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { artifactMention, artifactReference, proposalMention, type ArtifactCitation } from '../shared/artifacts.ts'
 import type { ProposalVersionId } from '../shared/board.ts'
+import { errorSelection } from './ErrorReference.ts'
 import type { ArtifactActionInjected } from './ArtifactAction.tsx'
 import { artifactAddress, boardAddress } from './canvas.ts'
 import { directoryAddress } from './projects.ts'
 import type { NS } from './locales.ts'
+import css from './Chat.module.css'
 
 /** Sent references share the same renderer, independent of the input codec. */
 export const SENT = 'eidolon-reference'
@@ -54,7 +56,9 @@ export function SentArtifact(props: Props) {
   if ('versionId' in data) return interactive && data.citation
     ? <Proposal {...props} versionId={data.versionId} citation={data.citation} />
     : <Tag tone="neutral">{t('artifactProposal')}</Tag>
-  const body = raw.split(/\r?\n> /u).slice(1).join('\n')
+  const lines = raw.split(/\r?\n> /u).slice(1)
+  const preview = errorSelection(lines[0] ?? '') ? lines.slice(1) : lines
+  const body = preview.join('\n')
   return <>
     {body && <QuotePreview text={body} />}
     {interactive && data.citation
@@ -74,7 +78,7 @@ function Proposal({ sessionId, versionId, citation, useResource, t, openProposal
   </Button>
 }
 
-function Result({ sessionId, token, citation, useResource, t, openArtifact }: Props & {
+function Result({ sessionId, token, citation, useResource, t, openArtifact, raw }: Props & {
   token: string; citation: ArtifactCitation
 }) {
   const directory = useResource<'eidolon-projects'>(directoryAddress(sessionId))
@@ -87,5 +91,16 @@ function Result({ sessionId, token, citation, useResource, t, openArtifact }: Pr
     && project.linkedSessionIds.includes(sessionId))) return <Tag tone="neutral">{t('artifactSource')}</Tag>
   const kind = entry.kinds.find(value => artifactReference(entry, value) === token)
   if (!kind) return <Tag tone="neutral">{t('artifactSource')}</Tag>
+  const line = raw.split(/\r?\n> /u, 2)[1]
+  if (line?.startsWith('[self-test:')) {
+    const hint = errorSelection(line)
+    if (!hint || (kind !== 'evaluation' && kind !== 'run') || !entry.target.runId || (kind === 'evaluation' && entry.assessment === 'independent')) {
+      return <Tag tone="neutral">{t('errorExpired')}</Tag>
+    }
+    return <span className={css.actions}>{hint.selected.map(item => <Button key={item.row} size="sm" variant="outline"
+      onClick={() => { openArtifact(entry, kind, item) }}>
+      {t('errorLink', { version: entry.target.version, row: item.row })}
+    </Button>)}</span>
+  }
   return <Button size="sm" variant="outline" onClick={() => { openArtifact(entry, kind) }}>{t('artifactSource')}</Button>
 }

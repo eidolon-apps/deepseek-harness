@@ -18,3 +18,16 @@ export function currentBinding(ctx: Context, sessionId: SessionId) {
   if (!session || session.removed || session.openState !== 'open' || session.sessionId !== sessionId) return
   return binding
 }
+
+/**
+ * Leave the fullscreen sidebar after Chat accepted a navigation or draft. DSH collapses automatic fullscreen and restores a manual split.
+ * @param ctx - the current client scope.
+ * @param sessionId - the Session that accepted the action.
+ * @returns whether the panel was covering Chat, so the caller can avoid forcing a virtual keyboard.
+ */
+export function showConversation(ctx: Context, sessionId: SessionId): boolean {
+  const panel = ctx.sidebarRight
+  if (panel.mounted.getSnapshot() !== sessionId || !panel.isFullscreen()) return false
+  panel.exitFullscreen()
+  return true
+}

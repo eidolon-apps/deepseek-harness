@@ -50,6 +50,8 @@ Open **Train & evaluate** in an empty conversation or open Playground in the sid
 
 Choose **Save plan** to keep a version. Review the objective, locked choices and missing requirements, then select **Save to session**. The plan appears on this Session’s canvas. **Edit plan** requires confirmation to change a locked choice. **Try another method** keeps the original plan or experiment intact. Saving neither sends a request to the model nor starts a job.
 
+Choose **Ask AI to edit**, describe the changes in the chat draft and send it. The agent suggests edits to the version attached to that message. Use **Preview AI edits** to inspect the differences and explicitly confirm changes to locked fields. Cancel leaves the version unchanged. Saving adds a version to this session. If another window has saved a newer version, keep your input as a separate plan or request edits from the latest version.
+
 | What you need | How to get it |
 | --- | --- |
 | Evaluation criteria | Use `train_plan` to record the goal, unit, criteria and selected tasks. Use `train_report` to save the criteria for one task without submitting data |
@@ -126,11 +128,13 @@ Choose **Quote** or **Add to draft** on a plan. Review the preview, add it to th
 
 Choose **View sample excerpts** on the latest brief of a linked project to compare teacher and reference labels. The pane requests up to three training excerpts only when expanded. Recheck the source if the link is revoked, the project revision changes or the original table cannot be verified. Viewing excerpts leaves them out of the conversation and grants no permission to use the labels.
 
-Choose **Review self-test errors** on a completed run to request up to ten mistakes per page. This requires the original project directory and matching local order, result and unchanged in-project data table. The workspace refuses linked files. Older runs without a local fingerprint retain their summaries.
+Open the evaluation from a completed training card, the completed result from a launch record or the details of internal acceptance. **Review self-test errors** loads up to 10 records per page. Keep the original project directory, local order, result and unchanged table. The workspace rejects linked files. Older runs without a local digest and independent evaluations provide summaries only.
 
-Select mistakes, write a suggestion and check **Draft preview**. **Add to chat draft** rechecks the selection and appends the suggestion, run ID, brief version and record numbers to the current Session’s draft. It leaves out example text. Edit and send the draft yourself. This action leaves the data and brief unchanged. A revised brief still needs a separate confirmation card before training.
+Select errors and enter a question. **Draft preview** identifies the brief version, run and source records by default. To discuss their contents, verify permission to share, then choose **Include selected input excerpts, references and model predictions**. **Add to chat draft** and sending both check the original records. If verification fails, remove the reference to send the remaining text. The sent reference opens the original row and **Show in chat** returns to the question. References request discussion only. Legacy correction feedback appends suggestions and record numbers to the draft. Both paths leave data and training unchanged.
 
 Use **Refresh** to reread the summary. The visible tab also refreshes on reconnection and training job changes in this Session. **No live progress** means the Host cannot confirm whether the run ended. Reading never starts or resumes training. **×** stops tab updates and leaves jobs and approvals unchanged.
+
+The training card shows confirmed stages. Measured steps and batch cross-entropy appear when reported by the program. A short job may first show samples during acceptance. Use acceptance and independent evaluation to judge quality. A falling loss does not establish acceptance.
 
 Custom clients call `eidolonTraining.projects({ sessionId })` with the bound session. Use `manageProject` for explicit creation or changes to that session’s links, `followProjects` to observe directory changes and `history` to list published versions. Pass session and project IDs to `snapshot` with an optional historical `commitId`. Include the original project identity when querying old runs. Denied requests expose no project content.
 
@@ -142,10 +146,11 @@ Owner clients can check choices with `eidolonBoard.preview` in a bound main Sess
 | --- | --- | --- |
 | Workspace, session and project IDs, selected revisions, project titles, link actions, run IDs or page offsets | Connected DSH Host | Queries, subscriptions, project creation, link changes or checking selected records |
 | Selections, material descriptions, locks, source versions, placements and result locations | Connected DSH host and authorized owner clients | Preview, read, save or watch through `eidolonBoard`. Saving sends nothing to the model or Infra |
-| The plan version reference, previewed summary, choices, locks, requirements and your question | The chat model configured in DSH | When you send the message containing the reference |
+| Plan version reference, previewed summary, selections, locks, requirements, requested changes and question | Chat model configured in DSH | When sending the message with its reference |
 | Project names, linked session IDs, goals and methods as written, versions, row counts, resource limits, run status and aggregate metrics | Authenticated DSH owner client, possibly on another device | Subscribing to projects or inspecting authorized details. Local files also require a verified working directory |
 | Plan text, task versions, selections, file names, column names, report counts, digests and Infra artifact locations | The same owner’s client | When the tab reads a plan or report |
-| Self-test mistake count and source record numbers, input, expected answer, prediction and optional confidence. Long text is shortened | The same owner’s client | Only when reviewing mistakes or rechecking selected pages before adding a draft |
+| Self-test error count, record numbers, input, reference, prediction and optional confidence. Long text is truncated | Clients of the same owner | Viewing errors or checking selected pages before adding or sending |
+| Brief version, run, record numbers, question and any selected excerpts, references and predictions | Local DSH draft, then the session log and chat model on send | Removing a draft reference leaves sent messages intact |
 | Texts, instructions and allowed labels for the language model, or texts and labeled examples for the seed classifier | Connected Eidolon Infra workspace | When running the selected teacher. The reference column and held-out materials stay out of the teacher request |
 | Training excerpts with teacher and reference labels | DSH approval clients that receive localized prompts | During a review. The approval reason in the session records a summary and row IDs. Protect the local table and verification file like the original material |
 | Sample row numbers and excerpts of training inputs and both labels | Authenticated owner client | When expanding the sample in the side pane. Collapsing it hides the excerpts |

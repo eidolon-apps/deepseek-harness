@@ -9,6 +9,7 @@ import { IconGaugeOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/c
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
 import trainingRemote from '@eidolon-apps/dsh-infra/remote'
+import { errorSource } from './ErrorReference.ts'
 import { ErrorPages, feedbackFor } from './feedback.ts'
 import { draftFor } from './draft.ts'
 import { ExplorationDrafts } from './exploration-draft.ts'
@@ -19,6 +20,7 @@ import { ArtifactAction, artifactAction, type ArtifactActionInjected } from './A
 import { RESULT_NODE } from './artifact-navigation.ts'
 import { referenceRule, SENT, SentArtifact, type SentArtifactInjected } from './SentArtifact.tsx'
 import { canvasFor, openArtifact, openProposal, registerCanvas } from './canvas.ts'
+import { ProposalSuggestion, REVISION_NODE, revisionAction, type RevisionActions } from './ProposalSuggestion.tsx'
 import { proposalSource } from './ProposalReference.ts'
 import { TrainingTab, TrainingTitle, type TrainingInjected } from './TrainingTab.tsx'
 import { en, NS, zh } from './locales.ts'
@@ -129,13 +131,22 @@ function register(ctx: Context, connection: ConnectionHandle): void {
   }, TrainingTitle)), 'eidolon: training title')
   ctx.inject(['uiConversation', 'sidebarRight', 'slots'], scope => {
     const sidebar = scope.sidebarRight
+    scope.effect(() => scope.inputTriggers.registerSource(errorSource(scope)), 'eidolon: self-test reference serializer')
     scope.effect(() => scope.inputTriggers.registerSource(projectSource(scope)), 'eidolon: project reference serializer')
     scope.effect(() => scope.inputTriggers.registerSource(proposalSource(scope)), 'eidolon: proposal reference serializer')
+    scope.effect(() => scope.uiConversation.events.register(revisionAction), 'eidolon: suggested revisions')
+    scope.effect(() => scope.slots.inject('conversation.chat.node', () => scope.slots.register({
+      name: 'conversation.chat.node', key: REVISION_NODE, locale: NS,
+      inject: (sessionId): RevisionActions => ({
+        beginExploration: () => exploration.open(sessionId),
+        openProposal: (version, citation) => { openProposal(scope, sessionId, version.versionId, citation) },
+      }),
+    }, ProposalSuggestion)), 'eidolon: review suggested revisions')
     scope.effect(() => scope.uiConversation.userText.register(referenceRule), 'eidolon: sent board references')
     scope.effect(() => scope.slots.inject('conversation.user.text.node', () => scope.slots.register({
       name: 'conversation.user.text.node', key: SENT, locale: NS,
       inject: (sessionId): SentArtifactInjected => ({
-        openArtifact: (record, kind) => { openArtifact(scope, sessionId, record, kind) },
+        openArtifact: (record, kind, error) => { openArtifact(scope, sessionId, record, kind, error) },
         openProposal: (version, citation) => { openProposal(scope, sessionId, version, citation) },
       }),
     }, SentArtifact)), 'eidolon: sent board reference controls')

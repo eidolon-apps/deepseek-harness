@@ -223,6 +223,13 @@
   padding: 10px 0;
 }
 
+.example[aria-current] {
+  outline: 2px solid var(--dsw-alias-state-business-primary);
+  outline-offset: -2px;
+  border-radius: var(--dsw-radius-md);
+  padding-inline: 8px;
+}
+
 .example + .example {
   border-top: 0.5px solid var(--dsw-alias-border-l3);
 }

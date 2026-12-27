@@ -1,5 +1,5 @@
 /** Session workspace for training records and user-authored draft feedback. */
-import { useId, useState } from 'react'
+import { type ComponentProps, useEffect, useId, useState } from 'react'
 import {
   Button, FailureNotice, IconChevronDownOutlineRegular, IconGaugeOutlineRegular, IconLoadingOutlineRegular,
   IconRefreshOutlineRegular, Menu, SegmentedTabs, Tag, type SegmentedTab, type TagTone,
@@ -12,12 +12,15 @@ import type {} from '@deepseek-ai/dsh-working-directory/types'
 import { DraftReview, StartMenu, Starters, Preferences, type StarterHint } from './Playground.tsx'
 import { Plan } from './Plan.tsx'
 import { Scores } from './Scores.tsx'
+import { TrainingLoss } from './TrainingLoss.tsx'
 import { Comparison, EvaluationSummary, Learning, ModelRecord } from './Learning.tsx'
 import { ReportReference } from './ReportReference.tsx'
-import { reviewAddress } from './projects.ts'
+import { historyAddress, reviewAddress } from './projects.ts'
+import { completedRun } from './ErrorReference.ts'
 import type { PrepareDraft } from './draft.ts'
 import type { ExplorationAction } from './exploration-draft.ts'
 import type { NS } from './locales.ts'
+import type { ErrorOrigin } from './feedback.ts'
 import { ErrorReview, type ReviewActions } from './ErrorReview.tsx'
 import { ProjectBrowser } from './ProjectBrowser.tsx'
 import { BoardPanel } from './BoardPanel.tsx'
@@ -77,6 +80,8 @@ function Progress({ run, t }: Copy & { run: EidolonTrainingRunDetail }) {
       {showStage && <span>{t(stage === 'acceptance' ? 'evaluating' : stage)}</span>}
       {seconds !== undefined && <span>{t('elapsed', { count: seconds })}</span>}
     </div>
+    {run.curve && <TrainingLoss t={t} curve={run.curve} />}
+    {!run.curve && status === 'done' && <div className={css.label}>{t('trainingNoSamples')}</div>}
     {status === 'active' && <div>{t('activeHint')}</div>}
     {status === 'pending' && stage !== 'unreachable' && <div className={css.label}>{t('pendingHint')}</div>}
     {stage === 'unreachable' && <FailureNotice message={t('unreachable')} role="status" />}
@@ -136,9 +141,11 @@ export function TrainingTab({ useTabInfo, useProjection, ...props }: Props) {
     return <TrainingWorkspace key={key} {...props} directory={scope} initial={initial} />
   }
   return <BoardPanel key={key} {...props} directory={scope} request={request}
-    detail={(project, commitId, target, allowSelfTest, close, choose) =>
-      <RecordView {...props} directory={scope} project={project} commitId={commitId} allowSelfTest={allowSelfTest}
-        target={target} current={close} choose={choose} />}>
+    detail={(project, commitId, target, reviewSource, close, choose, followRun) => {
+      const record = { ...props, directory: scope, project, commitId, target, current: close, choose, followRun }
+      return followRun && reviewSource ? <RunRecord key={commitId} {...record} reviewSource={reviewSource} />
+        : <RecordView {...record} reviewSource={reviewSource} />
+    }}>
     <TrainingWorkspace {...props} directory={scope} initial={undefined} />
   </BoardPanel>
 }
@@ -170,16 +177,30 @@ function Mismatch({ t, current, planVersion }: Copy & { current(): void; planVer
 }
 
 /** Resolve the matching brief and run together. Never fall back across projects or versions. */
+function RunRecord(props: ComponentProps<typeof RecordView> & { reviewSource: ErrorOrigin }) {
+  const { sessionId, reviewSource, useResource, t } = props
+  const [pinned, pin] = useState<string>()
+  const address = pinned ?? historyAddress(sessionId, reviewSource.project)
+  const history = useResource<'eidolon-history'>(address)
+  const end = history.status === 'live' ? completedRun(reviewSource.occurrence, history.value) : undefined
+  useEffect(() => { if (end) pin(address) }, [end, address])
+  if (!end && (reviewSource.row || props.target?.focus === 'evaluation')) return history.status === 'loading' ? <div role="status">{t('loading')}</div>
+    : <FailureNotice message={t('errorExpired')} />
+  return <RecordView {...props} commitId={end ?? props.commitId} followRun={!end}
+    reviewSource={end ? { ...reviewSource, runEnd: end } : undefined} />
+}
+
 function RecordView({ directory, target, sessionId, useResource, refresh, retryPage, appendFeedback,
-  prepareDraft: edit, beginExploration, t, current, choose, project, commitId, hint, allowSelfTest }:
+  prepareDraft: edit, beginExploration, t, current, choose, project, commitId, hint, reviewSource, followRun }:
   WorkspaceProps & {
     project?: PlaygroundProject | undefined; commitId?: string | undefined
-    allowSelfTest?: boolean
+    reviewSource?: ErrorOrigin | undefined
+    followRun?: boolean
     hint?: StarterHint | undefined
     target: Selection; current(): void; choose(target: EidolonTrainingTarget): void
   }) {
   const [section, change] = useState<Focus>(target?.focus ?? (target?.runId ? 'experiments' : 'overview'))
-  const address = trainingAddress(sessionId, directory, target, project && { ...project, commitId })
+  const address = trainingAddress(sessionId, directory, target, project && !followRun ? { ...project, commitId } : project)
   const writable = !project || (!commitId && project.linkedSessionIds.includes(sessionId) && !project.archived)
   const prepareDraft: PrepareDraft = (text, selection) => edit(text, selection, project)
   const { value, status } = useResource<'eidolon-training'>(address)
@@ -227,7 +248,7 @@ function RecordView({ directory, target, sessionId, useResource, refresh, retryP
     {empty && writable && <Starters t={t} prepareDraft={prepareDraft}
       hint={hint ?? 'emptyHint'} />}
     {training && <TrainingHistory value={training} address={address} target={target} focus={focus} change={change} choose={choose}
-      live={live} prepareDraft={prepareDraft} linked={project} allowSelfTest={!!allowSelfTest && status === 'live'}
+      live={live} prepareDraft={prepareDraft} linked={project} reviewSource={status === 'live' ? reviewSource : undefined}
       t={t} sessionId={sessionId} useResource={useResource} retryPage={retryPage} appendFeedback={appendFeedback} />}
     {plan && <div hidden={focus !== 'overview'}>
       <Plan key={JSON.stringify([plan.projectId, plan.revision, target?.itemId, target?.version])}
@@ -247,11 +268,11 @@ const sections = {
 
 type Navigation = { focus: Focus; change(focus: Focus): void }
 
-function TrainingHistory({ value, address, target, focus, change, choose, live, t, sessionId, useResource, retryPage, appendFeedback, prepareDraft, linked, allowSelfTest }:
+function TrainingHistory({ value, address, target, focus, change, choose, live, t, sessionId, useResource, retryPage, appendFeedback, prepareDraft, linked, reviewSource }:
   Pick<WorkspaceProps, 'sessionId' | 'useResource' | 't'> & ReviewActions & Navigation & {
     prepareDraft: PrepareDraft
     linked: PlaygroundProject | undefined
-    allowSelfTest: boolean
+    reviewSource: ErrorOrigin | undefined
     choose(target: EidolonTrainingTarget): void
     value: Training
     address: string
@@ -267,8 +288,8 @@ function TrainingHistory({ value, address, target, focus, change, choose, live, 
   const current = live && project.version === project.latestVersion
   const sample = linked && current && project.train > 0
     ? reviewAddress({ sessionId, projectId: linked.projectId, revision: linked.revision, version: project.version }) : undefined
-  const review = (live || (allowSelfTest && selected?.status === 'done' && !learning?.evaluation)) && selected?.selfTest
-    ? { projectId: project.id, version: selected.version, runId: selected.id }
+  const review = (live || (reviewSource && selected?.status === 'done' && !learning?.evaluation)) && selected?.selfTest
+    ? { projectId: project.id, version: selected.version, runId: selected.id, ...reviewSource && { commitId: reviewSource.runEnd ?? reviewSource.occurrence.commitId } }
     : undefined
   const completed = selected?.status === 'done'
   const evaluation = completed && learning?.evaluation?.run === selected.id ? learning.evaluation : undefined
@@ -341,7 +362,7 @@ function TrainingHistory({ value, address, target, focus, change, choose, live, 
         {evaluation && reference}
         {selected && <Scores run={selected} t={t} synthetic={!!learning} actions={!evaluation && reference} />}
         {!selected && <div className={css.label}>{t('noSnapshot')}</div>}
-        {review && <ErrorReview key={targetKey(review)} recordAddress={address} sessionId={sessionId} target={review} useResource={useResource}
+        {review && <ErrorReview key={targetKey(review)} origin={reviewSource} recordAddress={address} sessionId={sessionId} target={review} useResource={useResource}
           retryPage={retryPage} appendFeedback={appendFeedback} t={t} />}
         {completed && learning && !evaluation && <AssessmentRequest key={address} t={t} value={value}
           prepareDraft={current ? prepareDraft : undefined} />}

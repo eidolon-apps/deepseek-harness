@@ -129,9 +129,10 @@ export class EidolonTraining extends TypertRemoteService {
       if (projectId === undefined && this.ctx.get('workspaceRegistry')?.resolveBySession(sessionId)) {
         return version !== undefined || runId !== undefined ? { state: 'mismatch' } : read(undefined)
       }
-      const load = async (folder?: string) => {
+      const load = async (local?: Awaited<ReturnType<typeof localDirectory>>) => {
         if (!projectRequest) return { state: 'mismatch' as const }
-        const value = await preview(this.ctx, sessionId, projectId, signal, input.commitId, folder)
+        const value = await preview(this.ctx, sessionId, projectId, signal, input.commitId, local?.folder)
+        if (local && !local.current()) return { state: 'unavailable' as const }
         if (value instanceof Project) return read(value)
         if (value.state === 'forbidden' || value.state === 'mismatch') return { state: value.state }
         return { state: 'unavailable' as const }
@@ -142,7 +143,7 @@ export class EidolonTraining extends TypertRemoteService {
       if (!source || !source.current() || invocation.peer.signal.aborted) return { state: 'unavailable' }
       const { folder } = source
       if (projectId === undefined && (version !== undefined || runId !== undefined)) return { state: 'mismatch' }
-      if (projectRequest) return await load(folder)
+      if (projectRequest) return await load(source)
       const project = Project.read(folder, { localOnly: true, maxViewBytes: this.maxViewBytes })
       if (projectId !== undefined && project?.viewId !== projectId) return { state: 'mismatch' }
       return read(project)

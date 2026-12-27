@@ -4,12 +4,13 @@ import { readTarget, type ArtifactKind, type ArtifactOccurrence, type ArtifactCi
 import type { ProposalVersionId } from '../shared/board.ts'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { EidolonTrainingSnapshot, EidolonTrainingTarget } from '../shared/training.ts'
+import type { MarkedRow } from './feedback.ts'
 
 export { readTarget }
 
 /** Same-Session navigation only. The board verifies membership before displaying a card. */
 export type CanvasTarget =
-  | { sessionId: SessionId; occurrence: ArtifactOccurrence; kind: ArtifactKind }
+  | { sessionId: SessionId; occurrence: ArtifactOccurrence; kind: ArtifactKind; error?: MarkedRow }
   | { sessionId: SessionId; versionId: ProposalVersionId; citation?: ArtifactCitation }
 
 declare module '@deepseek-ai/dsh-client-ui-sidebar-right/client' {

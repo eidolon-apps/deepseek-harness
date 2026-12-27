@@ -9,8 +9,11 @@ import { act, type ComponentProps } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterAll, expect, it, onTestFinished, vi } from 'vitest'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
+import { REVISION_NODE, revisionAction } from '../src/client/ProposalSuggestion.tsx'
+import { REVISION_TOOL } from '../src/shared/revision.ts'
 import { ArtifactAction, artifactAction } from '../src/client/ArtifactAction.tsx'
 import { trainingTurn } from '../src/client/TrainingAction.tsx'
+import { openArtifact } from '../src/client/canvas.ts'
 import { RESULT_NODE, returnToMessage } from '../src/client/artifact-navigation.ts'
 import { referenceRule, SentArtifact } from '../src/client/SentArtifact.tsx'
 import { zh } from '../src/client/locales.ts'
@@ -50,6 +53,7 @@ async function conversation() {
   expect(end).toBeGreaterThan(start)
   registry.register(trainingTurn)
   registry.register(artifactAction)
+  registry.register(revisionAction)
   const model = new lib.ConversationNodeAssembler(registry, { entries: () => [definitions] })
   return { model, entries, end, ctx, start }
 }
@@ -153,7 +157,10 @@ it('routes only to the exact result or quoted message, and stays in place withou
   const sessionId = 'main' as SessionId
   const mounted = createSnapshotStore<SessionId | undefined>(sessionId)
   const binding = { ctx, session: createSnapshotStore({ sessionId, openState: 'open', removed: false }) }
-  ctx.provide('sidebarRight', { mounted })
+  let fullscreen = false
+  const exitFullscreen = vi.fn(() => { fullscreen = false })
+  const openTab = vi.fn(() => { fullscreen = true })
+  ctx.provide('sidebarRight', { mounted, isFullscreen: () => fullscreen, exitFullscreen, openTab })
   ctx.provide('sessions', { binding: () => binding, retainInfo: () => createSnapshotStore({ retainedBy: { mainView: 1 } }) })
   expect(await returnToMessage(ctx, sessionId, source, 'data')).toBe('unavailable')
   const reveal = vi.fn(async (_id: SessionId, _address: object, _signal: AbortSignal) => 'landed')
@@ -164,6 +171,9 @@ it('routes only to the exact result or quoted message, and stays in place withou
   expect(reveal.mock.calls[0]![1]).toEqual({
     id: 'write', kind: RESULT_NODE, turnSeq: source.turnSeq, eventSeq: end, part: 'data',
   })
+  expect(exitFullscreen).not.toHaveBeenCalled()
+  openArtifact(ctx, sessionId, source, 'data')
+  expect(openTab).toHaveBeenCalledWith('eidolon-training', { params: { sessionId, occurrence: source, kind: 'data' } })
   const citation = { turnSeq: end + 5, messageSeq: end + 6, messageId: 'quote' } as ArtifactCitation
   const token = artifactReference(source, 'brief')
   expect(token).toBe('[artifact:' + source.commitId + '/' + String(end) + '/brief]')
@@ -181,12 +191,24 @@ it('routes only to the exact result or quoted message, and stays in place withou
   }
   expect(await returnToMessage(ctx, sessionId, { ...source, citation }, 'brief')).toBe('landed')
   expect(reveal.mock.calls[1]![1]).toEqual({ id: 'quote', eventSeq: end + 6, turnSeq: end + 5 })
+  expect(exitFullscreen).toHaveBeenCalledTimes(1)
+  expect(fullscreen).toBe(false)
+  openArtifact(ctx, sessionId, { ...source, citation }, 'brief')
+  expect(fullscreen).toBe(true)
+  reveal.mockResolvedValueOnce('missing')
+  expect(await returnToMessage(ctx, sessionId, source, 'data')).toBe('missing')
+  expect(fullscreen).toBe(true)
+  expect(await returnToMessage(ctx, sessionId, source, 'data')).toBe('landed')
+  expect(fullscreen).toBe(false)
+  openArtifact(ctx, sessionId, source, 'data')
   reveal.mockImplementationOnce((_id, _address, signal) => new Promise(resolve => {
     signal.addEventListener('abort', () => { resolve('cancelled') })
   }))
   const wait = returnToMessage(ctx, sessionId, source, 'data')
   mounted.set(undefined)
   expect(await wait).toBe('cancelled')
+  expect(fullscreen).toBe(true)
+  expect(exitFullscreen).toHaveBeenCalledTimes(2)
   expect(await returnToMessage(ctx, sessionId, source, 'data')).toBe('unavailable')
 })
 
@@ -259,4 +281,86 @@ it('uses native zoom controls without changing the draft or moving keyboard focu
   expect(zoom).toHaveBeenCalledWith(1 + DOCUMENT_ZOOM.step)
   expect(document.activeElement).toBe(draft)
   expect(draft.value).toBe('Inspect only')
+})
+
+it('rebuilds a suggested edit only for its successful call, original turn and valid patch', async () => {
+  const { model, entries, start } = await conversation()
+  const stream = entries.slice(0, start)
+  const turnSeq = stream.findIndex(row => row.event.type === 'turn/start')
+  const messageSeq = stream.findIndex(row => row.event.type === 'user/message')
+  expect(messageSeq).toBeGreaterThan(turnSeq)
+  const citation = { turnSeq, messageSeq, messageId: 'original' }
+  const proposed = {
+    citation, versionId: crypto.randomUUID(), operationId: crypto.randomUUID(), patch: { method: 'sft' },
+  }
+  const add = (type: string, data: object) => {
+    stream.push({ type: 'event', event: {
+      type, seq: stream.length, time: stream.length, data: { turn: 1, step: 1, ...data },
+      ...type === 'tool/result' && { surfaceOp: 'append' },
+    } as SessionEvent })
+  }
+  for (const callId of ['denied', 'altered', 'unrelated', 'different', 'matched']) {
+    add('tool/call', { callId, name: callId === 'unrelated' ? 'train_inspect' : REVISION_TOOL, arguments: '{}' })
+    const eidolonRevision = { ...proposed }
+    if (callId === 'different') eidolonRevision.citation = { ...citation, turnSeq: turnSeq + 1 }
+    if (callId === 'altered') Object.assign(eidolonRevision, { patch: { locked: [] } })
+    add('tool/result', {
+      message: { id: callId, role: 'tool', isError: callId === 'denied', toolCallId: callId, source: { kind: 'tool', callId }, content: [] },
+      meta: { eidolonRevision },
+    })
+  }
+  model.replaceWindow(stream.slice(-1), true)
+  model.activateTarget('chat')
+  expect(model.snapshot('chat')).toEqual([])
+  model.prepend(stream.slice(0, -1), false)
+  model.flush()
+  expect(model.snapshot('chat')).toMatchObject([{ id: 'matched', kind: REVISION_NODE, data: proposed, visibility: 'visible' }])
+})
+
+it('offers each quoted self-test row separately and leaves revoked, malformed or sealed requests inert', async () => {
+  const { model, entries, end } = await conversation()
+  model.replaceWindow(entries.slice(0, end + 1), false)
+  model.activateTarget('chat')
+  const [record] = model.snapshot('chat') as readonly ConversationViewNode[]
+  const source = record!.data as ArtifactOccurrence
+  const citation = { turnSeq: end + 5, messageSeq: end + 6, messageId: 'question' } as ArtifactCitation
+  const facts: Partial<UserTextFacts> & { chatMessage: ArtifactCitation } = { chatMessage: citation }
+  const entry: ArtifactOccurrence = { ...source, citation, target: { ...source.target, runId: 'run-1' }, kinds: ['evaluation'] }
+  const { host, root, t } = mount()
+  const sessionId = 'main' as SessionId
+  const project = { ...source.target, linkedSessionIds: [sessionId], archived: false, revision: 1 }
+  const openArtifact = vi.fn()
+  const render = (current: ArtifactOccurrence, selection: string, authorized = true) => {
+    const raw = '> ' + artifactReference(source, current.kinds[0]!) + '\n> [self-test:rows:' + selection + ']\n> Mistakes'
+    const node = referenceRule.match(raw, 0, {
+      read<K extends keyof UserTextFacts>(key: K) { return facts[key] as UserTextFacts[K] | undefined },
+    })
+    if (!node || node.id === 'text') throw new Error('Expected a matched reference')
+    expect(node.end).toBe(raw.length)
+    const useResource = (address: string) => {
+      if (address.startsWith('dsh-resource://eidolon-projects/')) {
+        return { status: 'live', value: { state: 'ready', projects: authorized ? [project] : [] } }
+      }
+      return { status: 'live', value: { state: 'ready', occurrences: [current] } }
+    }
+    const props = { t, node, raw, sessionId, openArtifact, useResource, interactive: true } as ComponentProps<typeof SentArtifact>
+    act(() => { root.render(<SentArtifact {...props} />) })
+    return host.querySelectorAll('button')
+  }
+  const buttons = render(entry, '0.3,10.47')
+  expect(host.querySelector('[data-quote-preview-text]')?.textContent).toBe('Mistakes')
+  expect(buttons).toHaveLength(2)
+  act(() => { buttons[1]!.click() })
+  expect(openArtifact).toHaveBeenCalledWith(entry, 'evaluation', { offset: 10, row: 47 })
+  const run: ArtifactOccurrence = { ...entry, kinds: ['run'], assessment: 'independent' }
+  const runButtons = render(run, '10.47')
+  expect(runButtons).toHaveLength(1)
+  act(() => { runButtons[0]!.click() })
+  expect(openArtifact).toHaveBeenCalledWith(run, 'run', { offset: 10, row: 47 })
+  expect(render({ ...entry, kinds: ['data'] }, '10.47')).toHaveLength(0)
+  expect(render(entry, '10.47', false)).toHaveLength(0)
+  expect(render({ ...entry, assessment: 'independent' }, '10.47')).toHaveLength(0)
+  expect(render(entry, '0.0')).toHaveLength(0)
+  expect(render(entry, '0.3,0.3')).toHaveLength(0)
+  expect(render(entry, '5.4')).toHaveLength(0)
 })

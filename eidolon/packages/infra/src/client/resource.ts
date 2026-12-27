@@ -34,7 +34,8 @@ export function trainingAddress(
   sessionId: SessionId, directory: string, target?: EidolonTrainingTarget,
   project?: { projectId: PlaygroundProjectId; revision: number; commitId?: string | undefined },
 ): string {
-  if (project) directory = JSON.stringify([directory, project.revision])
+  // A pinned commit is immutable. Publishing a later receipt must not remount its open review.
+  if (project && !project.commitId) directory = JSON.stringify([directory, project.revision])
   const base = PREFIX + encodeURIComponent(sessionId) + '/' + encodeURIComponent(directory)
   if (project?.commitId) {
     const pinned = base + '/' + project.projectId + '/commit/' + project.commitId
@@ -178,7 +179,8 @@ export class TrainingResources implements ResourceProvider<'eidolon-training'> {
           if (reading.aborted) continue
           if (result.ok) {
             const { value } = result
-            observe(value.state === 'ready' || (value.state === 'empty' && !!value.plan))
+            // Pinned records are immutable. Only the current run reads progress from the Job owner.
+            observe(!input.commitId && (value.state === 'ready' || (value.state === 'empty' && !!value.plan)))
           }
           yield result
         }

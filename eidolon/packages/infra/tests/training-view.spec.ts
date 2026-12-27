@@ -595,6 +595,9 @@ it('scopes project reads, membership and updates to the authorized Session and e
   if (history.state !== 'ready') throw new Error('missing history')
   expect(history.versions).toMatchObject([{ kind: 'created', title: 'A' }])
   expect(await remote.snapshot({ ...target, commitId: history.versions[0]!.commitId }, signal)).toEqual({ state: 'empty' })
+  const rows = { ...target, version: 1, runId: 'run-1', offset: 0 }
+  expect(await remote.selfTestErrors(rows, signal)).toEqual({ state: 'forbidden' })
+  expect(await remote.selfTestErrors({ ...rows, commitId: history.versions[0]!.commitId }, signal)).toEqual({ state: 'forbidden' })
   expect(await remote.snapshot({ ...target, commitId: randomUUID() }, signal)).toEqual({ state: 'mismatch' })
   expect(store.get(projectId)?.revision).toBe(3)
   registry.owners.set(second, other)

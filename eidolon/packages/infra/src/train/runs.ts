@@ -16,7 +16,7 @@ import { readCode, type Code } from './code.ts'
 import { TrainingError } from './error.ts'
 import { evaluationScope, predictionDigest, verifyReport } from './verification.ts'
 import { destination, destinationLabel, type Identity } from './identity.ts'
-import { Project, type Run, type RunResult } from './record.ts'
+import { Project, trainingCurve, type Run, type RunResult } from './record.ts'
 import { releaseDigest } from './release.ts'
 import { handOverBelow, judge, report, type Judged, type Prediction } from './score.ts'
 import { localBinding, validateLocalSelfTest } from './self-test.ts'
@@ -41,11 +41,17 @@ export function isTrackerTeardown(reason?: string): boolean {
   return reason === 'owner disposed' || reason === 'jobs service disposed' || reason === 'host shutdown'
 }
 
-const progress = z.object({ stage: z.string(), seconds: z.number().optional(), line: z.string().optional() })
+const progress = z.object({
+  stage: z.string(), seconds: z.number().nonnegative().optional(), line: z.string().optional(),
+  curve: trainingCurve.optional(),
+})
 /** Where a run is, as last reported. */
 export type Progress = z.infer<typeof progress>
+/** Monotonic stages within one observed call. Loss of connectivity does not start a new call. */
+export const runStages = ['checking', 'preparing', 'submitting', 'submitted', 'queued', 'training', 'acceptance', 'saving', 'releasing', 'finished'] as const
 const prediction = z.object({ id: z.number(), output: z.string(), confidence: z.number().optional() })
 const outcome = z.object({
+  curve: trainingCurve.optional(),
   seconds: z.number().optional(), error: z.string().optional(), detail: z.string().optional(),
   dev: z.array(prediction).optional(), test: z.array(prediction).optional(),
   weights: z.string().regex(/^[a-f0-9]{64}$/u).optional(),
@@ -378,30 +384,46 @@ export class Runs {
     let finished = false
     let accepting = false
     let submitting = false
+    let observed = -1
     let acknowledgement: Promise<boolean> | undefined
     const path = this.orderPath(project, run)
     const onLine = (line: string): void => {
-      const said = progress.safeParse(parseJson(line))
+      const message = parseJson(line)
+      const said = progress.safeParse(message)
       if (!said.success) {
-        if (!accepting) handle.append(`${line}\n`, { channel: 'log' })
+        if (!accepting && message === undefined) handle.append(`${line}\n`, { channel: 'log' })
         return
       }
       const { stage, seconds } = said.data
       if (stage === 'submitting') submitting = true
       if (stage === 'acceptance') accepting = true
       const training = !accepting && stage === 'training'
-      const data: Progress = { stage, seconds, line: training ? said.data.line : undefined }
-      if (data.stage === 'submitted' && !project.run(run).submitted) {
+      if (stage === 'submitted' && !project.run(run).submitted) {
         const marker = path.replace(/\.json$/u, '.call')
         const call = existsSync(marker) ? readFileSync(marker, 'utf8').trim() : ''
         project.append({ kind: 'submitted', id: run, ...call ? { call } : {} })
         // The process callback cannot await storage. Keep the tracker responsible for completing the receipt.
         acknowledgement = project.commit().then(() => true, () => false)
       }
-      if (data.stage === 'finished') finished = true
+      if (stage === 'finished') finished = true
       const followed = this.followed.get(this.key(project, run))
-      if (followed !== undefined) followed.progress = { ...followed.progress, ...data }
-      handle.updateProgress([data.stage, data.seconds === undefined ? '' : `${String(data.seconds)} s`, data.line ?? ''].filter(part => part !== '').join(' · '))
+      if (!followed) return
+      const previous = followed.progress
+      const index = runStages.findIndex(item => item === stage)
+      if (stage !== 'unreachable' && (index === -1 || index < observed)) return
+      if (seconds !== undefined && previous.seconds !== undefined && seconds < previous.seconds) return
+      const curve = stage === 'training' || stage === 'acceptance' || stage === 'saving' || stage === 'releasing'
+        ? said.data.curve : undefined
+      if (curve && previous.curve && (curve.total !== previous.curve.total
+        || curve.points.at(-1)!.step < previous.curve.points.at(-1)!.step)) return
+      if (index >= 0) observed = index
+      const data: Progress = {
+        stage, seconds: seconds ?? previous.seconds, line: training ? said.data.line : undefined,
+        curve: curve ?? previous.curve,
+      }
+      followed.progress = data
+      handle.updateProgress([stage, data.seconds === undefined ? '' : `${String(data.seconds)} s`,
+        data.curve ? `step ${data.curve.points.at(-1)!.step}/${data.curve.total}` : '', data.line ?? ''].filter(part => part !== '').join(' · '))
     }
     let ended: ProgramOutcome | undefined
     if (signal.aborted) return { status: 'killed', detail: `Tracking stopped. Check ${run} with train_status.` }
@@ -521,7 +543,7 @@ export class Runs {
       await this.end(project, run, { status: 'failed', ...time, error: `trained, but not judged: ${error.message}` })
       return { status: 'failed', detail: `${run} could not be judged`, result: error.message }
     }
-    await this.end(project, run, { status: 'done', ...time, result })
+    await this.end(project, run, { status: 'done', ...time, result, ...found.curve && { curve: found.curve } })
     return { status: 'completed', detail: `${run} finished`, result: JSON.stringify({ run, version: brief.version, ...time, ...result }) }
   }
 
@@ -559,7 +581,7 @@ export class Runs {
   }
 
   /** Record how a run ended, once. */
-  private async end(project: Project, id: string, how: { status: 'done' | 'failed' | 'stopped'; seconds?: number; error?: string; result?: RunResult; releaseDigest?: string }): Promise<void> {
+  private async end(project: Project, id: string, how: Omit<NonNullable<Run['end']>, 'kind' | 'at' | 'id'>): Promise<void> {
     const now = project.reopen()
     if (now.run(id).end !== undefined) return
     now.append({ kind: 'end', id, ...how })

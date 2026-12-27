@@ -10,7 +10,8 @@ import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { ToolExecution } from '@deepseek-ai/dsh-tools'
 import { expect, it, onTestFinished, vi } from 'vitest'
 import { status, writeBrief } from '../src/train/operations.ts'
-import { Project } from '../src/train/record.ts'
+import { Project, trainingCurve } from '../src/train/record.ts'
+import { readTrainingView } from '../src/train/view.ts'
 import { Runs } from '../src/train/runs.ts'
 import { projectHost } from './project-host.ts'
 import { Jobs } from './support/jobs.ts'
@@ -82,6 +83,58 @@ async function fixture() {
   }
   return { store, projectId, sessionId, infra, settings, jobs, open, approve, experiments, attempts, folder, runs }
 }
+
+it('retains measured training loss through a disconnect and stores numeric samples only with the final receipt', async () => {
+  const { jobs, approve, infra, runs, sessionId, projectId, open } = await fixture()
+  const first = { step: 1, loss: 1.1 }
+  const curve = { total: 10, points: [first, { step: 7, loss: 0.5 }] }
+  const completed = { total: 10, points: [...curve.points, { step: 10, loss: 0.4 }] }
+  const call = infra.python.bind(infra)
+  const seen = Promise.withResolvers<void>()
+  let report!: (stage: string, extra?: object) => void
+  infra.hold = true
+  infra.python = async (args, options) => {
+    const result = call(args, options)
+    if (args[1] !== 'start') return result
+    report = (stage, extra) => { options.onLine(JSON.stringify({ stage, ...extra })) }
+    seen.resolve()
+    const outcome = await result
+    const path = args[2]!.replace(/\.json$/u, '.result.json')
+    const previous: object = JSON.parse(readFileSync(path, 'utf8'))
+    writeFileSync(path, JSON.stringify({ ...previous, curve: completed }))
+    return outcome
+  }
+  await (await approve())()
+  await seen.promise
+  const snapshot = () => readTrainingView(open(), runs, { sessionId, projectId, version: 1, runId: 'run-1' })
+  report('training', { seconds: 22, curve })
+  report('training', { seconds: 24, curve: { total: 10, points: [first] } })
+  report('queued')
+  expect(snapshot()).toMatchObject({ selected: { stage: 'training', seconds: 22, curve } })
+  report('unreachable')
+  expect(snapshot()).toMatchObject({ selected: { status: 'pending', stage: 'unreachable', seconds: 22, curve } })
+  report('acceptance', { seconds: 30, curve: completed })
+  expect(snapshot()).toMatchObject({ selected: { status: 'active', stage: 'acceptance', curve: completed } })
+  expect(status(open(), runs, 'run-1', {})).not.toHaveProperty('detail.curve')
+  expect(open().run('run-1').end).toBeUndefined()
+  infra.release!()
+  const result = await jobs.outcomes[0]
+  expect(result?.status).toBe('completed')
+  expect(JSON.stringify(result)).not.toContain('"curve"')
+  expect(snapshot()).toMatchObject({ selected: { status: 'done', seconds: 40, curve: completed } })
+  expect(open().run('run-1').end?.curve).toEqual(completed)
+  expect(infra.commands).toEqual(['start run-1.json'])
+})
+
+it('rejects unordered, unbounded or non-numeric training samples', () => {
+  const point = { step: 2, loss: 0 }
+  const invalid = [
+    [], [point, point], [point, { step: 1, loss: 0 }], [{ step: 70, loss: 3 }],
+    [{ step: 1, loss: Infinity }], [{ step: 1, loss: -0.5 }], [{ ...point, row: 'private' }],
+    Array.from({ length: 65 }, (_, index) => ({ step: index + 1, loss: 1 })),
+  ]
+  for (const points of invalid) expect(trainingCurve.safeParse({ total: 65, points }).success).toBe(false)
+})
 
 it('publishes one order for concurrent cards and shares an experiment across identical attempts', async () => {
   const { jobs, approve, infra, experiments, attempts, folder, open } = await fixture()

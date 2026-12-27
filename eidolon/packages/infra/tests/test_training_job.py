@@ -44,13 +44,13 @@ SECRET = "acceptance-input-c859"
 
 
 class TrainingJob(unittest.TestCase):
-    def check_prediction(self, suffix, artifact=None):
+    def check_prediction(self, suffix, artifact=None, train=TRAIN):
         order = {
             "train": [{"id": 1, "input": "pick", "answer": "A"}],
             "dev": [{"id": 2, "input": "check"}],
             "test": [{"id": 3, "input": SECRET}],
             "args": {"classes": ["A"]},
-            "code": {"train.py": TRAIN, "predict.py": PREDICT + suffix},
+            "code": {"train.py": train, "predict.py": PREDICT + suffix},
             "seconds": 30,
         }
         if artifact is not None:
@@ -80,6 +80,39 @@ class TrainingJob(unittest.TestCase):
         )
         self.assertEqual(result["dev"], [{"id": 2, "output": "A"}])
         self.assertEqual(result["test"], [{"id": 3, "output": "B"}])
+        self.assertNotIn("curve", result)
+
+    def test_only_training_can_publish_samples(self):
+        train = TRAIN + """
+print("EIDOLON_LOSS 1 8 1.5")
+print("EIDOLON_LOSS 2 8 1.0")
+print("EIDOLON_LOSS 1 8 0.01")
+print("EIDOLON_LOSS 3 8 0.9 extra")
+print("EIDOLON_LOSS 3 40 0.9")
+print("EIDOLON_LOSS 3 8 inf")
+print("EIDOLON_LOSS 4 8 nan")
+print("EIDOLON_LOSS 5 8 -1")
+print("EIDOLON_LOSS 9 8 0.5")
+"""
+        result = self.check_prediction(
+            'print("EIDOLON_LOSS 8 8 0.1")\n'
+            'Path("../outputs/predictions.jsonl").write_text(json.dumps({"id": 3, "output": "B"}))',
+            train=train,
+        )
+        self.assertEqual(result["curve"], {"total": 8, "points": [{"step": 1, "loss": 1.5}, {"step": 2, "loss": 1.0}]})
+
+    def test_volume_progress_is_bounded_and_preserves_the_latest_observed_step(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "state.json"
+            state = job.State(path, 60, lambda: None)
+            for step in range(1, 12001):
+                state.sample(f"EIDOLON_LOSS {step} 12000 {1 / step}")
+            state.save("training")
+            curve = json.loads(path.read_text())["curve"]
+        self.assertLessEqual(len(curve["points"]), 64)
+        self.assertEqual(curve["points"][0]["step"], 1)
+        self.assertEqual(curve["points"][-1]["step"], 12000)
+        self.assertEqual(curve["total"], 12000)
 
     def test_deployed_student_receipt_identifies_only_the_selected_artifact(self):
         predict = 'Path("../outputs/predictions.jsonl").write_text(json.dumps({"id": 3, "output": "B"}))'

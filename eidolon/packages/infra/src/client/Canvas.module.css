@@ -246,6 +246,67 @@
   overflow: hidden;
 }
 
+.progress {
+  display: grid;
+  gap: 4px;
+}
+
+.verdict {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+}
+
+.curve {
+  width: 100%;
+  max-width: 480px;
+  font-variant-numeric: tabular-nums;
+}
+
+.coordinates {
+  display: flex;
+  justify-content: space-between;
+  gap: 2px 8px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.coordinates strong {
+  color: var(--dsw-alias-label-primary);
+  font-weight: 500;
+}
+
+.plot {
+  display: block;
+  color: var(--dsw-alias-state-business-primary);
+  width: 100%;
+  height: 84px;
+}
+
+.curve[data-compact="true"] .plot {
+  height: 36px;
+}
+
+.series,
+.gridLine {
+  fill: none;
+  stroke: currentColor;
+  vector-effect: non-scaling-stroke;
+}
+
+.series {
+  stroke-width: 1.75;
+  stroke-linejoin: round;
+}
+
+.gridLine {
+  stroke: var(--dsw-alias-border-l3);
+  stroke-dasharray: 3 3;
+}
+
 .bar > span {
   background: var(--dsw-alias-state-business-primary);
 }

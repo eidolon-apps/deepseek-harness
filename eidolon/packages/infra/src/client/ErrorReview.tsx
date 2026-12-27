@@ -1,11 +1,12 @@
-/** Self-test examples stay in the open page. A draft consists of record numbers and a user's own suggestion. */
-import { useState } from 'react'
+/** Self-test selection lives only while the review is open. Excerpts require an explicit opt-in before quoting. */
+import { useEffect, useRef, useState } from 'react'
 import { Button, Checkbox, FailureNotice } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { UseResource } from '@deepseek-ai/dsh-client-resources/client'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { EidolonTrainingErrorRow } from '../shared/training.ts'
-import { errorsAddress, type AppendFeedback, type DraftResult, type MarkedRow, type RunTarget } from './feedback.ts'
+import { errorSummary, PAGE_SIZE } from './ErrorReference.ts'
+import { errorsAddress, type ErrorOrigin, type AppendFeedback, type DraftResult, type MarkedRow, type RunTarget } from './feedback.ts'
 import type { NS } from './locales.ts'
 import css from './TrainingTab.module.css'
 
@@ -15,13 +16,11 @@ export interface ReviewActions {
   retryPage(address: string): void
 }
 
-type Props = Copy & ReviewActions & { recordAddress: string; sessionId: SessionId; target: RunTarget; useResource: UseResource }
-
-const PAGE_SIZE = 10
+type Props = Copy & ReviewActions & { recordAddress: string; sessionId: SessionId; target: RunTarget; useResource: UseResource; origin?: ErrorOrigin | undefined }
 
 /** Only mounting the open page acquires the resource. */
 export function ErrorReview(props: Props) {
-  const [open, setOpen] = useState(false)
+  const [open, setOpen] = useState(!!props.origin?.row)
   const { t } = props
   return <div className={css.group}>
     <div>
@@ -33,10 +32,17 @@ export function ErrorReview(props: Props) {
   </div>
 }
 
-function Example({ item, t, checked, disabled, toggle }: Copy & {
-  item: EidolonTrainingErrorRow; checked: boolean; disabled: boolean; toggle(checked: boolean): void
+function Example({ item, t, checked, disabled, toggle, focused }: Copy & {
+  item: EidolonTrainingErrorRow; checked: boolean; disabled: boolean; focused: boolean; toggle(checked: boolean): void
 }) {
-  return <div className={css.example}>
+  const record = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!focused || !record.current) return
+    record.current.focus({ preventScroll: true })
+    record.current.scrollIntoView({ block: 'nearest' })
+  }, [focused])
+  return <div className={css.example} ref={record} tabIndex={focused ? -1 : undefined}
+    aria-current={focused || undefined}>
     <Checkbox label={t('record', { number: item.row })} checked={checked} disabled={disabled} onChange={toggle} />
     <div className={css.goal} dir="auto">{item.input}</div>
     <div className={css.facts}>
@@ -47,17 +53,22 @@ function Example({ item, t, checked, disabled, toggle }: Copy & {
   </div>
 }
 
-function ErrorList({ t, recordAddress, sessionId, target, useResource, retryPage, appendFeedback }: Props) {
-  const [offset, move] = useState(0)
-  const [selected, select] = useState<readonly MarkedRow[]>([])
-  const [text, edit] = useState('')
+function ErrorList({ t, origin, recordAddress, sessionId, target, useResource, retryPage, appendFeedback }: Props) {
+  const [offset, move] = useState(origin?.row?.offset ?? 0)
+  const [choices, select] = useState<readonly (MarkedRow & { example: EidolonTrainingErrorRow })[]>([])
+  const [include, share] = useState(false)
+  const [text, edit] = useState(origin ? t('errorQuestion') : '')
+  const selected = choices.map(({ offset, row }) => ({ offset, row }))
+  const examples = include ? choices.map(item => item.example) : undefined
   const [result, report] = useState<DraftResult | 'checking'>()
   const address = errorsAddress(sessionId, target, offset)
   const { status, value } = useResource<'eidolon-training-errors'>(address)
   const busy = result === 'checking'
-  const toggle = (row: number, checked: boolean) => {
+  const toggle = (example: EidolonTrainingErrorRow, checked: boolean) => {
     report(undefined)
-    select(rows => checked ? [...rows, { row, offset }].sort((a, b) => a.row - b.row) : rows.filter(item => item.row !== row))
+    share(false)
+    const row = example.row
+    select(rows => checked ? [...rows, { row, offset, example }].sort((a, b) => a.row - b.row) : rows.filter(item => item.row !== row))
   }
   if (status === 'loading') return <div role="status">{t('loadingErrors')}</div>
   if (status !== 'live' || !value || value.state !== 'ready' || value.offset !== offset) {
@@ -65,13 +76,17 @@ function ErrorList({ t, recordAddress, sessionId, target, useResource, retryPage
     return <FailureNotice message={message} retryLabel={t('retry')} onRetry={() => { retryPage(address) }} />
   }
   const { rows, total } = value
+  const focused = origin?.row?.offset === offset ? origin.row.row : undefined
+  if (focused && !rows.some(item => item.row === focused)) return <FailureNotice message={t('errorExpired')} />
   if (!rows.length) return <div className={css.label} role="status">{t('noErrors')}</div>
-  const lead = t('feedbackRecord', { version: target.version, id: target.runId, rows: selected.map(item => item.row).join(', ') })
+  const full = !!origin && selected.length >= PAGE_SIZE
+  const lead = origin ? errorSummary(t, origin.occurrence, selected, examples) : t('feedbackRecord', { version: target.version, id: target.runId, rows: selected.map(item => item.row).join(', ') })
   const next = t('feedbackNext')
   const add = async () => {
     if (!selected.length || !text.trim() || busy) return
     report('checking')
-    const outcome = await appendFeedback({ target, offset, recordAddress, selected, prompt: [lead, text.trim(), next].join('\n') })
+    const prompt = origin ? text.trim() : [lead, text.trim(), next].join('\n')
+    const outcome = await appendFeedback({ target, offset, recordAddress, selected, prompt, ...origin && { origin }, ...examples && { examples } })
     report(outcome)
   }
   return <>
@@ -84,21 +99,30 @@ function ErrorList({ t, recordAddress, sessionId, target, useResource, retryPage
       </div>}
     </div>
     <div className={css.examples} key={offset}>
-      {rows.map(item => <Example key={item.row} item={item} t={t} disabled={busy}
-        checked={selected.some(mark => mark.row === item.row)} toggle={checked => { toggle(item.row, checked) }} />)}
+      {rows.map(item => {
+        const checked = selected.some(mark => mark.row === item.row)
+        return <Example key={item.row} item={item} t={t} disabled={busy || (full && !checked)} focused={item.row === focused}
+          checked={checked} toggle={checked => { toggle(item, checked) }} />
+      })}
     </div>
-    {selected.length === 0 ? <div className={css.label}>{t('pick')}</div> : <>
+    {selected.length === 0 ? <div className={css.label}>{t(origin ? 'errorPick' : 'pick')}</div> : <>
       <h4 className={css.heading}>{t('draftPreview')}</h4>
-      <div>{lead}</div>
+      {origin && <>
+        <div className={css.label}>{origin.project.title}</div>
+        {full && <div className={css.label}>{t('errorLimit', { count: PAGE_SIZE })}</div>}
+        <Checkbox label={t('errorInclude')} disabled={busy} checked={include}
+          onChange={checked => { share(checked); report(undefined) }} />
+      </>}
+      <div className={css.goal} dir="auto">{lead}</div>
       <label className={css.editor}>
-        {t('suggestion')}
+        {t(origin ? 'errorAsk' : 'suggestion')}
         <textarea rows={3} value={text} disabled={busy} autoComplete="off" placeholder={t('suggestionHint')}
           onChange={event => { report(undefined); edit(event.currentTarget.value) }} />
       </label>
-      <div>{next}</div>
-      <div className={css.label}>{t('privacy')}</div>
+      {!origin && <div>{next}</div>}
+      <div className={css.label}>{t(origin ? 'errorPrivacy' : 'privacy')}</div>
       <div>
-        <Button variant="primary" size="sm" disabled={busy || !text.trim() || result === 'added' || result === 'duplicate'}
+        <Button variant="primary" size="sm" disabled={busy || !text.trim() || result === 'added' || result === 'duplicate' || result === 'quoteOnly'}
           onClick={() => { void add() }}>{t(busy ? 'checkingDraft' : 'append')}</Button>
       </div>
       {(result === 'added' || result === 'duplicate') && <div role="status">{t(result)}</div>}

@@ -15,6 +15,8 @@ import type { ResourceSnapshot } from '@deepseek-ai/dsh-client-resources/client'
 import type { ResourceProtocolMap } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { SessionEvent, SessionId } from '@deepseek-ai/dsh-session/types'
 import { RemoteError, type RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
+import { errorSource } from '../src/client/ErrorReference.ts'
+import type { ArtifactOccurrence } from '../src/shared/artifacts.ts'
 import { ErrorPages, errorsAddress, feedbackFor, type AppendFeedback } from '../src/client/feedback.ts'
 import { TrainingTab } from '../src/client/TrainingTab.tsx'
 import { ReportReference } from '../src/client/ReportReference.tsx'
@@ -25,6 +27,7 @@ import { draftFor, draftTarget, type PrepareDraft } from '../src/client/draft.ts
 import type { SavedProposal } from '../src/shared/board.ts'
 import { proposalSource, proposalChip, proposalPrompt } from '../src/client/ProposalReference.ts'
 import { ordinaryDraft } from '../src/client/defaults.ts'
+import { ProposalSuggestion } from '../src/client/ProposalSuggestion.tsx'
 import { ProposalControls } from '../src/client/Proposal.tsx'
 import { Preferences, TrainingHero } from '../src/client/Playground.tsx'
 import { ExplorationDrafts, type ExplorationEdit, type ProposalEditor } from '../src/client/exploration-draft.ts'
@@ -494,7 +497,11 @@ describe('Training page', () => {
     expect(container.textContent).toContain('9%（8/89）')
     expect(container.textContent).toContain('3.4%（3/89）')
     expect(container.textContent).toContain('上限 5%')
-    expect(container.textContent).toContain(zh.learningPending)
+    expect(container.textContent).toContain('这份记录中的内部验收只衡量与教师标注的一致性。若已复测，请在「独立复测」卡片查看结果。')
+    renderTab(() => live(record), { ...options, lang: en })
+    expect(container.textContent).toContain('Internal acceptance in this record measures only agreement with teacher labels.')
+    expect(container.textContent).toContain('If you ran an independent evaluation, see the Independent evaluation card for results.')
+    renderTab(() => live(record), options)
     expect(prepareDraft).not.toHaveBeenCalled()
     click(zh.checkVerification)
     expect(prepareDraft.mock.calls[0]?.[0]).toContain('单独授权')
@@ -704,6 +711,84 @@ describe('Playground', () => {
     expect(open).toHaveBeenCalledWith(localVersion)
     expect(prepareDraft).not.toHaveBeenCalled()
     expect(dialog()).toBeNull()
+  })
+
+  it.each(['save', 'concurrent', 'revoked'])('checks the review against live membership and the original head on %s', async scenario => {
+    const citation = { turnSeq: 1, messageSeq: 2, messageId: 'request' }
+    const operationId = crypto.randomUUID() as SavedProposal['operationId']
+    const next = { ...localVersion, revision: 2, parent: localVersion.versionId, operationId,
+      versionId: crypto.randomUUID() as SavedProposal['versionId'], choices: { ...localVersion.choices, method: 'sft' } }
+    const preview = vi.fn<ProposalEditor['preview']>().mockResolvedValue({
+      state: 'ready', clientReady: true, assessment: { signal: 'demonstrations', issues: ['verifyMaterial'], next: [] },
+    })
+    const save = vi.fn<ProposalEditor['save']>().mockResolvedValue({ state: 'ready', version: next })
+    const editor = { preview, save, open: vi.fn(), cite: vi.fn() }
+    const openProposal = vi.fn()
+    const render = (versions: SavedProposal[]) => {
+      const props = Object.assign({} as ComponentProps<typeof ProposalSuggestion>, {
+        t: translate(zh), sessionId: SESSION, node: { data: { versionId: localVersion.versionId, operationId, patch: { method: 'sft' }, citation } },
+        beginExploration: () => ({ ...blankExploration(), proposal: editor }), openProposal,
+        useResource: () => ({ status: 'live', value: { state: 'ready', versions } }),
+      })
+      act(() => { root.render(<ProposalSuggestion {...props} />) })
+    }
+    render([localVersion])
+    const dialog = () => page.current!.document.querySelector<HTMLElement>('[role=dialog]')!
+    const choose = async (name: string) => act(async () => { click(name, dialog()) })
+    await act(async () => { click('预览 AI 修改') })
+    expect(dialog().textContent).toContain(zh.dpo)
+    expect(dialog().textContent).toContain(zh.sft)
+    await choose(zh.cancel)
+    expect(save).not.toHaveBeenCalled()
+    await act(async () => { click('预览 AI 修改') })
+    await choose(zh.proposalConfirm)
+    expect(save).not.toHaveBeenCalled()
+    await act(async () => { dialog().querySelector<HTMLInputElement>('input[type=checkbox]')!.click() })
+    if (scenario === 'revoked') {
+      render([])
+      expect(dialog()).toBeNull()
+      expect(container.textContent).toBe(zh.proposalBlocked)
+      expect(save).not.toHaveBeenCalled()
+      return
+    }
+    if (scenario === 'concurrent') {
+      const other = { ...next, choices: { method: 'orpo' }, operationId: localVersion.operationId }
+      render([other, localVersion])
+      expect(dialog().textContent).toContain(zh.proposalStale)
+      expect(dialog().textContent).toContain(zh.orpo)
+      await choose(zh.proposalConfirm)
+      expect(save).not.toHaveBeenCalled()
+      return
+    }
+    await choose(zh.proposalConfirm)
+    expect(save.mock.calls[0]![0]).toEqual({
+      revision: 1, proposalId: localVersion.proposalId, operationId, choices: next.choices, confirmedLocks: ['method'],
+    })
+    expect(editor.open).toHaveBeenCalledWith(next, citation)
+    render([next, localVersion])
+    click('查看已保存的第 2 版')
+    expect(openProposal).toHaveBeenCalledWith(next, citation)
+    expect(save).toHaveBeenCalledOnce()
+  })
+
+  it.each([['zh', zh], ['en', en]] as const)('keeps the %s proposal actions directly accessible beside the branch shortcut', async (_, copy) => {
+    const preview = vi.fn<ProposalEditor['preview']>().mockResolvedValue({
+      state: 'ready', clientReady: false, assessment: { signal: 'preferences', issues: [], next: [] },
+    })
+    const editor = { preview, save: vi.fn(), open: vi.fn(), cite: vi.fn<ProposalEditor['cite']>().mockReturnValue('added') }
+    const props = { t: translate(copy), beginExploration: () => ({ ...blankExploration(), proposal: editor }), prepareDraft: vi.fn() } as ComponentProps<typeof Preferences>
+    act(() => { root.render(<ProposalControls {...props} version={localVersion} versions={[localVersion]} />) })
+    const actions = [...container.querySelectorAll('button')]
+    expect(actions.map(button => button.getAttribute('aria-label') ?? button.textContent)).toEqual([
+      copy.proposalAsk, copy.proposalCite, copy.proposalEdit, copy.proposalBranch,
+    ])
+    click(copy.proposalAsk)
+    click(copy.proposalCite)
+    expect(editor.cite.mock.calls).toEqual([[props.t, localVersion, true], [props.t, localVersion]])
+    await act(async () => { actions.at(-1)!.click() })
+    const dialog = page.current!.document.querySelector('[role=dialog]')!
+    expect(dialog.textContent).toContain(copy.proposalSave)
+    expect(editor.save).not.toHaveBeenCalled()
   })
 
   it('requires consent to change a locked version and forks without overwriting another window', async () => {
@@ -1119,11 +1204,27 @@ describe('Self-test review', () => {
     const current = { ctx, sessionId: SESSION, session, eventSource: observable({ entries: [] }) }
     let binding: typeof current | undefined = current
     const noop = () => () => {}
-    ctx.provide('remote', { eidolonTraining: { selfTestErrors, projects: () => ({ ok: true, value: directory.getSnapshot().value }) } })
+    const publication: ArtifactOccurrence = {
+      target: { ...firstTarget, projectId: support.projectId },
+      resultSeq: 7 as ArtifactOccurrence['resultSeq'], callSeq: 6 as ArtifactOccurrence['callSeq'],
+      turnSeq: 1 as ArtifactOccurrence['turnSeq'], callId: 'score' as ArtifactOccurrence['callId'],
+      commitId: '00000000-0000-4000-8000-000000000001' as ArtifactOccurrence['commitId'], kinds: ['evaluation'],
+    }
+    const artifacts = vi.fn(async () => ({ ok: true, value: { state: 'ready', page: { entries: [publication] } } }))
+    const runEnd = '00000000-0000-4000-8000-000000000002'
+    const history = vi.fn(async () => ({ ok: true, value: { state: 'ready', versions: [
+      { kind: 'end', runId: firstTarget.runId, status: 'done', commitId: runEnd },
+      { kind: 'submitted', runId: firstTarget.runId, commitId: publication.commitId },
+    ] } }))
+    ctx.provide('remote', {
+      eidolonTraining: { selfTestErrors, history, projects: () => ({ ok: true, value: directory.getSnapshot().value }) },
+    })
     const proposals = observable({ status: 'live', value: { state: 'ready', versions: [localVersion] } })
     ctx.provide('resources', { source: (address: string) => address.startsWith('dsh-resource://eidolon-board/') ? proposals
       : address === directoryAddress(SESSION) ? directory : address === 'scope' ? scope : held })
-    ctx.provide('sidebarRight', { mounted })
+    let fullscreen = false
+    const exitFullscreen = vi.fn(() => { fullscreen = false })
+    ctx.provide('sidebarRight', { mounted, isFullscreen: () => fullscreen, exitFullscreen })
     ctx.provide('sessions', {
       sessionOf: () => session, binding: () => binding, retainInfo: () => observable({ retainedBy: { mainView: 1 } }),
       subagentAddress: () => undefined, retain: () => ({ release() {} }),
@@ -1192,7 +1293,7 @@ describe('Self-test review', () => {
         return preview
       }
       const readBoard = vi.fn(async () => ({ ok: true, value: proposals.getSnapshot().value }))
-      Object.assign(ctx.remote, { eidolonBoard: { board: readBoard } })
+      Object.assign(ctx.remote, { eidolonBoard: { board: readBoard, artifacts } })
       const format = ctx.locale.bind('eidolonTraining')
       const chip = proposalChip(format, localVersion)
       const codec = proposalSource(ctx).codec!
@@ -1202,13 +1303,16 @@ describe('Self-test review', () => {
         return prompt
       }
       editor.setDraft('保留原稿。')
+      fullscreen = true
       const superseded = cite()
       editor.setDraft('草稿已更新。')
       expect(superseded.confirm()).toEqual('draftBlocked')
+      expect(fullscreen).toBe(true)
       const existing = editor.state.getSnapshot()
       const previewVersion = cite()
       expect(previewVersion.prompt).not.toContain(localVersion.versionId)
       expect(previewVersion.confirm()).toBe('added')
+      expect(fullscreen).toBe(false)
       const citedProposal = editor.state.getSnapshot()
       expect(citedProposal.draft).toContain(existing.draft)
       expect(citedProposal.occurrences).toMatchObject([chip])
@@ -1216,8 +1320,22 @@ describe('Self-test review', () => {
       const request = new AbortController().signal
       expect(await codec.serialize(chip.ref, request)).toBe(chip.ref)
       expect(readBoard).toHaveBeenCalledWith({ sessionId: SESSION }, request)
+      const updated = { ...localVersion, versionId: crypto.randomUUID() as SavedProposal['versionId'], revision: 2 }
+      proposals.set({ status: 'live', value: { state: 'ready', versions: [updated, localVersion] } })
+      expect(await codec.serialize(chip.ref, request)).toBe(chip.ref)
+      editor.setDraft('把方法改成 SFT。')
+      proposals.set({ status: 'live', value: { state: 'ready', versions: [localVersion] } })
+      const revision = beginExploration()!.proposal!.cite(format, localVersion, true)
+      if (typeof revision === 'string') throw new Error(revision)
+      expect(revision.prompt).toBe(proposalPrompt(format, localVersion, true))
+      expect(revision.confirm()).toBe('added')
+      const revisionRef = proposalChip(format, localVersion, true).ref
+      expect(await codec.serialize(revisionRef, request)).toBe(revisionRef)
+      proposals.set({ status: 'live', value: { state: 'ready', versions: [updated, localVersion] } })
+      await expect(codec.serialize(revisionRef, request)).rejects.toThrow()
+      expect(editor.state.getSnapshot().draft).toContain('把方法改成 SFT。')
       proposals.set({ status: 'live', value: { state: 'ready', versions: [] } })
-      await expect(codec.serialize(chip.ref, request)).rejects.toThrow()
+      await expect(codec.serialize(revisionRef, request)).rejects.toThrow()
       editor.setDraft('只核对规则。')
       const preview = select(support)
       expect(editor.state.getSnapshot().draft).toBe('只核对规则。')
@@ -1235,7 +1353,9 @@ describe('Self-test review', () => {
       if (typeof previewQuote === 'string') throw new Error('Missing quote preview')
       expect(editor.state.getSnapshot().draft).not.toContain(evidence.quote)
       scope.set({ status: 'live', value: structuredClone(currentPlan) })
+      fullscreen = true
       expect(previewQuote.confirm()).toBe('added')
+      expect(fullscreen).toBe(false)
       const reviewed = editor.state.getSnapshot()
       expect(reviewed.draft).toContain(evidence.quote)
       expect(reviewed.draft).toContain(zh.analyzeQuestion)
@@ -1282,7 +1402,9 @@ describe('Self-test review', () => {
       await expect(source.codec?.serialize(ref, signal)).rejects.toThrow()
       expect(editor.state.getSnapshot().draft).toBe(projectReference({ ...routing, revision: 4 }) + ' 只核对规则。')
       editor.setDraft('')
+      fullscreen = true
       expect(prepare(zh.definePrompt)).toBe('added')
+      expect(fullscreen).toBe(false)
       expect(editor.state.getSnapshot().draft).toBe(zh.definePrompt)
       expect(prepare(zh.definePrompt)).toBe('duplicate')
       editor.setDraft('First draft')
@@ -1344,6 +1466,54 @@ describe('Self-test review', () => {
       expect(editor.state.getSnapshot().draft).toBe('Existing draft\nCheck these labels')
       expect(editor.state.getSnapshot().attachmentIds).toEqual([attachment])
       directory.set({ status: 'live', value: workspace })
+      editor.setDraft('Keep my question')
+      const pinned = {
+        origin: { project: support, occurrence: publication },
+        target: { ...firstTarget, projectId: support.projectId, commitId: publication.commitId },
+        recordAddress: 'record', offset: 10, selected: [{ row: 3, offset: 0 }, { row: 86, offset: 10 }], prompt: zh.errorQuestion,
+      }
+      const serialize = errorSource(ctx).codec!.serialize
+      fullscreen = true
+      expect(await add(pinned)).toBe('added')
+      expect(fullscreen).toBe(false)
+      expect(exitFullscreen).toHaveBeenCalledTimes(4)
+      const first = editor.state.getSnapshot()
+      expect(first.draft).toContain('Keep my question')
+      expect(first.draft).toContain(zh.errorQuestion)
+      expect(first.draft).not.toContain('Sensitive input')
+      expect(first.attachmentIds).toEqual([attachment])
+      expect(ordinaryDraft(first)).toBe(false)
+      const line = await serialize(first.occurrences[0]!.ref, signal)
+      expect(line).toContain('[self-test:rows:0.3,10.86]')
+      expect(line).not.toContain(support.projectId)
+      expect(line).not.toContain('Sensitive input')
+      expect(await add(pinned)).toBe('errorDuplicate')
+      editor.setDraft('Target stays')
+      expect(select(routing).confirm()).toBe('added')
+      const manualTarget = draftTarget(editor.state.getSnapshot().draft)
+      expect(await add({ ...pinned, examples: [sample(3), sample(86)] })).toBe('added')
+      const saved = editor.state.getSnapshot()
+      expect(draftTarget(saved.draft)).toBe(manualTarget)
+      const error = saved.occurrences.find(item => item.source === 'eidolon-self-test')!
+      expect(await serialize(error.ref, signal)).toContain('Sensitive input')
+      selfTestErrors.mockResolvedValueOnce({ ok: true, value: { ...errorsPage(0), rows: [{ ...sample(3), model: 'changed' }] } })
+      await expect(serialize(error.ref, signal)).rejects.toThrow()
+      artifacts.mockResolvedValueOnce({ ok: true, value: { state: 'ready', page: { entries: [] } } })
+      await expect(serialize(error.ref, signal)).rejects.toThrow()
+      expect(editor.state.getSnapshot().draft).toBe(saved.draft)
+      editor.setDraft('Review the completed run')
+      const run: ArtifactOccurrence = { ...publication, kinds: ['run'], assessment: 'independent' }
+      expect(await add({ ...pinned, origin: { project: support, occurrence: run, runEnd },
+        target: { ...pinned.target, commitId: runEnd } })).toBe('added')
+      const runRef = editor.state.getSnapshot().occurrences[0]!.ref
+      const entry = { ok: true, value: { state: 'ready', page: { entries: [run] } } }
+      artifacts.mockResolvedValueOnce(entry)
+      expect(await serialize(runRef, signal)).toContain('/run]')
+      expect(selfTestErrors).toHaveBeenLastCalledWith(expect.objectContaining({ commitId: runEnd }), signal)
+      artifacts.mockResolvedValueOnce(entry)
+      history.mockResolvedValueOnce({ ok: true, value: { state: 'ready', versions: [] } })
+      await expect(serialize(runRef, signal)).rejects.toThrow()
+      expect(editor.state.getSnapshot().occurrences[0]!.ref).toBe(runRef)
       editor.removeAttachment(attachment)
       editor.setDraft('Existing draft')
       const append = (prompt: string) => add({ prompt, target: firstTarget, recordAddress: 'record', offset: 0,
@@ -1667,7 +1837,7 @@ it('tracks the active Host training plugin and clears even a held tab on hot dis
     expect(changes.listeners.size).toBe(0)
     expect(unmount).toHaveBeenCalledOnce()
     for (const dispose of [unregisterType, unregisterLocale]) expect(dispose).toHaveBeenCalledTimes(2)
-    expect(unregisterTurn).toHaveBeenCalledTimes(4)
+    expect(unregisterTurn).toHaveBeenCalledTimes(6)
   } finally {
     await ctx.fiber.dispose()
   }

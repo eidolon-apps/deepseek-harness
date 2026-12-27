@@ -4,6 +4,7 @@ import type { ConnectionHandle } from '@deepseek-ai/dsh-client-connection/client
 import type { ResourceOpenContext, ResourceProvider } from '@deepseek-ai/dsh-client-resources/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
+import type { MarkedRow } from './feedback.ts'
 import type { ArtifactCitation, ArtifactKind, ArtifactOccurrence } from '../shared/artifacts.ts'
 import type { BoardSnapshot, LayoutInput, LayoutResult, ProposalVersionId } from '../shared/board.ts'
 import { isProjectId } from '../shared/project-target.ts'
@@ -45,8 +46,9 @@ export function artifactAddress(
   sessionId: SessionId, projects: readonly PlaygroundProject[], depth = 1, focus?: number, stamp?: number,
 ): string {
   const linked = projects.filter(project => !project.archived && project.linkedSessionIds.includes(sessionId))
+  // Receipts update the run, not the immutable message locations. Link and publication changes invalidate the index.
   return ARTIFACTS + [encodeURIComponent(sessionId), depth, focus ?? '', stamp ?? '',
-    ...linked.map(project => project.projectId + '.' + project.revision)].join('/')
+    ...linked.map(project => project.projectId).sort()].join('/')
 }
 
 class BoardFeed extends SessionFeed<BoardSnapshot> implements ResourceProvider<'eidolon-board'> {
@@ -74,9 +76,8 @@ class Artifacts implements ResourceProvider<'eidolon-artifacts'> {
       const sessionId = decodeURIComponent(session) as SessionId
       const occurrences: ArtifactOccurrence[] = []
       let more = false
-      for (const id of new Set(ids)) {
-        const [projectId, revision, extra] = id.split('.')
-        if (!projectId || !isProjectId(projectId) || !valid(revision) || extra !== undefined) {
+      for (const projectId of new Set(ids)) {
+        if (!isProjectId(projectId)) {
           yield { ok: true, value: { state: 'unavailable' } }
           return
         }
@@ -121,9 +122,10 @@ export function registerCanvas(ctx: Context, connection: ConnectionHandle) {
  * @param sessionId - originating main Session.
  * @param occurrence - exact published call or later citation.
  * @param kind - part of the record to reveal.
+ * @param error - an optional self-test row to validate and focus.
  */
-export function openArtifact(ctx: Context, sessionId: SessionId, occurrence: ArtifactOccurrence, kind: ArtifactKind): void {
-  if (currentBinding(ctx, sessionId)) ctx.sidebarRight.openTab('eidolon-training', { params: { sessionId, occurrence, kind } })
+export function openArtifact(ctx: Context, sessionId: SessionId, occurrence: ArtifactOccurrence, kind: ArtifactKind, error?: MarkedRow): void {
+  if (currentBinding(ctx, sessionId)) ctx.sidebarRight.openTab('eidolon-training', { params: { sessionId, occurrence, kind, ...error && { error } } })
 }
 
 /**

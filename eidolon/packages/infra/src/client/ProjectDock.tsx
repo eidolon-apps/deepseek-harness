@@ -4,6 +4,7 @@ import {
   Button, IconChevronDownOutlineRegular, IconFolderOpenOutlineRegular, IconPlusOutlineRegular, Menu,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
+import { proposalMention } from '../shared/artifacts.ts'
 import { parseProjectTarget, projectReference } from '../shared/project-target.ts'
 import type { PlaygroundProject } from '../shared/training.ts'
 import { draftTarget, recalledContext, referenceLength, type PrepareDraft } from './draft.ts'
@@ -22,6 +23,7 @@ type Props = PropsRuntime<'conversation.input.dock'> & PropsLocale<typeof NS>
 export function ProjectDock({ useInput, useResource, sessionId, useProjectChoice, ...props }: Props) {
   const marker = useInput(input => draftTarget(input.draft))
   const eligible = useInput(ordinaryDraft)
+  const revision = useInput(input => !!proposalMention(input.draft)?.revise)
   const choice = useProjectChoice(state => state)
   const { status, value } = useResource<'eidolon-projects'>(directoryAddress(sessionId))
   const projects = status === 'live' && value?.state === 'ready'
@@ -30,6 +32,7 @@ export function ProjectDock({ useInput, useResource, sessionId, useProjectChoice
   const implicit = eligible && first && projects.length === 1 && choice !== 'discussion' && choice !== 'unbound'
     && (choice === 'empty' || choice.reference === projectReference(first))
   const stale = eligible && typeof choice === 'object' && !implicit
+  if (revision) return <div className={css.dock}>{props.t('proposalRequestDock')}</div>
   if (marker === undefined && !projects.length && !stale) return null
   return <Picker key={JSON.stringify([sessionId, marker])} {...props} useInput={useInput}
     projects={projects} marker={marker} loading={status === 'loading'} implicit={!!implicit} stale={stale} />

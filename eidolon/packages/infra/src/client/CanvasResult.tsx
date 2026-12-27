@@ -12,6 +12,9 @@ import type { ExplorationAction } from './exploration-draft.ts'
 import type { NS } from './locales.ts'
 import { DraftReview } from './Playground.tsx'
 import { ProposalFromSource } from './Proposal.tsx'
+import { TrainingLoss } from './TrainingLoss.tsx'
+import { completedRun } from './ErrorReference.ts'
+import { historyAddress } from './projects.ts'
 import { trainingAddress } from './resource.ts'
 import { matchesTarget } from './target.ts'
 import css from './Canvas.module.css'
@@ -36,27 +39,55 @@ function Trend({ t, label, baseline, candidate }: Copy & { label: string; baseli
   </div>
 }
 
-type Reading = Copy & { card: ResultCard; sessionId: SessionId; directory: string; useResource: UseResource }
+type Reading = Copy & { card: ResultCard; sessionId: SessionId; directory: string; useResource: UseResource; review?: () => void }
 
-function Progress({ t, run, live }: Copy & { run: EidolonTrainingRunDetail; live: boolean }) {
-  const { status, stage, seconds, gpus } = run
-  return <div className={css.inline} title={t(live ? 'canvasNow' : 'canvasStatus')}>
-    <Tag tone={status === 'done' ? 'success' : status === 'failed' ? 'danger' : 'info'}>
-      {t(status === 'failed' ? 'runFailed' : status)}
-    </Tag>
-    {stage && stage !== 'finished' && stage !== 'unreachable' && <span>{t(stage === 'acceptance' ? 'evaluating' : stage)}</span>}
-    <span>{gpus ? t('gpu', { count: gpus }) : t('cpu')}</span>
-    {seconds !== undefined && <span>{t('canvasTime', { count: seconds })}</span>}
-    {live && <span className={css.context}>{t('canvasNow')}</span>}
+type RunReading = { run: EidolonTrainingRunDetail; value: Extract<Content, { state: 'ready' }> }
+
+function Progress({ t, run, value, review }: Copy & RunReading & { review?: (() => void) | undefined }) {
+  const { status, stage, seconds, gpus, curve, acceptance } = run
+  const { project, learning } = value
+  const active = status === 'active'
+  const verdict = acceptance && t(learning ? 'learningVerdict' : 'verdict', { verdict: t(acceptance.verdict) })
+  return <div className={css.progress}>
+    <div className={css.inline} role="status">
+      <Tag tone={status === 'done' ? 'success' : status === 'failed' ? 'danger' : 'info'}>
+        {active && stage ? t(stage === 'acceptance' ? 'evaluating' : stage) : t(status === 'failed' ? 'runFailed' : status)}
+      </Tag>
+      <span>{gpus ? t('gpu', { count: gpus }) : t('cpu')}</span>
+      {seconds !== undefined && <span>{t('canvasTime', { count: seconds })}</span>}
+    </div>
+    {status === 'done' && run.selfTest && review ? <div className={css.verdict}>
+      <span className={css.summary}>{verdict}</span>
+      <Button size="sm" onClick={review}>{t('reviewResults')}</Button>
+    </div> : verdict && <span className={css.summary}>{verdict}</span>}
+    {curve ? <TrainingLoss t={t} curve={curve} compact /> : <Figures cells={[
+      [t('canvasTrain'), project.train], [t('canvasDev'), project.dev], [t('canvasTest'), project.test],
+    ]} />}
+    {stage === 'unreachable' && <span className={css.summary}>{t('unreachable')}</span>}
+    {active && !curve && <span className={css.context}>{t('trainingWait')}</span>}
   </div>
 }
 
-function CurrentProgress({ t, card, sessionId, directory, useResource, run }: Reading & { run: EidolonTrainingRunDetail }) {
+function HistoricalProgress({ t, card, sessionId, useResource, run, review, value }: Reading & RunReading) {
+  const history = useResource<'eidolon-history'>(historyAddress(sessionId, card.project))
+  const end = history.status === 'live' && completedRun(card.occurrence, history.value)
+  return <>
+    {end && review && <div className={css.verdict}>
+      <span className={css.context}>{t('canvasMessage')}</span>
+      <Button size="sm" variant="outline" onClick={review}>{t('canvasFinished')}</Button>
+    </div>}
+    <Progress t={t} run={run} value={value} />
+  </>
+}
+
+function CurrentProgress({ t, card, sessionId, directory, useResource, run, review, value: source }: Reading & RunReading) {
   const target = card.occurrence.target
   const { status, value } = useResource<'eidolon-training'>(trainingAddress(sessionId, directory, target, card.project))
-  const current = status === 'live' && value?.state === 'ready' && matchesTarget(target, value) && value.selected
-  if (current) return <Progress t={t} run={current} live />
-  return <><span className={css.context}>{t('canvasMessage')}</span><Progress t={t} run={run} live={false} /></>
+  if (status === 'live' && value?.state === 'ready' && matchesTarget(target, value) && value.selected) {
+    return <Progress t={t} run={value.selected} value={value} review={review} />
+  }
+  if (value?.state === 'forbidden' || value?.state === 'mismatch') return <span>{t('canvasMissing')}</span>
+  return <><span className={css.context}>{t('canvasMessage')}</span><Progress t={t} run={run} value={source} /></>
 }
 
 function Summary({ card, value, t, ...read }: Reading & { value: Content }) {
@@ -111,13 +142,11 @@ function Summary({ card, value, t, ...read }: Reading & { value: Content }) {
     </>
   }
   if (kind === 'run' && run) {
-    const { status, acceptance } = run
-    return <>
-      {!card.historical && (status === 'active' || status === 'pending') ? <CurrentProgress {...read} card={card} t={t} run={run} />
-        : <Progress t={t} run={run} live={false} />}
-      <Figures cells={[[t('canvasTrain'), project.train], [t('canvasDev'), project.dev], [t('canvasTest'), project.test]]} />
-      <div className={css.summary}>{acceptance ? t(learning ? 'learningVerdict' : 'verdict', { verdict: t(acceptance.verdict) }) : project.method ?? project.goal}</div>
-    </>
+    if (card.historical) return <HistoricalProgress {...read} card={card} t={t} run={run} value={value} />
+    if (run.status === 'active' || run.status === 'pending') {
+      return <CurrentProgress {...read} card={card} t={t} run={run} value={value} />
+    }
+    return <Progress t={t} run={run} value={value} review={read.review} />
   }
   if (card.independent) return <span>{t('learningPending')}</span>
   if (kind === 'baseline' || kind === 'evaluation') {
@@ -149,7 +178,7 @@ function Summary({ card, value, t, ...read }: Reading & { value: Content }) {
 export function CanvasResult({ card, title, sessionId, directory, useResource, t, prepareDraft, beginExploration, detail, reveal, refresh }:
   Copy & ExplorationAction & {
     card: ResultCard; title: string; sessionId: SessionId; directory: string; useResource: UseResource
-    prepareDraft: PrepareDraft; detail(): void; reveal(): void; refresh(address: string): void
+    prepareDraft: PrepareDraft; detail(requested?: 'evaluation'): void; reveal(): void; refresh(address: string): void
   }) {
   const { project, occurrence, address: { commitId, projectId, kind, version } } = card
   const { target } = occurrence
@@ -173,11 +202,11 @@ export function CanvasResult({ card, title, sessionId, directory, useResource, t
   return <>
     <div className={css.content}>
       <span className={css.context}>{project.title}{target.runId && ' · ' + target.runId}</span>
-      <Summary t={t} card={card} value={value} sessionId={sessionId} directory={directory} useResource={useResource} />
+      <Summary t={t} review={() => detail('evaluation')} card={card} value={value} sessionId={sessionId} directory={directory} useResource={useResource} />
       <DraftReview t={t} draft={draft} report={report} />
     </div>
     <div className={css.footer}>
-      <Button size="sm" variant="outline" onClick={detail}>{t('canvasDetail')}</Button>
+      <Button size="sm" variant="outline" onClick={() => detail()}>{t('canvasDetail')}</Button>
       <Button size="sm" onClick={reveal}>{t('canvasReveal')}</Button>
       <Button size="sm" icon={<IconQuoteOutlineRegular size={14} />} onClick={cite}>{t('canvasQuote')}</Button>
       {(kind === 'plan' || kind === 'run' || kind === 'evaluation' || kind === 'brief') && <ProposalFromSource t={t} source={{ projectId, commitId, target }}

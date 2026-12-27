@@ -27,6 +27,7 @@ import { Project } from './record.ts'
 import { EidolonBoard, EidolonTraining } from './remote.ts'
 import { Reports } from './reports.ts'
 import { Runs } from './runs.ts'
+import { registerRevision } from './revision.ts'
 import { registerTools } from './tools.ts'
 import { registerWorkTools } from './work-tools.ts'
 
@@ -82,10 +83,10 @@ const RULES = `# Model evaluation and training
 For learning tasks, data preparation, reproduction, evaluation, training or trials, load the eidolon-training skill before replying or inspecting files.
 - End with at most four short sentences in the user's language, up to 150 Chinese characters or 90 English words. Give a direct answer, one or two findings and one next step. Omit headings, lists and tables.
 - A background job notification alone is read-only. Summarize the reported outcome without tools or project selection. If a retest is pending, invite a reply in this chat such as “继续复测”. Wait for the user's request.
-- For a user-requested operation in a Workspace, pass the current user's exact projectId and projectRevision to every training tool throughout this turn. If missing or stale, stop and ask them to select or refresh the project above the input and resend. Never ask for IDs or search earlier turns, files, shell, plugin source or credentials for access or tool instructions.
+- For a user-requested project operation in a Workspace, pass the current user's exact projectId and projectRevision to every training tool throughout this turn. If missing or stale, stop and ask them to select or refresh the project above the input and resend. Never ask for IDs or search earlier turns, files, shell, plugin source or credentials for access or tool instructions.
 - For a report comparing recorded predictions, use one train_plan baseline item and train_report. Skip training briefs, splits and invented limits. If permission is denied or data is reserved, stop and explain. Never copy, filter, reformat or resubmit the blocked data.
 - Describe the work in plain language. Omit internal IDs and tool names from the reply. Explain what to inspect in Playground. When the user requests execution and the inputs are ready, request the relevant approval cards in sequence without extra chat confirmations. After dispatch, let the background job notify them. Do not poll or submit again.
-- Record requested changes in the same turn and explain their effect. A proposal reference alone is for discussion. It never requests a project change or execution.
+- Record requested changes in the same turn and explain their effect. A proposal reference alone is for discussion. A marked revision request is for a Session suggestion only. Neither requires a project or permits execution.
 - Ask at most two questions per message. Ask only what most changes the plan and is missing from the data or brief.
 - State a number only when a tool returned it.
 - Stop at the requested deliverable. A request for criteria, data or a report never authorizes training, model calls or publication. Only a confirmed training card can start training.
@@ -120,6 +121,7 @@ export function apply(ctx: Context, config: Config): void {
     if (scope.fiber.uid === null) return
     new EidolonTraining(scope, runs, maxViewBytes, reports)
     new EidolonBoard(scope, locations)
+    registerRevision(scope, locations)
   })
 
   const path = join(SKILL, 'SKILL.md')

@@ -7,6 +7,7 @@ import { proposalMention } from '../shared/artifacts.ts'
 import type { EidolonTrainingTarget } from '../shared/training.ts'
 import { proposalReference, type SavedProposal } from '../shared/board.ts'
 import type { Exploration } from '../shared/exploration.ts'
+import { latestProposal } from '../shared/revision.ts'
 import { explorationCatalog } from '../shared/exploration-catalog.ts'
 import { parseProjectTarget } from '../shared/project-target.ts'
 import { currentBinding } from './binding.ts'
@@ -59,13 +60,14 @@ export function proposalOrigin(t: Translate, target: EidolonTrainingTarget): str
 }
 
 /** @param t - active locale. @param version - saved proposal with an optional pinned source.
+ * @param revise - explicitly ask for a suggestion instead of discussion.
  * @returns the previewed text, including which prior version was used without carrying over its permissions.
  */
-export function proposalPrompt(t: Translate, version: SavedProposal): string {
+export function proposalPrompt(t: Translate, version: SavedProposal, revise = false): string {
   const target = version.source?.target
   const { choices } = version
   const method = explorationCatalog.method.find(row => row.id === choices.method)
-  const summary = [t('proposalDiscussion', { version: version.revision })]
+  const summary = [t(revise ? 'proposalRequest' : 'proposalDiscussion', { version: version.revision })]
   if (target) summary.push(proposalOrigin(t, target))
   summary.push(...describe(t, choices))
   if (choices.stage === 'compare') {
@@ -75,18 +77,20 @@ export function proposalPrompt(t: Translate, version: SavedProposal): string {
   } else {
     summary.push(t('exploreCustomHint'))
   }
-  summary.push(t('proposalPermissions'))
+  summary.push(t(revise ? 'proposalRequestLimit' : 'proposalPermissions'))
   return summary.join('\n')
 }
 
 const SOURCE = 'eidolon-proposal'
 
 /** @param t - active locale. @param version - immutable owner-visible version.
+ * @param revise - designate this version for a model suggestion.
  * @returns a removable reference containing precisely the previewed summary.
  */
-export function proposalChip(t: Translate, version: SavedProposal): ReferenceInsert {
-  const label = t('proposalVersion', { version: version.revision })
-  const ref = '\n' + proposalReference(version.versionId) + '\n' + proposalPrompt(t, version) + '\n'
+export function proposalChip(t: Translate, version: SavedProposal, revise = false): ReferenceInsert {
+  const label = t(revise ? 'proposalRevise' : 'proposalVersion', { version: version.revision })
+  const request = revise ? '\n[revise-proposal]' : ''
+  const ref = '\n' + proposalReference(version.versionId) + request + '\n' + proposalPrompt(t, version, revise) + '\n'
   return { source: SOURCE, label, ref, clipboardText: ref }
 }
 
@@ -113,8 +117,8 @@ export function proposalSource(ctx: Context): InputTriggerSource {
         if (signal.aborted || !result.ok || result.value.state !== 'ready' || binding !== currentBinding(ctx, sessionId)) throw fail()
         const marker = proposalMention(ref)
         const version = result.value.versions.find(item => item.versionId === marker?.versionId)
-        if (!version) throw fail()
-        const chip = proposalChip(t, version)
+        if (!version || (marker?.revise && latestProposal(result.value.versions, version) !== version)) throw fail()
+        const chip = proposalChip(t, version, marker?.revise)
         const { occurrences, draftRev } = editor.state.getSnapshot()
         const sent = occurrences.filter(row => row.source === SOURCE)
         if (draftRev !== before.draftRev || chip.ref !== ref || sent.length !== 1

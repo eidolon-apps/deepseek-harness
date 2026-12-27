@@ -6,6 +6,7 @@ training code cannot read them. They carry no answers.
 
 import hashlib
 import json
+import math
 import os
 import shutil
 import signal
@@ -20,6 +21,8 @@ RESULTS = "/results"
 CACHE = "/cache"
 SAVE_EVERY = 15
 TAIL_LINES = 40
+#: The numeric worker protocol is bounded independently of the number of examples.
+MAX_POINTS = 64
 #: The launcher sends this subset of the approved order to the worker.
 ORDER_FIELDS = ("run", "volume", "seconds", "code", "args", "train", "dev", "test", "artifact")
 
@@ -58,6 +61,8 @@ def execute(order, job, out, commit):
     except Failed as error:
         result = {"error": error.reason, "detail": error.detail}
     result["seconds"] = round(state.used())
+    if state.curve:
+        result["curve"] = state.curve
     if "nonce" in order:
         result["nonce"] = order["nonce"]
     _write(out / "result.json", result)
@@ -71,6 +76,7 @@ class State:
     def __init__(self, path, seconds, commit):
         self.path, self.seconds, self.commit = path, seconds, commit
         self.started = json.loads(path.read_text())["started"] if path.exists() else time.time()
+        self.curve = None
 
     def used(self):
         return time.time() - self.started
@@ -79,8 +85,32 @@ class State:
         return self.seconds - self.used()
 
     def save(self, stage, line=""):
-        _write(self.path, {"started": self.started, "stage": stage, "seconds": round(self.used()), "line": line})
+        snapshot = {"started": self.started, "stage": stage, "seconds": round(self.used()), "line": line}
+        if self.curve:
+            snapshot["curve"] = self.curve
+        _write(self.path, snapshot)
         self.commit()
+
+    def sample(self, line):
+        """Only train.py can report EIDOLON_LOSS <optimizer step> <planned steps> <batch cross entropy>."""
+        if not line.startswith("EIDOLON_LOSS ") or len(line) > 128:
+            return
+        try:
+            _, index, goal, value = line.split()
+            step, total, loss = int(index), int(goal), float(value)
+        except ValueError:
+            return
+        if not 0 < step <= total < 2**53 or not math.isfinite(loss) or loss < 0:
+            return
+        curve = self.curve
+        if curve and (total != curve["total"] or step <= curve["points"][-1]["step"]):
+            return
+        points = curve["points"] if curve else []
+        stride = max(1, math.ceil((total - 1) / (MAX_POINTS - 1)))
+        if points and (points[-1]["step"] - 1) % stride:
+            points = points[:-1]
+        # One log reader publishes whole snapshots. The volume writer can hold a previous one.
+        self.curve = {"total": total, "points": [*points, {"step": step, "loss": loss}]}
 
 
 def _work(order, job, out, state):
@@ -146,7 +176,7 @@ def _step(stage, entry, job, out, state):
     tail = deque(maxlen=TAIL_LINES)
     reader = None
     if process.stdout is not None:
-        reader = Thread(target=_copy, args=(process.stdout, out / f"{stage}.log", tail), daemon=True)
+        reader = Thread(target=_copy, args=(process.stdout, out / f"{stage}.log", tail, state), daemon=True)
         reader.start()
     try:
         while process.poll() is None:
@@ -164,12 +194,14 @@ def _step(stage, entry, job, out, state):
         raise Failed("code", _text(tail))
 
 
-def _copy(stream, path, tail):
+def _copy(stream, path, tail, state):
     with stream, path.open("a", encoding="utf-8") as log:
         for line in stream:
             print(line, end="", flush=True)
             log.write(line)
-            if line.strip():
+            if line.startswith("EIDOLON_LOSS "):
+                state.sample(line)
+            elif line.strip():
                 tail.append(line.rstrip()[-300:])
 
 

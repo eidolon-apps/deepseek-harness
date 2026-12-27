@@ -160,6 +160,8 @@ class Order:
             except (TimeoutError, exception.TimeoutError):
                 state = self.read("state.json")
                 now = {"stage": state["stage"], "seconds": state["seconds"], "line": state["line"]} if state else {"stage": "queued"}
+                if state and not self.report and "curve" in state:
+                    now["curve"] = state["curve"]
                 if now != said:
                     said = now
                     say(**now)
@@ -168,6 +170,7 @@ class Order:
                 result = self.read("result.json") or {"error": "lost", "detail": "the result expired"}
             except exception.ConnectionError:
                 say("unreachable")
+                said = None
                 time.sleep(POLL_SECONDS)
                 continue
             except (exception.RemoteError, exception.ExecutionError, exception.FunctionCallError, exception.InputCancellation):
@@ -176,6 +179,8 @@ class Order:
                 nonce = self.submitting.read_text()
                 if result.pop("nonce", None) != nonce or self.read("receipt.json") != {"call": call_id, "nonce": nonce}:
                     raise RuntimeError("The result does not match the original submission")
+            if not self.report and "curve" in result:
+                say("releasing", curve=result["curve"], seconds=result.get("seconds"))
             self.stop()
             self.finish(result)
             return

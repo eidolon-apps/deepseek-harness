@@ -145,11 +145,11 @@ Host 经 [`ctx.eidolonInfra.python`](../../packages/infra/src/service.ts) 调用
 
 ### 现有结果入口与引用
 
-[消息入口](../../packages/infra/src/client/TrainingAction.tsx)通过 `conversation.chat.turnTail` 打开右栏记录。客户端按调用标识匹配工具与成功结果，从结果元数据读取[记录引用](../../packages/infra/src/client/target.ts)。若后台通知只有文字，入口保留在原调用所在轮次。客户端不会从模型回复推测目标。
+[原生消息入口](../../packages/infra/src/client/ArtifactAction.tsx)按实际会话事件打开同版成果。后台通知仅有文字时，入口仍在原调用所在轮次。[轮尾入口](../../packages/infra/src/client/TrainingAction.tsx)保留旧记录。原始消息、后续引用与画布之间的定位遵循[双向导航规则](artifacts/README.zh.md#navigation)。
 
-1. **打开结果。** 训练状态打开“实验”，复测和错例打开“评测”。客户端用 `focus` 定位同一份已授权资源的不同页面。同一轮合并相同入口。最近一次运行和它的评测都有记录时并排显示，较早的结果收在“更多”里。不同项目中编号相同的运行各自保留项目引用。
+1. **打开结果。** 训练、内部验收和独立复测各有定位。多次上报同一训练只更新原卡。消息入口保留用户选择的历史版本，项目间同名的运行按原项目区分。
 2. **引用报告。** [报告操作](../../packages/infra/src/client/ReportReference.tsx)预览来源、报告类型、版本、汇总数字和记录标识。用户可选择附上建议问题。确认后通过原生引用插入草稿，保留手动指定的写入目标。引用不包含文件路径、样本原文和凭据。用户发送消息时，引用内容才进入会话日志。
-3. **纠正错例。** 行号属于具体项目的某次运行。[追加纠正建议](../../packages/infra/src/client/feedback.ts)要求当前默认项目或手动选择的目标与该项目一致，核验修订和关联后才重新读取选中行。读取期间切换项目或编辑草稿将取消追加，保留用户的输入。
+3. **追问与纠正。** [自测错例](artifacts/README.zh.md#navigation)可以作为原版本的讨论材料。已发送的引用回到该运行和源表记录，保留原问题的返回路径。旧式[纠正建议](../../packages/infra/src/client/feedback.ts)需默认或显式目标与该项目一致。重新读取期间切换项目或编辑草稿将取消追加，保留原输入。[跨会话和撤权验收](../roadmap/README.zh.md#observed)分开记录读权与执行审批。
 
 ### 右栏接入与验收
 

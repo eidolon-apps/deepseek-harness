@@ -216,12 +216,19 @@ export interface EidolonTrainingReport {
   readonly of: number
 }
 
+/** Actual optimizer steps and mini-batch cross entropy reported by the training process. */
+export interface TrainingCurve {
+  readonly total: number
+  readonly points: readonly { readonly step: number; readonly loss: number }[]
+}
+
 /** Approved resources, last observed stage, and aggregate scores from this run's own evaluation. */
 export interface EidolonTrainingRunDetail extends EidolonTrainingRun {
   readonly minutes: number
   readonly gpus: number
   readonly memoryGiB: number
-  readonly stage?: 'preparing' | 'checking' | 'submitted' | 'queued' | 'training' | 'acceptance' | 'saving' | 'unreachable' | 'finished'
+  readonly stage?: 'preparing' | 'checking' | 'submitting' | 'submitted' | 'queued' | 'training' | 'acceptance' | 'saving' | 'releasing' | 'unreachable' | 'finished'
+  readonly curve?: TrainingCurve
   readonly acceptance?: EidolonTrainingReport
   readonly selfTest?: EidolonTrainingReport
   readonly baseline?: EidolonTrainingReport
@@ -263,6 +270,8 @@ export type ReviewExamples =
 
 /** A page of self-test errors from a specific run. The first page starts at zero. */
 export interface EidolonTrainingErrorsInput {
+  /** A canvas reference pins its original internal evaluation. */
+  readonly commitId?: string
   readonly sessionId: SessionId
   readonly projectId: EidolonTrainingProjectId
   readonly version: number

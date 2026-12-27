@@ -10,8 +10,8 @@ import { randomUUID } from 'node:crypto'
 export async function projectStep(ctx, request) {
   const [first, second, third] = request.sessions
   const peer = ctx.get('connection').createPeer({ principal: { kind: 'owner' } })
-  const invoke = async (method, input, states = ['ready', 'empty'], namespace = 'eidolonTraining') => {
-    const response = await ctx.get('typertGateway').invoke({ peer, namespace, method, args: { input } })
+  const invoke = async (method, input, states = ['ready', 'empty'], namespace = 'eidolonTraining', owner = peer) => {
+    const response = await ctx.get('typertGateway').invoke({ peer: owner, namespace, method, args: { input } })
     assert(states.includes(response.state), `Unexpected ${method} state: ${response.state}`)
     return response
   }
@@ -58,7 +58,13 @@ export async function projectStep(ctx, request) {
       const next = { x: 12, y: 20, width: 400, height: 300, hidden: false }
       await board('saveLayout', { ...local, revision: 0, changes: [{ address, previous: null, next }] })
       assert.equal((await invoke('projects', local)).projects.find(row => row.projectId === a).revision, 2)
-      return { workspaceId, a, b, proposal: version.versionId }
+      if (request.isolation) {
+        const projectId = await make(first, 'C')
+        await checkIsolation(ctx, invoke, board, {
+          projectId, workspaceId, first, second, third, address, next, edit: { ...edit, confirmedLocks: ['method'] },
+        })
+      }
+      return { workspaceId, a, b, proposal: version.versionId, ...request.isolation && { isolation: 'verified' } }
     }
     assert.equal(request.action, 'read')
     const { a, b } = request
@@ -102,5 +108,39 @@ export async function projectStep(ctx, request) {
     const revision = current.projects.find(row => row.projectId === a).revision
     if (revision !== membership(a).revision) return { changed: true }
     return { revision, snapshot, history: versions, positions }
+  } finally { await peer.dispose() }
+}
+
+/** Conflicting writes use independent owner connections. Only the fresh test project is unlinked. */
+async function checkIsolation(ctx, invoke, board, { projectId, workspaceId, first, second, third, address, next, edit }) {
+  const peer = ctx.get('connection').createPeer({ principal: { kind: 'owner' } })
+  const other = (method, input, states = ['ready']) => invoke(method, input, states, 'eidolonBoard', peer)
+  const local = { sessionId: second }
+  try {
+    const before = await board('board', local)
+    assert.deepEqual(await other('board', local), before)
+    assert.deepEqual((await other('saveProposal', edit)).version, before.versions[0])
+    await other('saveProposal', { ...edit, operationId: randomUUID(), choices: { method: 'orpo' } }, ['conflict'])
+    const move = { ...local, revision: 0, changes: [{ address, previous: null, next }] }
+    await other('saveLayout', { ...move, changes: [{ address, previous: null, next: { ...next, x: next.x + 1 } }] }, ['conflict'])
+    assert.equal((await other('saveLayout', move)).revision, before.layout.revision)
+    assert.deepEqual(await board('board', local), before)
+    const history = await invoke('history', { ...local, projectId })
+    const source = { projectId, commitId: history.versions[0].commitId }
+    const input = { ...local, revision: 0, operationId: randomUUID(), source, choices: { method: 'sft' } }
+    const { version } = await board('saveProposal', input)
+    assert((await other('board', local)).versions.some(row => row.versionId === version.versionId))
+    for (const sessionId of [first, third]) assert.equal((await other('board', { sessionId })).versions.length, 0)
+    await other('preview', { sessionId: first, source, choices: input.choices })
+    await other('preview', { sessionId: third, source, choices: input.choices }, ['forbidden'])
+    const { projects } = await invoke('projects', local)
+    const { revision } = projects.find(row => row.projectId === projectId)
+    await invoke('manageProject', { ...local, workspaceId, projectId, revision, action: 'unlink' })
+    assert.deepEqual(await other('board', local), before)
+    await other('preview', { ...local, source, choices: input.choices }, ['forbidden'])
+    await other('saveProposal', input, ['mismatch'])
+    await other('artifacts', { ...local, projectId }, ['forbidden'])
+    await other('preview', { sessionId: first, source, choices: input.choices })
+    await other('artifacts', { sessionId: first, projectId })
   } finally { await peer.dispose() }
 }

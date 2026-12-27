@@ -3,7 +3,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { createSnapshotStore, type ObservableSnapshot } from '@deepseek-ai/dsh-client-store'
 import type { InputState, SessionInput } from '@deepseek-ai/dsh-client-ui-conversation/client'
-import { proposalMention } from '../shared/artifacts.ts'
+import { artifactMention, proposalMention } from '../shared/artifacts.ts'
 import { projectReference } from '../shared/project-target.ts'
 import { currentBinding } from './binding.ts'
 import { currentDirectory } from './projects.ts'
@@ -28,7 +28,7 @@ interface DraftChoice extends ObservableSnapshot<Choice> {
 
 /** @returns whether the editor is eligible for a single-project default. */
 export function ordinaryDraft(input: Draft): boolean {
-  return !input.hasQuotes && !proposalMention(input.draft) && !input.claim && !input.draft.trimStart().startsWith('/') && draftTarget(input.draft) === undefined
+  return !input.hasQuotes && !artifactMention(input.draft) && !proposalMention(input.draft) && !input.claim && !input.draft.trimStart().startsWith('/') && draftTarget(input.draft) === undefined
 }
 
 function empty(input: Draft): boolean {

@@ -2,7 +2,7 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { ArtifactCitation, ArtifactKind, ArtifactOccurrence } from '../shared/artifacts.ts'
-import { currentBinding } from './binding.ts'
+import { currentBinding, showConversation } from './binding.ts'
 
 /** Chat node kind used only for published tool results. */
 export const RESULT_NODE = 'eidolon-artifacts'
@@ -27,7 +27,10 @@ async function reveal(ctx: Context, sessionId: SessionId, address: ChatEventAddr
   const reset = ctx.on('connection/reset', () => { request.abort() })
   try {
     const lifetime = signal ? AbortSignal.any([request.signal, signal]) : request.signal
-    return await navigation.reveal(sessionId, address, lifetime)
+    const outcome = await navigation.reveal(sessionId, address, lifetime)
+    if (lifetime.aborted || currentBinding(ctx, sessionId) !== binding) return 'cancelled'
+    if (outcome === 'landed') showConversation(ctx, sessionId)
+    return outcome
   } finally { off(); release(); reset() }
 }
 

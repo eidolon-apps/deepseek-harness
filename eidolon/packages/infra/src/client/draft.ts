@@ -8,7 +8,7 @@ import { contextStart, projectChip, SOURCE } from './ProjectReference.tsx'
 import type { InputState } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type { QuoteSummary } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { parseProjectTarget, projectReference } from '../shared/project-target.ts'
-import { currentBinding } from './binding.ts'
+import { currentBinding, showConversation } from './binding.ts'
 import { matchesTarget } from './target.ts'
 
 type Result = 'added' | 'duplicate' | 'draftBlocked' | 'targetConflict' | 'targetOnly' | 'quoteOnly'
@@ -26,6 +26,7 @@ interface DraftPreview {
   readonly marker?: string
   readonly destination?: string
   readonly sourceTitle?: string
+  readonly proposalRevision?: true
   readonly quoteDetails?: string | undefined
   readonly replacing?: boolean
   confirm(): Result
@@ -143,7 +144,7 @@ export function draftFor(
           if (quote) {
             if (editor.state.getSnapshot().draftRev !== draftRev || !editor.insertQuote(quote, summary)) return 'draftBlocked'
             if (text && input.requestDraftInitialization(binding, { prompt: text, whenDraftExists: 'append' }) !== 'applied') return 'quoteOnly'
-            editor.focus()
+            if (!showConversation(ctx, sessionId)) editor.focus()
             return 'added'
           }
           if (marker && project) {
@@ -153,10 +154,11 @@ export function draftFor(
             if (text && input.requestDraftInitialization(binding, { prompt: text, whenDraftExists: 'append' }) !== 'applied') {
               return 'targetOnly'
             }
-            editor.focus()
+            if (!showConversation(ctx, sessionId)) editor.focus()
             return 'added'
           }
           const outcome = input.requestDraftInitialization(binding, { prompt, whenDraftExists: preview ? 'append' : 'keep' })
+          if (outcome === 'applied') showConversation(ctx, sessionId)
           return outcome === 'applied' ? 'added' : 'draftBlocked'
         } catch (_releasedEditor) {
           return 'draftBlocked'

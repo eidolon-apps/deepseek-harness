@@ -544,6 +544,13 @@ it('counts training disagreements, shows both labels transiently and records no 
   expect(result.error).toBeUndefined()
   const { reason, displayReason } = ask.mock.calls[0]![0]
   expect(reason).toContain('14 disagreements on 28 paired rows')
+  expect(displayReason.zh).toContain('抽样 3 条，其中 2 条分歧。')
+  const content = result.content[0]!
+  if (content.type !== 'text') throw new Error('Missing teacher review summary')
+  expect(JSON.parse(content.text)).toMatchObject({
+    coverage: { compared: 28, disagreements: 14, sampleSize: 3, sampledDisagreements: 2 },
+    next: expect.stringContaining('Never claim human review'),
+  })
   expect(displayReason.zh).toMatch(/^允许用这 28 条教师标注训练小模型吗/u)
   expect(displayReason.zh).not.toContain(projectId)
   expect(reason).toContain(projectId)
@@ -660,12 +667,19 @@ it('pins independent evaluation to the original run and blocks a critical false 
     { verification: { ...verification, orderDigest: '7'.repeat(64) } }, { verification: { ...verification, expected: candidate } },
     { verification: { ...verification, gate: { ...verification.gate, maxErrors: 1 } } }, { verification: { ...verification, candidate: [] } },
   ]) expect((await verify(alteration)).error?.info).toMatchObject({ code: 'RECORD_DAMAGED' })
-  expect((await verify({})).error).toBeUndefined()
+  const checked = await verify({})
+  expect(checked.error).toBeUndefined()
+  const output = checked.content[0]!
+  if (output.type !== 'text') throw new Error('Missing independent report')
+  expect(JSON.parse(output.text)).toMatchObject({
+    verdict: 'blocked', basis: { independent: { wholeErrorChange: -2, criticalField: 'state', maxErrors: 0, criticalExceeded: true } },
+  })
   const evaluation = store.get(projectId)?.entries.at(-1)
   expect(evaluation).toMatchObject({
     kind: 'evaluation', verdict: 'blocked', rows: 3, whole: { baseline: 3, candidate: 1 },
     critical: { baseline: 0, candidate: 1, eligible: 2 },
   })
+  expect(evaluation).not.toHaveProperty('basis')
   expect(JSON.stringify([logs, evaluation])).not.toContain('sealed-')
   expect((await verify({})).error?.info).toMatchObject({ code: 'BRIEF_OUTDATED' })
 })
@@ -716,4 +730,32 @@ it('releases only the interrupted evaluation and refuses to dispatch an unconfir
   expect((await evaluate()).error?.info).toMatchObject({ code: 'RUN_ACTIVE' })
   expect(worker).toHaveBeenCalledTimes(2)
   expect(JSON.stringify(logs)).not.toContain('sealed-one')
+})
+
+it('explains an inconclusive retest with the original acceptance limit and no sealed rows', async () => {
+  infra.oracle = input => {
+    if (input === TEST_INPUT) return TEST
+    return Number(input.slice('request-'.length)) % 2 === 0 ? 'blue' : 'red'
+  }
+  const { evaluate, worker, report, base, store, projectId } = await independentStudent(join(root, 'holdout.json'))
+  report.verification.candidate = report.verification.expected
+  worker.mockImplementationOnce(async () => {
+    writeFileSync(base + '.verification.json', JSON.stringify(report))
+    return { exitCode: 0, stderr: '' }
+  })
+  const result = await evaluate()
+  expect(result.error).toBeUndefined()
+  const output = result.content[0]!
+  if (output.type !== 'text') throw new Error('Missing independent report')
+  const summary = JSON.parse(output.text)
+  expect(summary).toMatchObject({
+    verdict: 'inconclusive', whole: { baseline: 1, candidate: 0 }, critical: { eligible: 2, candidate: 0 },
+    basis: {
+      internalAcceptance: { verdict: 'unclear', limits: [{ name: 'wrong', of: 6, errors: 0, max: 25, verdict: 'unclear', needed: 9 }] },
+      independent: { wholeErrorChange: -1, maxErrors: 0, criticalExceeded: false },
+    },
+    note: expect.stringContaining('using this report alone'),
+  })
+  expect(store.get(projectId)?.entries.at(-1)).toMatchObject({ verdict: 'inconclusive' })
+  for (const secret of ['sealed-', TEST, TEST_INPUT]) expect(output.text).not.toContain(secret)
 })

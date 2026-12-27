@@ -40,6 +40,12 @@ const result = z.object({
 /** Scores and location of a trained model. */
 export type RunResult = z.infer<typeof result>
 
+/** Numeric observations only. The worker bounds each series to 64 samples, including the final step. */
+export const trainingCurve = z.strictObject({
+  total: z.int().positive(),
+  points: z.array(z.strictObject({ step: z.int().positive(), loss: z.number().nonnegative() })).min(1).max(64),
+}).refine(({ points, total }) => points.every(({ step }, index) => step <= total && step > (points[index - 1]?.step ?? 0)))
+
 /** Persisted decisions and evidence accepted by both storage formats. */
 export const entry = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('project'), at, id: z.uuid() }),
@@ -51,6 +57,7 @@ export const entry = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('submitted'), at, id: z.string(), call: z.string().min(1).optional() }),
   z.object({
     kind: z.literal('end'), at, id: z.string(), status: z.enum(['done', 'failed', 'stopped']), seconds: z.number().optional(),
+    curve: trainingCurve.optional(),
     error: z.string().optional(), result: result.optional(), releaseDigest: z.string().regex(/^[a-f0-9]{64}$/u).optional(),
   }),
 ])

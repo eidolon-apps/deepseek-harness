@@ -224,13 +224,17 @@ export async function reviewExamples(
   }
 }
 
-/** No directory access or mutation is needed to preview a published decision. */
+/** Workspace owners may preview decisions. Row data also requires a live link to a non-archived project. */
 export async function preview(
   ctx: Context, sessionId: SessionId, projectId: PlaygroundProjectId, signal: AbortSignal,
   commitId?: string, folder?: string,
 ): Promise<Project | PlaygroundFailure> {
   try {
-    const owner = await verified(ctx, sessionId, signal)
+    const owner = await verified(ctx, sessionId, signal, folder !== undefined)
+    if (folder !== undefined) {
+      const current = projectStore(ctx).list(owner.id, sessionId).find(row => row.projectId === projectId)
+      if (!current || current.archived) return { state: 'forbidden' }
+    }
     const snapshot = selected(ctx, owner, projectId, commitId)
     return readOnly(snapshot, folder)
   } catch (error) { return failure(error) }

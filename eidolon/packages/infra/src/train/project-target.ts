@@ -5,6 +5,7 @@ import type { Agent } from '@deepseek-ai/dsh-agent'
 import { extractTextContent, type UserMessage } from '@deepseek-ai/dsh-llm/message'
 import type { ToolExecution } from '@deepseek-ai/dsh-tools'
 import { TrainingError } from './error.ts'
+import { proposalMention } from '../shared/artifacts.ts'
 import { isProjectId, parseProjectTarget } from '../shared/project-target.ts'
 import { projectStore } from './project-access.ts'
 import type { ProjectSnapshot, ProjectStore } from './projects/index.ts'
@@ -36,6 +37,7 @@ function sent(agent: Agent) {
   const prompt = agent.session.deriveMessages().findLast(message => message.role === 'user' && message.source.kind === 'user')
   if (!prompt) return
   const text = extractTextContent(prompt.content, { separator: '\n' })
+  if (proposalMention(text)?.revise) throw new TrainingError('A proposal revision is for review only. Do not use project tools.', 'BRIEF_NOT_READY')
   const target = parseProjectTarget(text)
   if (target === null) stale()
   return target && { ...target, message: prompt.id }

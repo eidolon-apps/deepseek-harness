@@ -8,7 +8,13 @@ import { Context } from '@deepseek-ai/cordis'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import * as Connection from '@deepseek-ai/dsh-client-connection'
 import { StorageError } from '@deepseek-ai/dsh-storage'
-import { SessionId } from '@deepseek-ai/dsh-session/types'
+import { SessionId, SessionSeq, type SessionEventMap } from '@deepseek-ai/dsh-session/types'
+import type { Agent } from '@deepseek-ai/dsh-agent'
+import type { MessageId } from '@deepseek-ai/dsh-llm'
+import Tools, { type ToolExecution } from '@deepseek-ai/dsh-tools'
+import { NativeToolRegistry } from '@deepseek-ai/dsh-tools/pipeline'
+import { readSuggestion, revisedChoices, REVISION_TOOL } from '../src/shared/revision.ts'
+import { registerRevision } from '../src/train/revision.ts'
 import type { PeerScope, RemoteInvocation } from '@deepseek-ai/dsh-typert-protocol'
 import { expect, it, onTestFinished } from 'vitest'
 import type { ProposalInput, SaveOperationId } from '../src/shared/board.ts'
@@ -261,4 +267,70 @@ it('forks a fixed version under the same source and requires explicit consent to
   expect(saved.version.proposalId).not.toEqual(first.version.proposalId)
   expect(await remote.board(session, signal)).toMatchObject({ versions: expect.arrayContaining([first.version, saved.version]) })
   expect(store.get(projectId)?.entries).toEqual([])
+})
+
+it('binds a read-only suggestion to the current user turn and rejects stale saves after a second window edits', async () => {
+  const { ctx, remote, caller, registry } = await fixture()()
+  const original = await remote.saveProposal(proposal(), signal)
+  if (original.state !== 'ready') throw new Error(original.state)
+  const base = original.version
+  const messageId = brandString<MessageId>('requested')
+  const citation = { turnSeq: SessionSeq(5), messageSeq: SessionSeq(6), messageId }
+  let turn = 5
+  let source = 'user'
+  let text = '[proposal:' + base.versionId + ']\n'
+  const logs: SessionEventMap['tool/result'][] = []
+  const current = {
+    id: sessionId, header: {},
+    deriveMessages: () => [{ source: { kind: source }, role: 'user', id: messageId, content: [{ type: 'text', text }] }],
+    append(type: string, event: SessionEventMap['tool/result']) {
+      if (type === 'tool/result') logs.push(event)
+      return { seq: logs.length + 7 }
+    },
+  }
+  const agent = Object.assign({} as Agent, { ctx, session: current, id: sessionId })
+  ctx.provide('agents', { turnBoundaryOf: () => ({ openTurnStartSeq: turn }) })
+  ctx.provide('systemPrompt', { tools: () => {} })
+  await ctx.plugin(Tools).await()
+  ctx.tools.setRoot(new NativeToolRegistry())
+  registerRevision(ctx, { proposalCitations: () => new Map([[base.versionId, citation]]) })
+  const invoke = async (args: object = { method: 'SFT' }) => {
+    const id = brandString<ToolExecution['callId']>(randomUUID())
+    await ctx.tools.execute({
+      agent, calls: [{ id, type: 'tool-call', name: REVISION_TOOL, arguments: JSON.stringify(args) }],
+      signal, log: { turn, step: logs.length + 1 },
+    })
+    return logs.at(-1)!
+  }
+  expect((await invoke()).message.isError).toBe(true)
+  text += '[revise-proposal]\nOnly change the method to SFT.'
+  source = 'job'
+  expect((await invoke()).message.isError).toBe(true)
+  source = 'user'
+  turn++
+  expect((await invoke()).message.isError).toBe(true)
+  turn--
+  registry.archivedSessionIds.push(sessionId)
+  expect((await invoke()).message.isError).toBe(true)
+  registry.archivedSessionIds.pop()
+  expect((await invoke({ method: 'sft', locked: [] })).message.isError).toBe(true)
+  expect((await invoke({ method: 'dpo' })).message.isError).toBe(true)
+  const result = await invoke()
+  expect(result.message.isError).toBeFalsy()
+  const suggestion = readSuggestion(result.meta)!
+  expect(suggestion).toMatchObject({ versionId: base.versionId, citation, patch: { method: 'sft' } })
+  expect(JSON.stringify(result.message.content)).not.toContain(base.versionId)
+  const proposed = revisedChoices(base.choices, suggestion.patch)!
+  expect(proposed).toEqual({ ...base.choices, method: 'sft', locked: ['method'] })
+  expect(await remote.board(session, signal)).toMatchObject({ versions: [base] })
+  const decision = { ...session, proposalId: base.proposalId, revision: 1, confirmedLocks: ['method'] as ['method'] }
+  const other = caller(ctx.connection.createPeer({ principal: { kind: 'owner' } }))
+  const winner = await other.saveProposal({
+    ...decision, operationId: operation(), choices: { ...base.choices, method: 'orpo' },
+  }, signal)
+  if (winner.state !== 'ready') throw new Error(winner.state)
+  const stale = { ...decision, choices: proposed, operationId: suggestion.operationId }
+  expect(await remote.saveProposal(stale, signal)).toEqual({ state: 'conflict' })
+  expect((await invoke()).message.isError).toBe(true)
+  expect(await remote.board(session, signal)).toMatchObject({ versions: [winner.version, base] })
 })

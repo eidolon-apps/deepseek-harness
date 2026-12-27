@@ -95,7 +95,7 @@ function decisionFor(project: Project, exec: ToolExecution) {
   if (!brief || !teacher || !project.sessionId || !args.success || args.data.version !== brief.version) refuse()
   const table = readTable(resolve(project.folder, brief.draft.data.file))
   const { rows, comparison, sampledDisagreements } = verifiedSample(project, brief, table)
-  const coverage = comparison && { ...comparison, sampledDisagreements }
+  const coverage = { sampleSize: rows.length, ...comparison && { ...comparison, sampledDisagreements } }
   const decision = {
     kind: 'review' as const, ...args.data, trainDigest: brief.facts.digests.train,
     sessionId: project.sessionId, callId: exec.callId, sample: rows.map(row => row.id),
@@ -107,8 +107,8 @@ function decisionFor(project: Project, exec: ToolExecution) {
   const description = `${quote(teacher.model.replace(/@([0-9a-f]{8})[0-9a-f]{32,56}$/u, '@$1'))}${student}${source} · v${String(brief.version)}`
   const summary = comparison
     ? {
-      en: `${comparison.disagreements} disagreements on ${comparison.compared} paired rows. Sample includes ${sampledDisagreements} disagreements.`,
-      zh: `${comparison.compared} 条有对照，${comparison.disagreements} 条分歧。抽样中含 ${sampledDisagreements} 条分歧。`,
+      en: `${comparison.disagreements} disagreements on ${comparison.compared} paired rows. Sample of ${coverage.sampleSize} rows includes ${sampledDisagreements} disagreements.`,
+      zh: `${comparison.compared} 条有对照，${comparison.disagreements} 条分歧。抽样 ${coverage.sampleSize} 条，其中 ${sampledDisagreements} 条分歧。`,
     }
     : { en: 'No reference column.', zh: '未设置对照列。' }
   const accept = decision.decision === 'accept'
@@ -167,11 +167,12 @@ export function registerTeaching(ctx: Context, runs: Runs, read: (exec: ToolExec
       if (!card || card !== binding) refuse()
       project.append(decision)
       await project.commit()
+      const next = decision.decision === 'accept'
+        ? 'Label use is approved. If the user requested training, call train_run now for the separate training card using this version and the original project target.'
+        : 'Label use is rejected. Stop and discuss what to change. Do not request training.'
       return located(exec, project, decision.version, {
-        decision: decision.decision, version: decision.version, trainingStarted: false, ...coverage ? { coverage } : {},
-        next: decision.decision === 'accept'
-          ? 'Label use is approved. If the user requested training, call train_run now for the separate training card using this version and the original project target.'
-          : 'Label use is rejected. Stop and discuss what to change. Do not request training.',
+        decision: decision.decision, version: decision.version, trainingStarted: false, coverage,
+        next: next + ' Report disagreements out of compared separately from sampledDisagreements out of sampleSize. Omit missing counts. Never claim human review.',
       })
     },
   }))
@@ -198,6 +199,9 @@ export function registerTeaching(ctx: Context, runs: Runs, read: (exec: ToolExec
       await project.commit()
       const source = action === 'evaluate' ? 'independent Infra reload and scoring, recomputed locally' : 'supplied report, scores recomputed locally'
       const note = `Reload reproduced all ${summary.matched} original acceptance predictions. A separate set of ${summary.rows} sealed examples was scored. Whole and critical counts are errors. Do not combine the two sets.`
+        + ' Passing requires internal acceptance met, fewer whole errors, eligible critical cases and no breach of maxErrors. A negative wholeErrorChange means fewer errors.'
+        + ' Internal acceptance measures teacher agreement. An unclear limit has insufficient evidence. If given, needed is the total eligible count at the observed rate, not additional examples.'
+        + ' Explain the verdict using this report alone. Do not inspect files, source code or use more tools.'
       return located(exec, project, summary.version, { ...summary, source, note }, run)
     },
   }))

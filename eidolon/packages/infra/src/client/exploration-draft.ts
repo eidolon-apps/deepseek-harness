@@ -5,13 +5,14 @@ import type { ConnectionGeneration, ConnectionGenerationState } from '@deepseek-
 import type { SessionInput } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
+import type { ArtifactCitation } from '../shared/artifacts.ts'
 import type { BoardSnapshot, ExplorationPreview, ExplorationResult, ProposalInput, ProposalResult, SavedProposal } from '../shared/board.ts'
 import { parseProjectTarget } from '../shared/project-target.ts'
 import { boardAddress, openProposal } from './canvas.ts'
 import type { NS } from './locales.ts'
 import { proposalPrompt, proposalChip } from './ProposalReference.ts'
 import type { Exploration } from '../shared/exploration.ts'
-import { currentBinding } from './binding.ts'
+import { currentBinding, showConversation } from './binding.ts'
 import type { PrepareDraft } from './draft.ts'
 
 interface Applied {
@@ -24,8 +25,8 @@ interface Applied {
 export interface ProposalEditor {
   preview(input: Omit<ExplorationPreview, 'sessionId'>, signal: AbortSignal): Promise<ExplorationResult>
   save(input: Omit<ProposalInput, 'sessionId'>, signal: AbortSignal): Promise<ProposalResult>
-  open(version: SavedProposal): void
-  cite(t: PropsLocale<typeof NS>['t'], version: SavedProposal): ReturnType<PrepareDraft>
+  open(version: SavedProposal, citation?: ArtifactCitation): void
+  cite(t: PropsLocale<typeof NS>['t'], version: SavedProposal, revise?: boolean): ReturnType<PrepareDraft>
 }
 
 /** A preview is valid only until the composer changes or the retained session is released. */
@@ -88,19 +89,19 @@ export class ExplorationDrafts {
     const proposal: ProposalEditor = {
       preview: (input, signal) => request(signal, () => remote.preview({ ...input, sessionId }, signal)),
       save: (input, signal) => request(signal, () => remote.saveProposal({ ...input, sessionId }, signal)),
-      open: version => {
-        if (current()) openProposal(this.ctx, sessionId, version.versionId)
+      open: (version, citation) => {
+        if (current()) openProposal(this.ctx, sessionId, version.versionId, citation)
       },
-      cite: (t, version) => {
-        const chip = proposalChip(t, version)
+      cite: (t, version, revise = false) => {
+        const chip = proposalChip(t, version, revise)
         if (!current() || !visible(version) || !editor.canInsertReferences() || parseProjectTarget(chip.ref) !== undefined) return 'draftBlocked'
         if (state.draft.includes(chip.ref)) return 'duplicate'
         if (state.occurrences.some(row => row.source === chip.source)) return 'draftBlocked'
         return {
-          sourceTitle: chip.label, prompt: proposalPrompt(t, version),
+          sourceTitle: chip.label, prompt: proposalPrompt(t, version, revise), ...revise && { proposalRevision: true },
           confirm: () => {
             if (!current() || !visible(version) || !editor.addReferences([chip])) return 'draftBlocked'
-            editor.focus()
+            if (!showConversation(this.ctx, sessionId)) editor.focus()
             return 'added'
           },
         }

@@ -118,6 +118,9 @@ class Student:
         optimizer = torch.optim.AdamW(self.trainable.values(), lr=self.args["lr"])
         targets = dict(zip(self.labels, self.ids, strict=True))
         batch = self.args["batch"]
+        planned = math.ceil(len(records) / batch) * self.args["epochs"]
+        # Leave room for the final batch in the worker's 64-point display series.
+        stride = max(1, math.ceil((planned - 1) / 63))
         steps = 0
         losses = []
         initial = {k: p.detach().clone() for k, p in self.trainable.items()}
@@ -133,7 +136,10 @@ class Student:
                 torch.nn.utils.clip_grad_norm_(self.trainable.values(), 1.0, error_if_nonfinite=True)
                 optimizer.step()
                 steps += 1
-                total += loss.item() * len(chunk)
+                batch_loss = loss.item()
+                total += batch_loss * len(chunk)
+                if (steps - 1) % stride == 0 or steps == planned:
+                    print("EIDOLON_LOSS", steps, planned, batch_loss, flush=True)
             losses.append(total / len(records))
             print("epoch", epoch + 1, "steps", steps, "mean loss", losses[-1], flush=True)
         delta = math.sqrt(sum((p.detach() - initial[k]).square().sum().item() for k, p in self.trainable.items()))

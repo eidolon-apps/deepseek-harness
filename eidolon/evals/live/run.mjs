@@ -6,6 +6,7 @@
  *   DSH_HOME="$EIDOLON_LIVE_SDK" pnpm dsh plugin --profile sdk add "<absolute path to the plugin tgz>"
  *   node eidolon/evals/live/run.mjs --reports --compute
  *   node eidolon/evals/live/run.mjs --projects --reports --compute
+ *   node eidolon/evals/live/run.mjs --projects --isolation
  *   node eidolon/evals/live/run.mjs --projects --reports --compute --resume "<closed SDK home>"
  *   node eidolon/evals/live/run.mjs --projects --gpu --compute
  *   node eidolon/evals/live/run.mjs --projects --gpu --compute --llm "<prepared UCI directory>"
@@ -14,6 +15,7 @@
  *   node eidolon/evals/live/run.mjs --lose-receipt --reload --compute
  *   node eidolon/evals/live/run.mjs --cancel --compute
  *
+ * --isolation adds a temporary third project and a second owner connection for conflicts and revocation.
  * --projects creates two Playground projects across three SDK Sessions, explicitly sends the target on each
  * tool turn, and checks the same published history via a second Session after a real Host restart.
  * Without --compute the script checks Connect and writes the plan or measures the local constant baseline.
@@ -50,10 +52,11 @@ const need = name => {
 }
 const { values: flags } = parseArgs({
   options: {
-    projects: { type: 'boolean' }, compute: { type: 'boolean' }, reports: { type: 'boolean' }, cancel: { type: 'boolean' },
+    projects: { type: 'boolean' }, isolation: { type: 'boolean' }, compute: { type: 'boolean' }, reports: { type: 'boolean' }, cancel: { type: 'boolean' },
     'lose-receipt': { type: 'boolean' }, reload: { type: 'boolean' }, gpu: { type: 'boolean' }, llm: { type: 'string' }, resume: { type: 'string' },
   },
 })
+if (flags.isolation) assert(flags.projects && Object.keys(flags).length === 2, 'Use --projects --isolation alone on a fresh SDK home')
 if (flags.llm !== undefined) assert((flags.gpu || flags.resume) && flags.llm, 'Specify --gpu or --resume with the prepared public sample directory')
 assert(!(flags.cancel && flags.reports), 'Choose one scenario')
 const prior = flags.resume === undefined ? undefined : realpathSync(flags.resume)
@@ -152,7 +155,7 @@ async function projectSession(harness) {
   const ids = sessions.map(session => session.id)
   const fixture = async action => {
     const id = randomUUID()
-    step({ id, playground: { action, sessions: ids, reviews: Boolean(flags.llm), ...playground } })
+    step({ id, playground: { action, sessions: ids, reviews: Boolean(flags.llm), ...flags.isolation && { isolation: true }, ...playground } })
     const { finalResponse } = await sessions[0].run(id)
     assert(finalResponse?.trim(), `No reply from project fixture '${action}'. Check the SDK Host diagnostics, project service and SQLite writer lock.`)
     let reply
@@ -166,6 +169,10 @@ async function projectSession(harness) {
     for (const session of sessions) assert.equal(realpathSync(await session.getWorkingDirectory()), realpathSync(project))
     playground = { sessions: ids, ...await fixture('prepare') }
     console.log('Created projects A and B with four links across three Sessions')
+    if (flags.isolation) {
+      assert.equal(playground.isolation, 'verified')
+      console.log('Checked two independent owners, conflicting saves and moves, retries and revoked access on project C')
+    }
   }
   inspect = async () => {
     const state = await waitFor('stable project revision', async () => {

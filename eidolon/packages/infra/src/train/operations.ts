@@ -205,7 +205,8 @@ export function status(source: string | Project | undefined, runs: Runs, id: str
   return {
     versions, runs: all.map(summary),
     detail: {
-      ...summary(run), started: run.created, ...progress,
+      ...summary(run), started: run.created,
+      ...progress && { stage: progress.stage, seconds: progress.seconds, line: progress.line },
       note: progress === undefined
         ? 'Nobody follows this run on this computer, so its state is unknown. Do not submit it again.'
         : 'Still going. You are told when it ends; do not wait or ask again by yourself.',

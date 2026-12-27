@@ -103,7 +103,7 @@ export function DraftReview({ t, draft, report, inHero }: Copy & {
   const description = draft.sourceTitle ? t('quoteSource', { title: draft.sourceTitle })
     : draft.destination ? t('destinationHint', { title: draft.destination }) : t('appendHint')
   return <Modal open title={t(draft.replacing ? 'replaceTarget' : 'draftPreview')}
-    description={description} closeLabel={t('cancel')} onClose={cancel}
+    description={draft.proposalRevision ? t('proposalDraftHint') : description} closeLabel={t('cancel')} onClose={cancel}
     footer={<>
       <Button data-modal-autofocus onClick={cancel}>{t('cancel')}</Button>
       <Button variant="primary" onClick={() => { report(draft.confirm()) }}>{t(draft.replacing ? 'replaceTarget' : draft.destination ? 'chooseTarget' : 'append')}</Button>

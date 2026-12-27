@@ -11,10 +11,10 @@ import { TrainingError } from './error.ts'
 import { mistakes, MOST_SHOWN_ROWS, previewMistake } from './operations.ts'
 import type { Project, Run, RunResult } from './record.ts'
 import { learningSummary } from './teaching.ts'
-import type { Runs } from './runs.ts'
+import { runStages, type Runs } from './runs.ts'
 import { report as scoreReport } from './score.ts'
 
-const STAGES = ['preparing', 'checking', 'submitted', 'queued', 'training', 'acceptance', 'saving', 'unreachable', 'finished'] as const
+const STAGES = [...runStages, 'unreachable'] as const
 
 function projectView(project: Project, brief: Brief, latestVersion: number, versions: number[]): EidolonTrainingProject {
   const { version, standardVersion, draft, facts } = brief
@@ -85,12 +85,15 @@ export function readTrainingView(
   let selected: EidolonTrainingRunDetail | undefined
   const history = records.map((run): EidolonTrainingRun => {
     const { id, version, created, end } = run
-    const live = end === undefined ? runs.progress(project, id) : undefined
+    const live = end === undefined && !input.commitId ? runs.progress(project, id) : undefined
     const stage = STAGES.find(value => value === live?.stage)
     const seconds = end?.seconds ?? live?.seconds
     const current = stage === undefined || stage === 'unreachable' ? 'pending' : 'active'
     const item: EidolonTrainingRun = { id, version, created, status: end?.status ?? current, ...seconds === undefined ? {} : { seconds } }
-    if (run === target) selected = details(run, item, stage)
+    if (run === target) {
+      const curve = end?.curve ?? live?.curve
+      selected = { ...details(run, item, stage), ...curve && { curve } }
+    }
     return item
   })
   return {
@@ -112,6 +115,7 @@ export function readSelfTestErrors(
 ): EidolonTrainingErrors {
   const { runId, version, offset } = input
   if (!project || !input.projectId || !Number.isSafeInteger(offset) || offset < 0) return { state: 'mismatch' }
+  if (input.commitId && project.evaluation(runId)) return { state: 'mismatch' }
   const run = project.runs.find(item => item.id === runId && item.version === version)
   if (!run || run.end?.status !== 'done' || !run.end.result) return { state: 'mismatch' }
   const { rows, brief } = runs.selfTest(project, run, { localOnly: true, maxBytes })

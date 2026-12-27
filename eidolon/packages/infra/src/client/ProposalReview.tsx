@@ -4,6 +4,7 @@ import { Button, Checkbox, Modal } from '@deepseek-ai/dsh-client-ui-primitives/c
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { ExplorationResult, ProposalSource, SavedProposal, SaveOperationId } from '../shared/board.ts'
 import { explorationChanges, lockedChanges, type Exploration } from '../shared/exploration.ts'
+import type { RevisionSuggestion } from '../shared/revision.ts'
 import type { ProposalEditor } from './exploration-draft.ts'
 import { choiceLabel, fields } from './ProposalReference.ts'
 import type { NS } from './locales.ts'
@@ -43,9 +44,10 @@ export function Requirements({ t, result }: Copy & { result: Extract<Exploration
 /** @param props - the choices inspected in the editor, optionally based on a published version.
  * @returns a difference review with explicit confirmation for each affected lock.
  */
-export function ProposalReview({ t, base, latest, editor, source, fork, choices, result, back, close }:
+export function ProposalReview({ t, base, latest, editor, source, fork, choices, result, back, close, suggestion }:
   Copy & ProposalOptions & {
     editor: ProposalEditor
+    suggestion?: RevisionSuggestion
     choices: Exploration
     result: Extract<ExplorationResult, { state: 'ready' }>
     back(): void
@@ -56,13 +58,15 @@ export function ProposalReview({ t, base, latest, editor, source, fork, choices,
   const locks = lockedChanges(before, choices)
   const [confirmed, confirm] = useState(false)
   const [status, setStatus] = useState<'proposalSaving' | 'proposalConflict' | 'proposalUnavailable' | 'proposalBlocked'>()
-  const [operation, renew] = useState(() => crypto.randomUUID() as SaveOperationId)
+  const [operation, renew] = useState(() => suggestion?.operationId ?? crypto.randomUUID() as SaveOperationId)
   const request = useRef<AbortController | undefined>(undefined)
   useEffect(() => () => { request.current?.abort() }, [])
   const busy = status === 'proposalSaving'
   const [branch, asNew] = useState(!!fork)
+  const superseded = !!suggestion && !!base && !!latest && latest.versionId !== base.versionId
+  const stale = superseded || (!!suggestion && status === 'proposalConflict')
   const save = async () => {
-    if (request.current || (locks.length && !confirmed)) return
+    if (stale || request.current || (locks.length && !confirmed)) return
     const controller = new AbortController()
     request.current = controller
     setStatus('proposalSaving')
@@ -76,10 +80,13 @@ export function ProposalReview({ t, base, latest, editor, source, fork, choices,
     request.current = undefined
     if (saved.state === 'ready') {
       close()
-      editor.open(saved.version)
+      if (suggestion) editor.open(saved.version, suggestion.citation)
+      else editor.open(saved.version)
     } else if (saved.state === 'conflict' && base && !branch) {
-      asNew(true)
-      renew(crypto.randomUUID() as SaveOperationId)
+      if (!suggestion) {
+        asNew(true)
+        renew(crypto.randomUUID() as SaveOperationId)
+      }
       setStatus('proposalConflict')
     } else setStatus(saved.state === 'unavailable' ? 'proposalUnavailable' : 'proposalBlocked')
   }
@@ -91,8 +98,8 @@ export function ProposalReview({ t, base, latest, editor, source, fork, choices,
   return <Modal open title={t(base && !branch ? 'proposalReview' : 'proposalSave')}
     description={t('proposalScope')} closeLabel={t('cancel')} onClose={() => { if (!busy) back() }}
     footer={<>
-      <Button disabled={busy} onClick={back}>{t('proposalBack')}</Button>
-      <Button variant="primary" disabled={busy || status === 'proposalBlocked' || (!!locks.length && !confirmed)}
+      <Button disabled={busy} onClick={back}>{t(suggestion ? 'cancel' : 'proposalBack')}</Button>
+      <Button variant="primary" disabled={busy || stale || status === 'proposalBlocked' || (!!locks.length && !confirmed)}
         onClick={() => { void save() }}>{t(busy ? 'proposalSaving' : branch ? 'proposalFork' : 'proposalConfirm')}</Button>
     </>}>
     <div className={css.summary}>
@@ -111,7 +118,8 @@ export function ProposalReview({ t, base, latest, editor, source, fork, choices,
       <div className={css.evidence}><Requirements t={t} result={result} /></div>
       {!!locks.length && <Checkbox checked={confirmed} disabled={busy} onChange={confirm}
         label={t('proposalUnlock', { fields: locks.map(key => t(key)).join(' · ') })} />}
-      {status && !busy && <div role="alert">{t(status)}</div>}
+      {stale && <div role="alert">{t('proposalStale')}</div>}
+      {!stale && status && !busy && <div role="alert">{t(status)}</div>}
     </div>
   </Modal>
 }

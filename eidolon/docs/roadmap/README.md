@@ -14,7 +14,7 @@ In [current progress](../README.md#implementation), P0 through P3 cover foundati
 
 - [Monostate screens and video](#evidence)
 - [Ownership and dependencies](#stages)
-- [A0 through A2 observations](#observed)
+- [A0 through A3 observations](#observed)
 - [Acceptance for both entry points](#paths)
 - [One conversation from start to finish](#walkthrough)
 - [Release and rollback](#release)
@@ -51,7 +51,7 @@ Work on `eidolon_dev`, primarily in `eidolon/`. The coordinator owns [product se
 | A5 · C3 and further coverage | Run comparable trials and new scenario adaptation in parallel. Check sample units and scores for extraction, retrieval or temporal tasks. Stage [additional methods](../capabilities/README.md#methods), batch and service delivery | Keep inputs, counterexamples, reload and regression evidence for each combination. Verify batch retry. With separate authorization check private endpoint invocation, rollback and release. Extend C4 coverage per scenario |
 
 <a id="observed"></a>
-### A0 through A2 observations
+### A0 through A3 observations
 
 | Path | Observations and limits |
 | --- | --- |
@@ -64,16 +64,25 @@ Work on `eidolon_dev`, primarily in `eidolon/`. The coordinator owns [product se
 | Reopening after upgrade | Chrome displayed seven cards for plan, objective, distribution, label review, training, internal acceptance and independent retest. The run appeared once. Acceptance and retest returned to distinct messages. Internal details offered self-test errors. Retest details omitted that control. Placement survived a refresh and could be reset. A 390-pixel viewport used a list |
 | Trying another method from a retest | Saved locked DPO as version 1. The plan requested preference pairs for the same input. Quoted it in a draft, then confirmed changing the lock and saved SFT as version 2. The earlier reference still opened version 1. An early follow-up led the model to read the local plan database. With a previewed summary of requirements, the same question produced an explanation with zero tool calls. Discussion mode does not isolate general model tools |
 | Recovering two reports | A reconnect timed out on 12,007 synthetic tickets. The [recovery script](../../README.md) checked both original receipts without new approvals or jobs. Policy retained 12,001 rows with 1,001 errors. Handoff retained 12,002 with 600 errors. Both jobs stopped with zero active tasks. Report versions stayed independent and project B did not change |
+| New public review comparison | Two conversations in one project requested training in natural language. Existing Qwen2.5-1.5B-Instruct labels were reused for Qwen2.5-0.5B-Instruct. Code and the 352 training, 89 self-test and 71 internal acceptance records matched across orders. Eight training labels differed from the reference. Three examples were sampled, including two disagreements. The first response confused the counts. The second distinguished them after adding the sample size. A test agent separately approved label use and GPU training in Chrome. Nothing was deployed |
+| Two single-GPU runs | LoRA rank 8 at 0.0003 took 69 seconds. Tuning the last decoder block at 0.00001 took 72 seconds. Both returned 44 loss samples. The comparison showed submission, queue, training, acceptance and completion. The full curve first appeared during acceptance. Multiple incremental updates on longer jobs remain unverified. Refreshing after a blank page during a rebuild recovered the original job. Both receipts reported stopped with zero active tasks |
+| Internal acceptance and sealed evaluation | Against teacher labels the baseline, LoRA and last block missed 3, 5 and 6 out of 71. Both verdicts were inconclusive. Only LoRA was reloaded independently. It reproduced 71 predictions. Errors on 100 separate sealed reviews fell from 29 to 3. False positives among 50 negatives rose from 1 to 3. Internal evidence remains insufficient to recommend release |
+| Questions and navigation | Selected source record 177 from six LoRA self-test errors. Previewed identifiers alone and explicitly included excerpts. The discussion turn called no tools. After v2 trained, the link still opened the original v1 row and returned to its question. Both the launch message and the latest run opened self-test results. Independent evaluation exposed only aggregates. At 390 pixels, checked return to chat, opening the original row and leaving full screen on draft insertion. Desktop checks included Chinese, English and dark mode |
+| Agent suggestion and conflicting edits | Saved a locked DPO plan and asked to change to SFT. One suggestion call produced a preview. Cancel saved nothing. Confirming the locked change produced v2. With two editors, the first saved v3 and the other kept its input with a conflict notice. The sent link still opened v2 and returned to the original request. Proposal versions and brief versions are independent |
+| [Two-client check](../../evals/live/projects.mjs) | Two DSH clients on one connection checked four links between A, B and three sessions. A temporary project C covered conflicting edits, placement, retries and unlinking while retaining another session's read access. Site account permissions were unchanged |
 
-**Next checks.** Return to one authorized self-test error in a long conversation with collapsed rows, history loading and cancellation. Connect agent suggestions, verified material and site capabilities to the same plan. Test concurrent edits in two authorized windows, layout with 17 cards and updates during execution. Keep unverified requirements open.
+**Next.** Check 17 cards, collapsed and paginated history, forks, site changes, draft excerpts during revocation and incremental curves on a longer job. Continue verifying the materials and site capabilities required by each plan.
 
-### A2 parallel development and integration
+### A2 interactions and A3 integration checks
 
-| Owner | Reuse and changes | Demonstrate before integration |
+| Path | What to check | Failure |
 | --- | --- | --- |
-| Chat and discovery | Extend native empty sessions and existing preferences with shared search, condition explanations and custom input | Clarify a goal conversationally or find scenarios from a method. Preserve attachments, explicit choices and locks across cancellation, entry changes and evaluation only |
-| Proposals and versions | Use one host decision for current proposal, rationale, differences, session saves and project publication scope | Derive version 2 from version 1 and retain old citations. Apply agent suggestions and direct choices to the same proposal. Prevent overwrites on conflict. Saving grants no execution approval |
-| Canvas and citations | Reuse the sidebar and report drafts for artifact lists, focused detail, message cards, sample references, keyboard and narrow views | Distinguish two results in one turn. Try another method on the same canvas with a recorded source. Unsent versions appear locally. Return to the citing message after sending |
+| Ask about an error | Select a self-test error from a completed run. Preview both a row-only message and one with an excerpt. After sending, return from chat to that page and row, then back to the question. Repeat after changing the task version | Raw text by default, rows from a sealed retest, a namesake run or redirection to the latest version |
+| Request a plan change | Lock the method, select the version on the canvas and ask the agent to change only the method. Compare both values, cancel and preview again before confirming. Check the original question and version | Discussion writes changes, the model unlocks a choice, cancellation writes a version, or saving starts a job or changes a project |
+| Follow approved training | Check the dispatch receipt and first known stage. Move another card during the run. Reopen after completion and compare step numbers, sampled losses, reload and acceptance | Invented percentages, stolen focus, duplicate cards or repeat submission on disconnect. Loss cannot establish business acceptance |
+| Edit in two windows | Preview changes to the same version in both windows. Save in one, then confirm in the other. Test changes to the same and to different card positions | Stale overwrite, lost draft on conflict or a layout edit changing project history |
+| Two projects and three Sessions | S1 links A, S2 links A and B, S3 links B. In S2, target A, browse B, draft a reference to a sample in A, then unlink A from S2. S1 retains access | S2 sends revoked material, loses ordinary text or writes to B. S3 can read project A or the plans in S2 |
+| Forks, site changes and old Sessions | Check read access to original references in a fork. Recheck identity and execution support after a site change. Keep supported summaries for logs without positions or metrics | Inherited approvals, unverified sources presented as available or invented runs and examples inferred from prose |
 
 <a id="paths"></a>
 ## Acceptance for both entry points

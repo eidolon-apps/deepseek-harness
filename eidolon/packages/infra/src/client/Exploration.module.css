@@ -118,17 +118,31 @@ button.value {
   line-height: 20px;
 }
 
-.proposal {
-  display: grid;
+/* Reserve the card footer and its optional chat link before sizing the plan details. */
+div.proposal,
+.proposalDetails {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
   gap: 8px;
   min-width: 0;
+  min-height: 0;
+}
+
+.proposalDetails {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+
+button.branch,
+.proposal button {
+  padding-inline: 6px;
+  white-space: nowrap;
 }
 
 .choices {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
   gap: 4px 12px;
-  max-height: 120px;
-  overflow-y: auto;
-  overscroll-behavior: contain;
 }

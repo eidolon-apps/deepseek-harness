@@ -155,10 +155,13 @@ export function verifyReport(project: Project, run: Run, path: string, maxBytes:
   checkSet(verification)
   const { gate } = verification
   const stats = compare(verification)
+  const { acceptance } = result
+  const wholeErrorChange = stats.whole.candidate - stats.whole.baseline
+  const criticalExceeded = stats.critical.candidate > gate.maxErrors
   let verdict: z.infer<typeof evaluationSchema>['verdict'] = 'inconclusive'
-  if (stats.critical.candidate > gate.maxErrors || stats.whole.candidate > stats.whole.baseline || result.acceptance.verdict === 'missed') {
+  if (criticalExceeded || wholeErrorChange > 0 || acceptance.verdict === 'missed') {
     verdict = 'blocked'
-  } else if (stats.critical.eligible && stats.whole.candidate < stats.whole.baseline && result.acceptance.verdict === 'met') {
+  } else if (stats.critical.eligible && wholeErrorChange < 0 && acceptance.verdict === 'met') {
     verdict = 'passed'
   }
   const summary = evaluationSchema.omit({ at: true }).parse({
@@ -166,5 +169,10 @@ export function verifyReport(project: Project, run: Run, path: string, maxBytes:
     weights, inference, scoring, matched: total, ...stats, verdict,
   })
   project.append(summary)
-  return summary
+  // The tool explains the recorded decision without adding fields to the durable evaluation.
+  const basis = {
+    internalAcceptance: acceptance,
+    independent: { wholeErrorChange, criticalField: gate.field, maxErrors: gate.maxErrors, criticalExceeded },
+  }
+  return { ...summary, basis }
 }

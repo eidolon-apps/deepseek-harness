@@ -10,6 +10,7 @@ import {
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { EidolonTrainingTarget } from '../shared/training.ts'
 import { firstPublication, trainingTool, type ArtifactOccurrence } from '../shared/artifacts.ts'
+import { readSuggestion, REVISION_TOOL, type RevisionSuggestion } from '../shared/revision.ts'
 import { readPublication } from '../shared/artifact-metadata.ts'
 import { directoryAddress } from './projects.ts'
 import { readTarget, targetKey } from './target.ts'
@@ -21,6 +22,7 @@ const TURN_KEY = 'eidolonTraining'
 interface Actions { readonly targets: readonly EidolonTrainingTarget[] }
 
 interface Links {
+  readonly suggestions?: ReadonlyMap<SessionSeq, RevisionSuggestion>
   readonly legacy?: Actions
   readonly published?: ReadonlyMap<SessionSeq, ArtifactOccurrence>
 }
@@ -56,7 +58,7 @@ export const trainingTurn: ConversationNodeDefinitionInput<Turn> = {
   match: {
     'turn/start': event => event.type === 'turn/start' ? { id: String(event.data.turn), role: 'start' } : null,
     'tool/call': event => {
-      if (event.type !== 'tool/call' || !trainingTool(event.data.name)) return null
+      if (event.type !== 'tool/call' || (!trainingTool(event.data.name) && event.data.name !== REVISION_TOOL)) return null
       return { id: String(event.data.turn), role: 'update' }
     },
     'tool/result': event => {
@@ -81,6 +83,13 @@ export const trainingTurn: ConversationNodeDefinitionInput<Turn> = {
     const next = { ...state, pending }
     if (start?.event.type !== 'turn/start' || event.surfaceOp !== 'append' || message.isError) return next
     const { links } = state
+    if (name === REVISION_TOOL) {
+      const suggestion = readSuggestion(meta)
+      if (!suggestion || message.toolCallId !== callId || suggestion.citation.turnSeq !== start.event.seq
+        || suggestion.citation.messageSeq >= callSeq) return next
+      const suggestions = new Map(links?.suggestions).set(event.seq, suggestion)
+      return { ...next, links: { ...links, suggestions } }
+    }
     const publication = readPublication(name, meta)
     if (publication) {
       if (message.toolCallId !== callId) return next
