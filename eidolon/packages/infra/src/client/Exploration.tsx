@@ -1,10 +1,13 @@
-/** A local, two-way chooser for the existing training draft. No project, file or site reads. */
-import { useId, useMemo, useState } from 'react'
+/** Review a scenario or method in a draft or a versioned local proposal. */
+import { useEffect, useId, useMemo, useState } from 'react'
 import { Button, Checkbox, Modal } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { TextSearchIndex } from '@deepseek-ai/dsh-util-text-search'
-import { explorationSchema, type Exploration } from '../shared/exploration.ts'
+import { explorationChanges, explorationSchema, type Exploration } from '../shared/exploration.ts'
 import { choiceId, explorationCatalog, relatedChoices, type ExplorationAxis } from '../shared/exploration-catalog.ts'
+import type { ExplorationResult } from '../shared/board.ts'
+import { fields, preferencePrompt } from './ProposalReference.ts'
+import { ProposalReview, Requirements, type ProposalOptions } from './ProposalReview.tsx'
 import type { NS } from './locales.ts'
 import css from './Exploration.module.css'
 import tab from './TrainingTab.module.css'
@@ -12,27 +15,8 @@ import tab from './TrainingTab.module.css'
 type Copy = PropsLocale<typeof NS>
 type Lock = NonNullable<Exploration['locked']>[number]
 type Field = Exclude<keyof Exploration, 'locked'>
-const fields: Field[] = ['scenario', 'method', 'updates', 'baseModel', 'materials', 'goal', 'stage']
 const axes = ['scenario', 'method'] as const
 const stages = explorationSchema.shape.stage.unwrap().options
-
-function prompt(t: Copy['t'], choices: Exploration) {
-  const lines = [t('preferencePrompt')]
-  for (const key of fields) {
-    const raw = choices[key]
-    if (!raw) continue
-    let value = raw
-    if (key === 'scenario' || key === 'method' || key === 'updates') {
-      const item = explorationCatalog[key].find(row => row.id === raw)
-      if (item) value = t(item.id)
-    }
-    if (key === 'stage' && choices.stage) value = t(choices.stage)
-    if (choices.locked?.some(field => field === key)) value += ' · ' + t('exploreKeep')
-    lines.push(t('preference', { label: t(key), value }))
-  }
-  if (choices.stage === 'compare') lines.push(t('exploreEval'))
-  return lines.join('\n')
-}
 
 function options(t: Copy['t'], axis: ExplorationAxis, other: string | undefined) {
   const related = relatedChoices(axis, axis === 'scenario' ? { method: other } : { scenario: other })
@@ -49,11 +33,11 @@ function options(t: Copy['t'], axis: ExplorationAxis, other: string | undefined)
  * @param props - initial direction and local draft commands supplied by the hero or the sidebar.
  * @returns a DSH modal with independently editable preferences and an explicit draft action.
  */
-export function ExplorationDialog({ t, initial, previous, close, append }: Copy & {
+export function ExplorationDialog({ t, initial, previous, close, append, editor, source, base, latest, fork }: Copy & ProposalOptions & {
   initial: ExplorationAxis
   previous: Exploration
   close(): void
-  append(choices: Exploration, text: string): void
+  append?(choices: Exploration, text: string): void
 }) {
   const [axis, switchAxis] = useState(initial)
   const [filters, search] = useState({ scenario: '', method: '' })
@@ -80,7 +64,24 @@ export function ExplorationDialog({ t, initial, previous, close, append }: Copy 
     if (item) return t(`${item.id}Hint` as const)
     return t('exploreCustomHint')
   }
-  const checked = explorationSchema.safeParse(choices)
+  const checked = useMemo(() => explorationSchema.safeParse(choices), [choices])
+  const [attempt, retry] = useState(0)
+  const [reviewing, review] = useState(false)
+  const [response, setResponse] = useState<{ forChoices: typeof choices; result: ExplorationResult }>()
+  const result = response?.forChoices === choices ? response.result : undefined
+  useEffect(() => {
+    if (!editor || !checked.success) return
+    const request = new AbortController()
+    void editor.preview({ choices: checked.data, ...source ? { source } : {} }, request.signal).then(value => {
+      if (!request.signal.aborted) setResponse({ forChoices: choices, result: value })
+    })
+    return () => { request.abort() }
+  }, [editor, checked, choices, source, attempt])
+  const changed = checked.success && (!base || fork || explorationChanges(base.choices, checked.data).length > 0)
+  if (reviewing && editor && checked.success && result?.state === 'ready') {
+    return <ProposalReview t={t} editor={editor} source={source} base={base} latest={latest} fork={fork}
+      choices={checked.data} result={result} back={() => { review(false) }} close={close} />
+  }
   const lock = (key: Lock) => <Checkbox label={t('exploreLock', { field: t(key) })}
     checked={locked.includes(key)} disabled={!choices[key]?.trim()} onChange={active => {
       edit({ ...choices, locked: active ? [...locked, key] : locked.filter(field => field !== key) })
@@ -93,13 +94,15 @@ export function ExplorationDialog({ t, initial, previous, close, append }: Copy 
     else next[key] = value
     edit(next)
   }
-  return <Modal open title={t('exploreTitle')} description={t('exploreHint')} closeLabel={t('cancel')}
+  return <Modal open title={t('exploreTitle')} description={t(append ? 'exploreHint' : 'proposalScope')} closeLabel={t('cancel')}
     className={css.dialog!} contentClassName={css.content!} onClose={close}
     footer={<>
       <Button onClick={close}>{t('cancel')}</Button>
-      <Button variant="primary" disabled={!checked.success} onClick={() => {
-        if (checked.success) append(checked.data, prompt(t, checked.data))
-      }}>{t('addPreferences')}</Button>
+      {append && <Button disabled={!checked.success} onClick={() => {
+        if (checked.success) append(checked.data, preferencePrompt(t, checked.data))
+      }}>{t('addPreferences')}</Button>}
+      {editor && <Button variant="primary" disabled={!changed || result?.state !== 'ready'}
+        onClick={() => { review(true) }}>{t(base && !fork ? 'proposalReview' : 'proposalSave')}</Button>}
     </>}>
     <div className={css.columns}>
       <section className={css.catalog}>
@@ -178,7 +181,12 @@ export function ExplorationDialog({ t, initial, previous, close, append }: Copy 
           {choices.scenario && <span>{hint('scenario')}</span>}
           {choices.stage === 'compare' ? <span>{t('exploreEval')}</span>
             : choices.method && <span>{hint('method')}</span>}
-          <span className={tab.label}>{t('exploreCheck')}</span>
+          {!editor || !checked.success ? <span className={tab.label}>{t('exploreCheck')}</span>
+            : !result ? <span className={tab.label}>{t('proposalPending')}</span>
+            : result.state === 'ready' ? <Requirements t={t} result={result} />
+            : <div className={css.row}>{t(append ? 'proposalFailed' : 'proposalBlocked')}
+              <Button size="sm" onClick={() => { setResponse(undefined); retry(value => value + 1) }}>{t('retry')}</Button>
+            </div>}
         </div>
         {!checked.success && fields.some(key => choices[key]) && <div role="alert">{t('exploreInvalid')}</div>}
       </section>

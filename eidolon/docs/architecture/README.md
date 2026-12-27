@@ -126,7 +126,7 @@ The Host calls the site client through [`ctx.eidolonInfra.python`](../../package
 
 The [Chat and canvas design](../playground/README.md#collaboration) keeps one DSH message list, composer, question flow and approval flow. The primary session determines the canvas. The message reference determines the focused Artifact version. The draft target determines which project may change. When S2 references a report from B while working in A, viewing the report changes only the focus.
 
-**Current support and gaps.** The client has a results page and turn-end actions. The design adds a zoomable, rearrangeable canvas inside the same sidebar tab with native expansion. [Artifact navigation and session recovery](artifacts/README.md) covers proposed in-place tool cards, pinned references, return to a message and independent layout. Exact navigation from another plugin needs generic Chat support.
+**Canvas and messages.** [Playground](artifacts/README.md) uses the DSH side pane. The plugin places published results at the matching tools, composes the Session canvas and checks access. The generic [Chat navigation service](../../../packages/client/ui-chat/src/client/contract/navigation.ts) checks the event and focus in the current Session without reading training records. Missing targets keep the reader in place.
 
 | State | Authority and lifetime | What changes it |
 | --- | --- | --- |

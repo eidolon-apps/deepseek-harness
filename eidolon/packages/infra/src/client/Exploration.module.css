@@ -106,3 +106,29 @@ button.value {
   border-radius: var(--dsw-radius-md);
   background: var(--dsw-alias-bg-layer-1);
 }
+
+.change {
+  display: contents;
+}
+
+.summary,
+.proposal {
+  overflow-wrap: anywhere;
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.proposal {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.choices {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 4px 12px;
+  max-height: 120px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}

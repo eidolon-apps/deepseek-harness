@@ -48,6 +48,8 @@ Try asking “Did support use the wrong policy or miss a handoff? I just want tw
 
 Open **Train & evaluate** in an empty conversation or open Playground in the side pane. Describe a goal or choose an outcome to draft. **Explore by scenario** and **Explore by training method** both support search, custom text, materials, a base model and locked choices. Choose **Add preferences to draft**. Preview or cancel before appending to existing text. Both entry points share only choices added successfully to the same unchanged editor. Check the next selection after editing, clearing or sending. Locks appear as editable text. Adding a draft leaves the chat model unchanged and sends no message or job.
 
+Choose **Save plan** to keep a version. Review the objective, locked choices and missing requirements, then select **Save to session**. The plan appears on this Session’s canvas. **Edit plan** requires confirmation to change a locked choice. **Try another method** keeps the original plan or experiment intact. Saving neither sends a request to the model nor starts a job.
+
 | What you need | How to get it |
 | --- | --- |
 | Evaluation criteria | Use `train_plan` to record the goal, unit, criteria and selected tasks. Use `train_report` to save the criteria for one task without submitting data |
@@ -116,9 +118,11 @@ When amending `method.params` in `train_brief`, omitted keys keep their values f
 
 ### Training workspace
 
-In the Web or Desktop session side pane, select **+** and open **Playground**. The entry appears when the client can read the Host plugin list and confirm that `eidolon-train` is enabled and running. Select a run in **Run history** to see the brief and results for that run. The combined verdict covers all acceptance limits.
+In the Web or Desktop session side pane, select **+** and open **Playground**. The entry appears when the client can read the Host plugin list and confirm that `eidolon-train` is enabled and running. Each Session has its own canvas. Drag a card title or focus it and use the arrow keys. Choose **Fit all cards** for an overview or **Reset layout** to clear manual positions. Narrow panes start in list view. Open **Projects** for links and versions.
 
-Result links in chat open the relevant brief version, run or evaluation. The side pane shows **Overview**, **Data** and **Runs** for the brief. **Scores** and **Models** become available with reports and evidence of reloaded weights. For a report in the current project version, choose **Add to chat** or **Ask AI to analyze** and preview the draft before sending. Quoting a report keeps a manually selected project. Without one, the draft is for discussion. A copied or replaced project cannot open a same-named run through that link.
+Open a result in chat to see its version. Choose **Show in chat** to find the message quoting or producing it. Open **Details** for its brief, run or evaluation. Internal acceptance and independent retest have separate cards. The combined verdict covers all limits. A copied or replaced project cannot open a same-named run through the original link.
+
+Choose **Quote** or **Add to draft** on a plan. Review the preview, add it to the composer, write your question and send it. References preserve an explicitly selected project and otherwise default to discussion. A reference keeps its version when you edit the plan. Discussion asks the model to use the summary. DSH permissions still govern general tools. To reload after training, ask to continue the retest in the same Session, check the project and approve the request separately.
 
 Choose **View sample excerpts** on the latest brief of a linked project to compare teacher and reference labels. The pane requests up to three training excerpts only when expanded. Recheck the source if the link is revoked, the project revision changes or the original table cannot be verified. Viewing excerpts leaves them out of the conversation and grants no permission to use the labels.
 
@@ -130,7 +134,7 @@ Use **Refresh** to reread the summary. The visible tab also refreshes on reconne
 
 Custom clients call `eidolonTraining.projects({ sessionId })` with the bound session. Use `manageProject` for explicit creation or changes to that session’s links, `followProjects` to observe directory changes and `history` to list published versions. Pass session and project IDs to `snapshot` with an optional historical `commitId`. Include the original project identity when querying old runs. Denied requests expose no project content.
 
-Owner clients can check choices with `eidolonBoard.preview` in a bound main Session. Use `board` and `followBoard` to read and watch proposals and placements. `saveProposal` and `saveLayout` use the SQLite storage domain described above. Read again on conflict. After Session recovery, `artifacts` returns authorized result locations. Manual saves add no messages, publish no project version and approve no compute. The exploration UI currently writes only to the chat draft.
+Owner clients can check choices with `eidolonBoard.preview` in a bound main Session. Use `board` and `followBoard` to read and watch proposals and placements. `saveProposal` and `saveLayout` use the SQLite storage domain described above. Read again on conflict. After Session recovery, `artifacts` returns authorized result locations. Manual saves add no messages, publish no project version and approve no compute.
 
 ## What leaves this computer
 
@@ -138,6 +142,7 @@ Owner clients can check choices with `eidolonBoard.preview` in a bound main Sess
 | --- | --- | --- |
 | Workspace, session and project IDs, selected revisions, project titles, link actions, run IDs or page offsets | Connected DSH Host | Queries, subscriptions, project creation, link changes or checking selected records |
 | Selections, material descriptions, locks, source versions, placements and result locations | Connected DSH host and authorized owner clients | Preview, read, save or watch through `eidolonBoard`. Saving sends nothing to the model or Infra |
+| The plan version reference, previewed summary, choices, locks, requirements and your question | The chat model configured in DSH | When you send the message containing the reference |
 | Project names, linked session IDs, goals and methods as written, versions, row counts, resource limits, run status and aggregate metrics | Authenticated DSH owner client, possibly on another device | Subscribing to projects or inspecting authorized details. Local files also require a verified working directory |
 | Plan text, task versions, selections, file names, column names, report counts, digests and Infra artifact locations | The same owner’s client | When the tab reads a plan or report |
 | Self-test mistake count and source record numbers, input, expected answer, prediction and optional confidence. Long text is shortened | The same owner’s client | Only when reviewing mistakes or rechecking selected pages before adding a draft |

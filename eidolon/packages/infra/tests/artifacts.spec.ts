@@ -10,6 +10,7 @@ import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import { expect, it, onTestFinished, vi } from 'vitest'
 import { z } from 'zod'
 import { artifactReference } from '../src/shared/artifacts.ts'
+import { proposalReference, type ProposalVersionId } from '../src/shared/board.ts'
 import type { PlaygroundProjectId } from '../src/shared/training.ts'
 import { ArtifactLocations } from '../src/train/artifacts.ts'
 
@@ -150,14 +151,36 @@ it('keeps two runs within the same commit independent for placement', async () =
   expect(locations.hasCard(session, projectId, commit, 'run', { version: 1, runId: 'run-3' })).toBe(false)
 })
 
+it('publishes each section once in a turn and preserves independent retests in later commits', async () => {
+  const { session, locations } = await live()
+  const target = { ...metadata.eidolonTraining, runId: 'run-1' }
+  session.append('turn/start', { turn: 1 })
+  for (const [id, name, commit, kinds] of [
+    ['first', 'train_status', commitId, ['run', 'evaluation']],
+    ['errors', 'train_errors', commitId, ['evaluation']],
+    ['poll', 'train_status', commitId, ['run', 'evaluation']],
+    ['check', 'train_verify', another, ['evaluation']],
+    ['refresh', 'train_status', another, ['run', 'evaluation']],
+    ['again', 'train_verify', another, ['evaluation']],
+  ] as const) {
+    call(session, id, name)
+    result(session, id, { eidolonTraining: target, eidolonArtifacts: { format: 1, commitId: commit, kinds: [...kinds] } })
+  }
+  expect(locations.page(session, projectId).entries).toMatchObject([
+    { callId: 'refresh', kinds: ['run'], assessment: 'independent' },
+    { callId: 'check', kinds: ['evaluation'], assessment: 'independent' },
+    { callId: 'first', kinds: ['run', 'evaluation'] },
+  ])
+})
+
 it('pages over interleaved projects using the user message sequence for citations', async () => {
   const { session, locations } = await live()
   session.append('turn/start', { turn: 1 })
   for (let index = 0; index < 65; index++) {
     call(session, 'own-' + index)
-    result(session, 'own-' + index)
+    result(session, 'own-' + index, { ...metadata, eidolonTraining: { projectId, version: index + 1 } })
     call(session, 'other-' + index)
-    result(session, 'other-' + index, { ...metadata, eidolonTraining: { projectId: another, version: 1 } })
+    result(session, 'other-' + index, { ...metadata, eidolonTraining: { projectId: another, version: index + 1 } })
   }
   const source = locations.page(session, projectId).entries[0]!
   const quote = artifactReference(source, 'data')
@@ -190,8 +213,17 @@ it('recovers a pending call and its later citation from a checkpoint, a stale ro
   events.push(result(session, 'source'))
   const source = locations.page(session, projectId).entries[0]!
   events.push(session.append('turn/end', { turn: 1, reason: { kind: 'completed' } }))
-  events.push(session.append('turn/start', { turn: 2 }))
-  events.push(cite(session, artifactReference(source, 'brief')))
+  const turn = session.append('turn/start', { turn: 2 })
+  events.push(turn)
+  events.push(cite(session, '> ' + artifactReference(source, 'brief') + '\n> Saved brief\n\nExplain this result'))
+  const versionId = brandString<ProposalVersionId>(commitId)
+  const token = proposalReference(versionId)
+  const mention = cite(session, token + '\nUse the saved version')
+  events.push(mention, cite(session, token + '\n' + token), cite(session, token.replace('-4000-', '-0000-')))
+  expect(locations.latest(session)).toBe(mention.seq)
+  expect([...locations.proposalCitations(session)]).toEqual([[versionId, {
+    messageSeq: mention.seq, messageId: mention.data.id, turnSeq: turn.seq,
+  }]])
   events.push(session.append('turn/end', { turn: 2, reason: { kind: 'completed' } }))
   const expected = data.getState(key)?.value
   expect(locations.page(session, projectId).entries).toHaveLength(2)
@@ -202,12 +234,12 @@ it('recovers a pending call and its later citation from a checkpoint, a stale ro
   cold.ctx.provide('sessionPersistence', { open: async () => ({ header, id, inheritedEventCount: SessionLogOffset(0), read, close }) })
   let checkpointRows: object = {}
   cold.ctx.provide('sessionProjectionCache', { checkpointRowsFor: () => checkpointRows })
-  for (const stored of [{ [key]: row }, { [key]: { ...row, ver: 999 } }, { [key]: { ...row, val: {} } }, {}]) {
+  for (const stored of [{ [key]: row }, { [key]: { ...row, ver: 1 } }, { [key]: { ...row, ver: 999 } }, { [key]: { ...row, val: {} } }, {}]) {
     checkpointRows = structuredClone(stored)
     const opened = await cold.ctx.sessionData.open(id, { mode: 'read' })
     expect(opened.getState(key)?.value).toEqual(expected)
   }
-  expect(close).toHaveBeenCalledTimes(4)
+  expect(close).toHaveBeenCalledTimes(5)
   await owner.dispose()
   expect(data.getState(key)?.meta.registered).toBe(false)
   const replacement = await ArtifactLocations.register(ctx)

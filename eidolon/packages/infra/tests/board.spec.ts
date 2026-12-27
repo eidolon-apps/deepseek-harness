@@ -1,6 +1,6 @@
 /** File-backed Playground saves through the same access checks and shared writer as project publication. */
 import { randomUUID } from 'node:crypto'
-import { mkdtempSync, realpathSync, rmSync } from 'node:fs'
+import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -12,6 +12,9 @@ import { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { PeerScope, RemoteInvocation } from '@deepseek-ai/dsh-typert-protocol'
 import { expect, it, onTestFinished } from 'vitest'
 import type { ProposalInput, SaveOperationId } from '../src/shared/board.ts'
+import { amend } from '../src/train/brief.ts'
+import { divide } from '../src/train/split.ts'
+import { readTable } from '../src/train/table.ts'
 import { EidolonBoard } from '../src/train/remote.ts'
 import { projectHost } from './project-host.ts'
 
@@ -194,4 +197,68 @@ it('requires a matching Session occurrence for project placements and distinguis
   const view = await remote.board(session, signal)
   if (view.state !== 'ready') throw new Error(view.state)
   expect(view.layout?.items).toEqual(changes.map(change => ({ address: change.address, placement: change.next })))
+})
+
+it('uses a linked teacher version as format evidence without reading rows or inheriting approval', async () => {
+  const { ctx, remote, folder, store, workspaceId } = await fixture()()
+  ctx.provide('eidolonInfra', { available: () => true })
+  const { projectId } = await store.create({ sessionId, workspaceId, name: 'Teacher', operationId: randomUUID() })
+  const file = 'private.csv'
+  const path = join(folder, file)
+  writeFileSync(path, ['text,target', ...Array.from({ length: 100 }, (_, id) => 'secret-' + id + ',' + id % 2)].join('\n'))
+  const draft = amend(undefined, {
+    goal: 'Evaluate responses', data: file, input: ['text'], answer: 'target',
+    teacher: { model: 'fixture', instruction: 'Label', sourceDigest: 'a'.repeat(64), callDigest: 'b'.repeat(64) },
+    main: { metric: 'wrong' }, limits: [{ metric: 'wrong', max: 2, chosen_by: 'user' }],
+  })
+  const facts = divide(readTable(path), draft.data, projectId).facts
+  rmSync(path)
+  const at = new Date().toISOString()
+  const published = await store.publish({ projectId, sessionId, revision: 1, operationId: randomUUID(), entries: [
+    { kind: 'brief', at, brief: { version: 1, standardVersion: 1, draft, facts } },
+  ] })
+  const source = { projectId, commitId: published.commitId }
+  const input = { ...session, choices: { method: 'dpo', goal: draft.goal }, source }
+  const check = await remote.preview(input, signal)
+  expect(check).toMatchObject({
+    state: 'ready', clientReady: true,
+    facts: { training: { version: 1, format: 'demonstrations', rows: facts.train } },
+    assessment: { issues: ['verifyMaterial', 'missingSignal', 'verifySite'], next: ['prepare', 'sft', 'compare'] },
+  })
+  expect(JSON.stringify(check)).not.toMatch(/private.csv|secret-|Digest|fixture/u)
+  expect(await remote.preview({ ...input, choices: { method: 'sft' } }, signal))
+    .toMatchObject({ assessment: { issues: ['verifySetup', 'verifyMaterial', 'verifySite'] } })
+  expect(await remote.preview({ ...input, choices: { ...input.choices, materials: 'Other source' } }, signal))
+    .toMatchObject({ assessment: { issues: ['verifyMaterial', 'verifySite'] } })
+  expect(await remote.preview({ ...input, sessionId: second }, signal)).toEqual({ state: 'forbidden' })
+  const run = await store.publish({ projectId, sessionId, revision: published.revision, operationId: randomUUID(), entries: [
+    { kind: 'review', at, version: 1, trainDigest: facts.digests.train, decision: 'accept', sample: [1], sessionId, callId: 'review', reason: 'Reviewed' },
+    { kind: 'run', at, id: 'run-1', version: 1, minutes: 3, gpus: 1, memory_gib: 4,
+      authorization: { sessionId, callId: 'run', site: 'test', workspace: 'test', scopeDigest: 'b'.repeat(64) } },
+  ] })
+  expect(await remote.preview({ ...input, source: { projectId, commitId: run.commitId } }, signal)).toEqual(check)
+  const selected = { projectId, commitId: run.commitId, target: { projectId, version: 1, runId: 'run-1' } }
+  expect(await remote.preview({ ...input, source: selected }, signal)).toEqual(check)
+  expect(await remote.saveProposal({ ...proposal(), source: selected }, signal)).toMatchObject({ state: 'ready', version: { source: selected } })
+  const stale = { ...source, target: selected.target }
+  expect(await remote.preview({ ...input, source: stale }, signal)).toEqual({ state: 'mismatch' })
+  expect(await remote.saveProposal({ ...proposal(), source: stale }, signal)).toEqual({ state: 'conflict' })
+  expect(store.get(projectId)?.revision).toEqual(run.revision)
+})
+
+it('forks a fixed version under the same source and requires explicit consent to replace its locks', async () => {
+  const { remote, store, workspaceId } = await fixture()()
+  const { projectId, commitId } = await store.create({ workspaceId, sessionId, name: 'Reference', operationId: randomUUID() })
+  const source = { projectId, commitId }
+  const first = await remote.saveProposal({ ...proposal(), source }, signal)
+  if (first.state !== 'ready') throw new Error(first.state)
+  const fork = { ...proposal(), derivedFrom: first.version.versionId, choices: { method: 'sft' } }
+  expect(await remote.saveProposal(fork, signal)).toEqual({ state: 'conflict' })
+  expect(await remote.saveProposal({ ...fork, sessionId: second }, signal)).toEqual({ state: 'conflict' })
+  const saved = await remote.saveProposal({ ...fork, confirmedLocks: ['method'] }, signal)
+  if (saved.state !== 'ready') throw new Error(saved.state)
+  expect(saved.version).toMatchObject({ revision: 1, parent: null, source, derivedFrom: first.version.versionId })
+  expect(saved.version.proposalId).not.toEqual(first.version.proposalId)
+  expect(await remote.board(session, signal)).toMatchObject({ versions: expect.arrayContaining([first.version, saved.version]) })
+  expect(store.get(projectId)?.entries).toEqual([])
 })

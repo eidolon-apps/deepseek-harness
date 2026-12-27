@@ -3,6 +3,7 @@
 import type { Branded } from '@deepseek-ai/dsh-brand'
 import type { ToolCallId, MessageId } from '@deepseek-ai/dsh-llm'
 import type { SessionSeq } from '@deepseek-ai/dsh-session/types'
+import type { ProposalVersionId } from './board.ts'
 import type { EidolonTrainingProjectId, EidolonTrainingTarget, EidolonWorkId } from './training.ts'
 import { isProjectId } from './project-target.ts'
 
@@ -43,6 +44,33 @@ export const artifactKinds = ['brief', 'data', 'baseline', 'plan', 'report', 're
 /** A kind selects the relevant part of a committed record. */
 export type ArtifactKind = typeof artifactKinds[number]
 
+/** A real human message in the owning Session. */
+export interface ArtifactCitation {
+  readonly turnSeq: SessionSeq
+  readonly messageSeq: SessionSeq
+  readonly messageId: MessageId
+}
+
+/** @param text - one user text block. @returns the single canonical proposal mention, without granting access. */
+export function proposalMention(text: string) {
+  const matches = text.matchAll(/^(\[proposal:|eidolonProposal=)([a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12})(\]?)$/gmu)
+  const first = matches.next().value
+  if (!first || !matches.next().done || (first[1] === '[proposal:') !== (first[3] === ']')) return
+  return { start: first.index, end: first.index + first[0].length, versionId: first[2] as ProposalVersionId }
+}
+
+/** @param text - user text including ordinary DSH Markdown quotes. @returns one candidate, pending Session verification. */
+export function artifactMention(text: string) {
+  const matches = text.matchAll(/^(?:> )?(\[artifact:|eidolonArtifact=)([0-9a-f-]{36})\/(\d{1,16})\/([a-z]+)(\]?)$/gmu)
+  const first = matches.next().value
+  if (!first || !matches.next().done || (first[1] === '[artifact:') !== (first[5] === ']')) return
+  const kind = artifactKinds.find(value => value === first[4])
+  const resultSeq = Number(first[3])
+  if (!kind || !Number.isSafeInteger(resultSeq) || String(resultSeq) !== first[3]) return
+  const token = artifactToken(first[2]!, resultSeq, kind)
+  return { start: first.index, end: first.index + first[0].length, token, resultSeq, kind }
+}
+
 /** The source of a result and, when cited, the exact user message that refers to it. */
 export interface ArtifactOccurrence {
   readonly target: EidolonTrainingTarget
@@ -52,11 +80,29 @@ export interface ArtifactOccurrence {
   readonly callSeq: SessionSeq
   readonly resultSeq: SessionSeq
   readonly callId: ToolCallId
-  readonly citation?: {
-    readonly turnSeq: SessionSeq
-    readonly messageSeq: SessionSeq
-    readonly messageId: MessageId
-  } | undefined
+  readonly assessment?: 'independent' | undefined
+  readonly citation?: ArtifactCitation | undefined
+}
+
+/**
+ * @param entry - one successful root call and its immutable destinations.
+ * @param previous - earlier positions in this turn, or a newest-first Session index.
+ * @returns only sections that have not already appeared in this turn.
+ */
+export function firstPublication(entry: ArtifactOccurrence, previous: Iterable<ArtifactOccurrence>) {
+  const { turnSeq, target, commitId } = entry
+  let { kinds, assessment } = entry
+  for (const prior of previous) {
+    if (prior.citation) continue
+    if (prior.turnSeq !== turnSeq) break
+    const other = prior.target
+    if (prior.commitId !== commitId || other.projectId !== target.projectId || other.version !== target.version
+      || other.runId !== target.runId || other.itemId !== target.itemId) continue
+    if (prior.assessment) assessment = prior.assessment
+    kinds = kinds.filter(kind => !prior.kinds.includes(kind))
+    if (!kinds.length) return
+  }
+  return kinds === entry.kinds ? entry : { ...entry, kinds, ...assessment && { assessment } }
 }
 
 /** Newest first. The next request excludes the oldest entry already returned. */
@@ -71,7 +117,11 @@ export interface ArtifactPage {
  * @returns a single editable line, resolved only against this Session's prior results.
  */
 export function artifactReference(occurrence: ArtifactOccurrence, kind: ArtifactKind): string {
-  return 'eidolonArtifact=' + occurrence.commitId + '/' + String(occurrence.resultSeq) + '/' + kind
+  return artifactToken(occurrence.commitId, occurrence.resultSeq, kind)
+}
+
+function artifactToken(commitId: string, resultSeq: number, kind: ArtifactKind): string {
+  return '[artifact:' + commitId + '/' + String(resultSeq) + '/' + kind + ']'
 }
 
 /**

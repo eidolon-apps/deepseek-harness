@@ -126,7 +126,7 @@ Host 经 [`ctx.eidolonInfra.python`](../../packages/infra/src/service.ts) 调用
 
 [对话与画布设计](../playground/README.zh.md#collaboration)沿用 DSH 唯一的消息列表、输入框、提问与审批。主会话决定打开哪张画布，消息中的成果引用决定聚焦哪一版，草稿中的目标决定本次允许修改哪个项目。例如 S2 在项目 A 中引用 B 的报告，切换查看对象只改变焦点。
 
-**现状与差距。** 当前实现提供右栏结果页和轮尾入口。设计在同一个右栏标签内增加可缩放、可排列的画布，复用原生放大。按[成果定位与会话恢复](artifacts/README.zh.md)增加工具原位卡、版本引用、回到消息和独立布局。跨插件的精确定位需补齐通用 Chat 能力。
+**画布与消息。** [Playground](artifacts/README.zh.md)沿用 DSH 右栏。插件负责将已发布的结果放到对应的工具位置、生成会话画布并核对读权。通用的 [Chat 导航服务](../../../packages/client/ui-chat/src/client/contract/navigation.ts)在当前会话核对事件和焦点，不读取训练记录。无法精确定位时留在原处。
 
 | 状态 | 真值和持有期 | 触发变化的动作 |
 | --- | --- | --- |

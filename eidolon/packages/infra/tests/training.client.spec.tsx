@@ -22,8 +22,12 @@ import { projectSource, projectRule, projectChip } from '../src/client/ProjectRe
 import { projectReference } from '../src/shared/project-target.ts'
 import { ProjectDirectory, directoryAddress, type ProjectActions, type WorkspaceDirectory } from '../src/client/projects.ts'
 import { draftFor, draftTarget, type PrepareDraft } from '../src/client/draft.ts'
-import { TrainingHero } from '../src/client/Playground.tsx'
-import { ExplorationDrafts, type ExplorationEdit } from '../src/client/exploration-draft.ts'
+import type { SavedProposal } from '../src/shared/board.ts'
+import { proposalSource, proposalChip, proposalPrompt } from '../src/client/ProposalReference.ts'
+import { ordinaryDraft } from '../src/client/defaults.ts'
+import { ProposalControls } from '../src/client/Proposal.tsx'
+import { Preferences, TrainingHero } from '../src/client/Playground.tsx'
+import { ExplorationDrafts, type ExplorationEdit, type ProposalEditor } from '../src/client/exploration-draft.ts'
 import { trainingTurn, TrainingAction, type TrainingActionInjected } from '../src/client/TrainingAction.tsx'
 import { zh, en } from '../src/client/locales.ts'
 import { TrainingResources, trainingAddress } from '../src/client/resource.ts'
@@ -150,6 +154,12 @@ describe('Workspace projects', () => {
       useSessions: (get: (snapshot: typeof sessions) => string) => get(sessions),
       useResource: (address: string) => {
         if (address === directoryAddress(SESSION)) return { status: 'live', value: current }
+        if (address.startsWith('dsh-resource://eidolon-board/')) return { status: 'live', value: {
+          state: 'ready', versions: [], layout: { revision: 0, items: [] },
+        } }
+        if (address.startsWith('dsh-resource://eidolon-artifacts/')) {
+          return { status: 'live', value: { state: 'ready', occurrences: [], more: false } }
+        }
         if (address.startsWith('dsh-resource://eidolon-review/')) return samples()
         if (address.startsWith('dsh-resource://eidolon-history/')) return { status: 'live', value: { state: 'ready', versions: [
           { commitId: 'd0438f52-8a60-4801-bd81-9201c56cd681', title: '售后质检', kind: 'report-end', taskId: 'handover',
@@ -164,6 +174,7 @@ describe('Workspace projects', () => {
       } } }),
     } as ComponentProps<typeof TrainingTab>
     act(() => { root.render(<TrainingTab {...props} />) })
+    if (!pinned && container.textContent?.includes(zh.canvasProjects)) click(zh.canvasProjects)
     return { read, openSession, prepareDraft, manageProject, legacyProject, samples }
   }
 
@@ -642,7 +653,95 @@ const plan: EidolonPlan = {
 }
 const currentPlan = { state: 'empty', plan } as const
 
+const localVersion: SavedProposal = {
+  proposalId: '00000000-0000-4000-8000-000000000001' as SavedProposal['proposalId'],
+  versionId: '00000000-0000-4000-8000-000000000002' as SavedProposal['versionId'],
+  operationId: '00000000-0000-4000-8000-000000000003' as SavedProposal['operationId'],
+  revision: 1, parent: null, choices: { scenario: 'replyRewrite', method: 'dpo', locked: ['method'] },
+  created: '2026-12-01T14:00:00Z',
+}
+
 describe('Playground', () => {
+  it('previews the exact discussion summary with evidence requirements and no inherited approvals', () => {
+    const t = translate(zh) as ComponentProps<typeof Preferences>['t']
+    const summary = proposalPrompt(t, localVersion)
+    expect(summary).toContain('第 1 版探索方案')
+    expect(summary).toContain(zh.dpoHint)
+    expect(summary).toContain(zh.proposalPermissions)
+    expect(summary).toContain('不要查询本机目录、SQLite、服务或环境变量')
+    expect(summary).not.toMatch(/projectId=|eidolonProposal=|[a-f0-9-]{36}/u)
+    expect(proposalChip(t, localVersion).ref).toBe('\n[proposal:' + localVersion.versionId + ']\n' + summary + '\n')
+    const evaluation = proposalPrompt(t, { ...localVersion, choices: { ...localVersion.choices, stage: 'compare' } })
+    expect(evaluation).not.toContain(zh.dpoHint)
+    expect(evaluation).toContain(zh.proposalSignalevaluation)
+  })
+
+  it.each([zh.exploreScenario, zh.exploreMethod])('saves the same local version from %s after explicit review', async label => {
+    const open = vi.fn()
+    const save = vi.fn<ProposalEditor['save']>().mockResolvedValue({ state: 'ready', version: localVersion })
+    const preview = vi.fn<ProposalEditor['preview']>().mockResolvedValue({
+      state: 'ready', clientReady: true, assessment: { signal: 'preferences', issues: ['verifyMaterial', 'verifySite'], next: ['prepare'] },
+    })
+    const prepareDraft = vi.fn<PrepareDraft>()
+    const editor = { preview, open, save, cite: vi.fn() }
+    const props = { t: translate(zh), prepareDraft, beginExploration: () => ({ ...blankExploration(), proposal: editor }) } as ComponentProps<typeof Preferences>
+    const dialog = () => page.current!.document.querySelector<HTMLElement>('[role=dialog]')!
+    const choose = async (name: string) => act(async () => { click(name, dialog()) })
+    act(() => { root.render(<Preferences {...props} />) })
+    click(label)
+    const scenarioFirst = label === zh.exploreScenario
+    await choose(scenarioFirst ? zh.replyRewrite : zh.dpo)
+    await choose(scenarioFirst ? zh.exploreAlternatives : zh.exploreUseCases)
+    await choose(scenarioFirst ? zh.dpo : zh.replyRewrite)
+    await act(async () => { [...dialog().querySelectorAll('label')].find(row => row.textContent === '锁定方法')!.click() })
+    expect(dialog().textContent).toContain(zh.proposalIssueverifySite)
+    expect(dialog().textContent).toContain(zh.proposalReady)
+    await choose(zh.proposalSave)
+    expect(save).not.toHaveBeenCalled()
+    expect(dialog().textContent).toContain(zh.proposalScope)
+    await choose(zh.proposalConfirm)
+    expect(save).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ revision: 0, choices: localVersion.choices }), expect.anything())
+    expect(open).toHaveBeenCalledWith(localVersion)
+    expect(prepareDraft).not.toHaveBeenCalled()
+    expect(dialog()).toBeNull()
+  })
+
+  it('requires consent to change a locked version and forks without overwriting another window', async () => {
+    const preview = vi.fn<ProposalEditor['preview']>().mockResolvedValue({
+      state: 'ready', clientReady: false, assessment: { signal: 'demonstrations', issues: ['verifySite'], next: [] },
+    })
+    const save = vi.fn<ProposalEditor['save']>().mockResolvedValueOnce({ state: 'conflict' })
+      .mockResolvedValueOnce({ state: 'unavailable' }).mockResolvedValueOnce({ state: 'ready', version: localVersion })
+    const editor = { preview, save, open: vi.fn(), cite: vi.fn() }
+    const props = { t: translate(zh), beginExploration: () => ({ ...blankExploration(), proposal: editor }), prepareDraft: vi.fn() } as ComponentProps<typeof Preferences>
+    act(() => { root.render(<ProposalControls {...props} version={localVersion} versions={[localVersion]} />) })
+    const dialog = () => page.current!.document.querySelector<HTMLElement>('[role=dialog]')!
+    const choose = async (name: string) => act(async () => { click(name, dialog()) })
+    await act(async () => { click(zh.proposalEdit) })
+    await act(async () => { [...dialog().querySelectorAll('label')].find(row => row.textContent === '锁定方法')!.click() })
+    await choose(zh.sft)
+    await choose(zh.proposalReview)
+    expect(dialog().textContent).toContain(zh.dpo)
+    expect(dialog().textContent).toContain(zh.sft)
+    await choose(zh.proposalConfirm)
+    expect(save).not.toHaveBeenCalled()
+    await act(async () => { dialog().querySelector<HTMLInputElement>('input[type=checkbox]')!.click() })
+    await choose(zh.proposalConfirm)
+    expect(save.mock.calls[0]![0]).toMatchObject({ proposalId: localVersion.proposalId, revision: 1, confirmedLocks: ['method'] })
+    expect(dialog().textContent).toContain(zh.proposalConflict)
+    const other: SavedProposal = { ...localVersion, revision: 2, choices: { method: 'orpo' } }
+    act(() => { root.render(<ProposalControls {...props} version={localVersion} versions={[other, localVersion]} />) })
+    expect(dialog().textContent).toContain(zh.dpo)
+    expect(dialog().textContent).toContain(zh.sft)
+    expect(dialog().textContent).toContain(zh.orpo)
+    await choose(zh.proposalFork)
+    expect(save.mock.calls[1]![0]).toMatchObject({ revision: 0, derivedFrom: localVersion.versionId })
+    expect(save.mock.calls[1]![0].operationId).not.toBe(save.mock.calls[0]![0].operationId)
+    expect(dialog().textContent).toContain(zh.proposalUnavailable)
+    await choose(zh.proposalFork)
+    expect(save.mock.calls[2]![0]).toEqual(save.mock.calls[1]![0])
+    expect(editor.open).toHaveBeenCalledOnce()
+  })
   it('drafts the same scoped preferences from either direction without changing projects', () => {
     const prepareDraft = vi.fn<PrepareDraft>().mockReturnValue('added')
     const openWorkspace = vi.fn()
@@ -1021,7 +1120,9 @@ describe('Self-test review', () => {
     let binding: typeof current | undefined = current
     const noop = () => () => {}
     ctx.provide('remote', { eidolonTraining: { selfTestErrors, projects: () => ({ ok: true, value: directory.getSnapshot().value }) } })
-    ctx.provide('resources', { source: (address: string) => address === directoryAddress(SESSION) ? directory : address === 'scope' ? scope : held })
+    const proposals = observable({ status: 'live', value: { state: 'ready', versions: [localVersion] } })
+    ctx.provide('resources', { source: (address: string) => address.startsWith('dsh-resource://eidolon-board/') ? proposals
+      : address === directoryAddress(SESSION) ? directory : address === 'scope' ? scope : held })
     ctx.provide('sidebarRight', { mounted })
     ctx.provide('sessions', {
       sessionOf: () => session, binding: () => binding, retainInfo: () => observable({ retainedBy: { mainView: 1 } }),
@@ -1090,6 +1191,33 @@ describe('Self-test review', () => {
         if (typeof preview === 'string') throw new Error('Missing project preview')
         return preview
       }
+      const readBoard = vi.fn(async () => ({ ok: true, value: proposals.getSnapshot().value }))
+      Object.assign(ctx.remote, { eidolonBoard: { board: readBoard } })
+      const format = ctx.locale.bind('eidolonTraining')
+      const chip = proposalChip(format, localVersion)
+      const codec = proposalSource(ctx).codec!
+      const cite = () => {
+        const prompt = beginExploration()!.proposal!.cite(format, localVersion)
+        if (typeof prompt === 'string') throw new Error(prompt)
+        return prompt
+      }
+      editor.setDraft('保留原稿。')
+      const superseded = cite()
+      editor.setDraft('草稿已更新。')
+      expect(superseded.confirm()).toEqual('draftBlocked')
+      const existing = editor.state.getSnapshot()
+      const previewVersion = cite()
+      expect(previewVersion.prompt).not.toContain(localVersion.versionId)
+      expect(previewVersion.confirm()).toBe('added')
+      const citedProposal = editor.state.getSnapshot()
+      expect(citedProposal.draft).toContain(existing.draft)
+      expect(citedProposal.occurrences).toMatchObject([chip])
+      expect(ordinaryDraft(citedProposal)).toBe(false)
+      const request = new AbortController().signal
+      expect(await codec.serialize(chip.ref, request)).toBe(chip.ref)
+      expect(readBoard).toHaveBeenCalledWith({ sessionId: SESSION }, request)
+      proposals.set({ status: 'live', value: { state: 'ready', versions: [] } })
+      await expect(codec.serialize(chip.ref, request)).rejects.toThrow()
       editor.setDraft('只核对规则。')
       const preview = select(support)
       expect(editor.state.getSnapshot().draft).toBe('只核对规则。')
@@ -1450,7 +1578,7 @@ it('tracks the active Host training plugin and clears even a held tab on hot dis
   const unregisterTurn = vi.fn()
   const slots = new Map<string, { name: string; key?: string; inject?: (sessionId: SessionId) => TrainingActionInjected }>()
   ctx.provide('remote', {
-    $mount: async () => unmount, eidolonTraining: remote, pluginInventory: { list },
+    $mount: async () => unmount, eidolonTraining: remote, eidolonBoard: {}, pluginInventory: { list },
     $on: (event: string, fn: () => void) => {
       expect(event).toBe('plugin-manager/changed')
       return changes.subscribe(fn)
@@ -1479,6 +1607,7 @@ it('tracks the active Host training plugin and clears even a held tab on hot dis
     const fiber = ctx.plugin({ inject, apply })
     await fiber.await()
     expect(register).not.toHaveBeenCalled()
+    ctx.provide('remote:eidolonBoard', ctx.remote.eidolonBoard)
     ctx.provide('remote:eidolonTraining', remote)
     await vi.waitFor(() => { expect(list).toHaveBeenCalledOnce() })
     expect(register).not.toHaveBeenCalled()
@@ -1522,7 +1651,8 @@ it('tracks the active Host training plugin and clears even a held tab on hot dis
     expect(slots.has('conversation.hero.options')).toBe(true)
     expect(slots.has('conversation.input.dock')).toBe(true)
     expect(slots.has('conversation.user.text.node')).toBe(true)
-    expect(slots.size).toBe(6)
+    expect(slots.has('conversation.chat.node')).toBe(true)
+    expect(slots.size).toBe(7)
     expect(remote.snapshot).toHaveBeenCalledTimes(2)
     release()
     const afterUnload = Promise.withResolvers<typeof active>()
@@ -1536,7 +1666,8 @@ it('tracks the active Host training plugin and clears even a held tab on hot dis
     expect(slots.size).toBe(0)
     expect(changes.listeners.size).toBe(0)
     expect(unmount).toHaveBeenCalledOnce()
-    for (const dispose of [unregisterType, unregisterLocale, unregisterTurn]) expect(dispose).toHaveBeenCalledTimes(2)
+    for (const dispose of [unregisterType, unregisterLocale]) expect(dispose).toHaveBeenCalledTimes(2)
+    expect(unregisterTurn).toHaveBeenCalledTimes(4)
   } finally {
     await ctx.fiber.dispose()
   }

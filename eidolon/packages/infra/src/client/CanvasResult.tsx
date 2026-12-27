@@ -1,0 +1,187 @@
+/** A compact reading of the exact commit named by a Chat result. */
+import { useState } from 'react'
+import type { UseResource } from '@deepseek-ai/dsh-client-resources/client'
+import { Button, FailureNotice, IconQuoteOutlineRegular, Tag } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
+import type { SessionId } from '@deepseek-ai/dsh-session/types'
+import { artifactReference } from '../shared/artifacts.ts'
+import type { EidolonTrainingRunDetail, EidolonTrainingSnapshot } from '../shared/training.ts'
+import type { ResultCard } from './canvas-layout.ts'
+import type { PrepareDraft } from './draft.ts'
+import type { ExplorationAction } from './exploration-draft.ts'
+import type { NS } from './locales.ts'
+import { DraftReview } from './Playground.tsx'
+import { ProposalFromSource } from './Proposal.tsx'
+import { trainingAddress } from './resource.ts'
+import { matchesTarget } from './target.ts'
+import css from './Canvas.module.css'
+
+type Copy = PropsLocale<typeof NS>
+type Content = Extract<EidolonTrainingSnapshot, { state: 'ready' | 'empty' }>
+
+function Figures({ cells }: { cells: readonly [string, string | number][] }) {
+  return <dl className={css.figures}>{cells.map(([name, value]) => <div key={name}>
+    <dt>{name}</dt><dd>{value}</dd>
+  </div>)}</dl>
+}
+
+function Trend({ t, label, baseline, candidate }: Copy & { label: string; baseline: number; candidate: number }) {
+  const difference = candidate - baseline
+  return <div>
+    <dt>{label}</dt>
+    <dd>{baseline} → {candidate}</dd>
+    <span className={css.trend} data-direction={Math.sign(difference)}>
+      {difference === 0 ? t('canvasSame') : t(difference > 0 ? 'canvasUp' : 'canvasDown', { count: Math.abs(difference) })}
+    </span>
+  </div>
+}
+
+type Reading = Copy & { card: ResultCard; sessionId: SessionId; directory: string; useResource: UseResource }
+
+function Progress({ t, run, live }: Copy & { run: EidolonTrainingRunDetail; live: boolean }) {
+  const { status, stage, seconds, gpus } = run
+  return <div className={css.inline} title={t(live ? 'canvasNow' : 'canvasStatus')}>
+    <Tag tone={status === 'done' ? 'success' : status === 'failed' ? 'danger' : 'info'}>
+      {t(status === 'failed' ? 'runFailed' : status)}
+    </Tag>
+    {stage && stage !== 'finished' && stage !== 'unreachable' && <span>{t(stage === 'acceptance' ? 'evaluating' : stage)}</span>}
+    <span>{gpus ? t('gpu', { count: gpus }) : t('cpu')}</span>
+    {seconds !== undefined && <span>{t('canvasTime', { count: seconds })}</span>}
+    {live && <span className={css.context}>{t('canvasNow')}</span>}
+  </div>
+}
+
+function CurrentProgress({ t, card, sessionId, directory, useResource, run }: Reading & { run: EidolonTrainingRunDetail }) {
+  const target = card.occurrence.target
+  const { status, value } = useResource<'eidolon-training'>(trainingAddress(sessionId, directory, target, card.project))
+  const current = status === 'live' && value?.state === 'ready' && matchesTarget(target, value) && value.selected
+  if (current) return <Progress t={t} run={current} live />
+  return <><span className={css.context}>{t('canvasMessage')}</span><Progress t={t} run={run} live={false} /></>
+}
+
+function Summary({ card, value, t, ...read }: Reading & { value: Content }) {
+  const { kind, itemId, version } = card.address
+  if (kind === 'plan' && value.plan) {
+    const items = value.plan.items.filter(item => item.selected)
+    return <>
+      <div className={css.summary}>{value.plan.goal}</div>
+      <span className={css.emphasis}>{t('canvasTasks', { count: value.plan.items.length })}</span>
+      <div className={css.summary}>{(items.length ? items : value.plan.items).map(item => item.title).join(' · ')}</div>
+    </>
+  }
+  if (kind === 'report') {
+    const item = value.plan?.items.find(row => row.id === itemId && row.version === version)
+    if (!item) return <span>{t('noReport')}</span>
+    const { report } = item
+    return <>
+      <div className={css.summary}>{item.title}</div>
+      {report ? <Figures cells={[[t('canvasRows'), report.rows], [t('canvasKept'), report.kept], [t('canvasConflicts'), report.conflicts]]} />
+        : <span>{t(item.status === 'failed' ? 'runFailed' : item.status)}</span>}
+    </>
+  }
+  if (value.state !== 'ready') return null
+  const { project, selected: run, learning } = value
+  const evaluation = learning?.evaluation
+  if (card.independent && evaluation && evaluation.run === run?.id) {
+    const { whole, critical, verdict, rows } = evaluation
+    return <>
+      <div className={css.inline}>
+        <Tag tone={verdict === 'passed' ? 'success' : verdict === 'blocked' ? 'danger' : 'warning'}>
+          {t(verdict === 'passed' ? 'learningPassed' : verdict === 'blocked' ? 'learningBlocked' : 'learningInsufficient')}
+        </Tag>
+        <span>{t('comparedWith')}</span>
+      </div>
+      <dl className={css.figures}>
+        <Trend t={t} label={t('totalErrors', { count: rows })} {...whole} />
+        <Trend t={t} label={t('learningCritical', { count: critical.eligible })} {...critical} />
+      </dl>
+    </>
+  }
+  if (kind === 'review' && learning) {
+    const { review, comparison } = learning
+    return <>
+      <div className={css.inline}>
+        <Tag tone={!review ? 'warning' : review.decision === 'accept' ? 'info' : 'neutral'}>
+          {t(!review ? 'learningReview' : review.decision === 'accept' ? 'learningAccepted' : 'learningRejected')}
+        </Tag>
+        {review && <span>{t('canvasSample')} · {review.sampleSize}</span>}
+      </div>
+      {comparison && <Figures cells={[[t('canvasCompare'), comparison.compared], [t('learningDifferent'), comparison.disagreements]]} />}
+      <span className={css.summary}>{review?.reason ?? learning.model}</span>
+    </>
+  }
+  if (kind === 'run' && run) {
+    const { status, acceptance } = run
+    return <>
+      {!card.historical && (status === 'active' || status === 'pending') ? <CurrentProgress {...read} card={card} t={t} run={run} />
+        : <Progress t={t} run={run} live={false} />}
+      <Figures cells={[[t('canvasTrain'), project.train], [t('canvasDev'), project.dev], [t('canvasTest'), project.test]]} />
+      <div className={css.summary}>{acceptance ? t(learning ? 'learningVerdict' : 'verdict', { verdict: t(acceptance.verdict) }) : project.method ?? project.goal}</div>
+    </>
+  }
+  if (card.independent) return <span>{t('learningPending')}</span>
+  if (kind === 'baseline' || kind === 'evaluation') {
+    const report = kind === 'baseline' ? run?.baseline : run?.acceptance
+    if (report) return <>
+      <div className={css.inline}>
+        <Tag tone={report.verdict === 'met' ? 'success' : 'warning'}>{t(report.verdict)}</Tag>
+        <span>{learning ? t('learningInternal') : t(report.metric)}</span>
+      </div>
+      <Figures cells={[[t('canvasRows'), report.rows], [t('learningCompare'), report.errors],
+        [t(report.metric), report.value === null ? t('unmeasured') : report.value + '%']]} />
+    </>
+    return <span>{t('noReport')}</span>
+  }
+  const { train, dev, test } = project
+  return <>
+    <div className={css.summary}>{kind === 'brief' ? project.goal : project.method ?? project.goal}</div>
+    {kind === 'data' && train + dev + test > 0 && <div className={css.bar} aria-hidden>
+      <span style={{ flex: train }} /><span style={{ flex: dev }} /><span style={{ flex: test }} />
+    </div>}
+    <Figures cells={[[t('canvasTrain'), train], [t('canvasDev'), dev], [t('canvasTest'), test]]} />
+  </>
+}
+
+/**
+ * @param props - confirmed source, Session resource reader and local draft actions.
+ * @returns a versioned summary and actions with no direct submission capability.
+ */
+export function CanvasResult({ card, title, sessionId, directory, useResource, t, prepareDraft, beginExploration, detail, reveal, refresh }:
+  Copy & ExplorationAction & {
+    card: ResultCard; title: string; sessionId: SessionId; directory: string; useResource: UseResource
+    prepareDraft: PrepareDraft; detail(): void; reveal(): void; refresh(address: string): void
+  }) {
+  const { project, occurrence, address: { commitId, projectId, kind, version } } = card
+  const { target } = occurrence
+  const address = trainingAddress(sessionId, directory, target, { ...project, commitId })
+  const { status, value } = useResource<'eidolon-training'>(address)
+  const [draft, report] = useState<ReturnType<PrepareDraft>>()
+  if (status === 'loading') return <div className={css.content} role="status">{t('loading')}</div>
+  if (status !== 'live' || (value?.state !== 'ready' && value?.state !== 'empty') || !matchesTarget(target, value)) {
+    return <div className={css.content}>
+      <FailureNotice message={t('canvasMissing')} retryLabel={t('retry')} onRetry={() => { refresh(address) }} />
+      <Button size="sm" onClick={reveal}>{t('canvasReveal')}</Button>
+    </div>
+  }
+  const goal = kind === 'plan' ? value.plan?.goal : value.state === 'ready' ? value.project.goal : undefined
+  const cite = () => {
+    const body = t('canvasCitation', { name: title, version })
+    const marker = artifactReference(occurrence, kind)
+    const quote = [marker, body, target.runId, target.itemId].filter(Boolean).join('\n')
+    report(prepareDraft('', { projectId, address, target, quote, quoteSummary: { body, detail: project.title } }, project))
+  }
+  return <>
+    <div className={css.content}>
+      <span className={css.context}>{project.title}{target.runId && ' · ' + target.runId}</span>
+      <Summary t={t} card={card} value={value} sessionId={sessionId} directory={directory} useResource={useResource} />
+      <DraftReview t={t} draft={draft} report={report} />
+    </div>
+    <div className={css.footer}>
+      <Button size="sm" variant="outline" onClick={detail}>{t('canvasDetail')}</Button>
+      <Button size="sm" onClick={reveal}>{t('canvasReveal')}</Button>
+      <Button size="sm" icon={<IconQuoteOutlineRegular size={14} />} onClick={cite}>{t('canvasQuote')}</Button>
+      {(kind === 'plan' || kind === 'run' || kind === 'evaluation' || kind === 'brief') && <ProposalFromSource t={t} source={{ projectId, commitId, target }}
+        goal={goal} prepareDraft={prepareDraft} beginExploration={beginExploration} />}
+    </div>
+  </>
+}

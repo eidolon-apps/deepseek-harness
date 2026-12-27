@@ -113,8 +113,9 @@ Review each decision separately. Linked chapters cover evidence, limits and vali
 
 | Scope | What can be checked | Limits and remaining checks |
 | --- | --- | --- |
-| A0 · Two entry points | [The empty session and sidebar](../packages/infra/src/client/Playground.tsx) support scenario or method search, switching direction, choosing a stage and parameter updates, and adding preferences to a draft. Users can start in native Chat | The [assembly check](architecture/artifacts/README.md#chat) does not ship in-turn cards. Exact return navigation and multi-card gestures still require integration |
-| A1 · Session proposals and locations | [Host operations](../packages/infra/src/train/projects/board-remote.ts) check a single goal and save proposal revisions and manual positions. The session projection recovers sourced results and references | Web revision controls and site and material evidence integration remain open. Catalog entries cannot establish that a choice can run |
+| A0 · Entry points and messages | [Empty Sessions and the side pane](../packages/infra/src/client/Playground.tsx) support scenario or method search, locked choices and drafts. Users can start in chat. [Native navigation](architecture/artifacts/README.md#navigation) distinguishes results in one message and returns from each card | Check cancellation during Session switches, missing targets, collapsed history and paging together in one long conversation |
+| A1 · Session plans and placement | The [Host](../packages/infra/src/train/projects/board-remote.ts) and Web UI support previews, saves, edits and alternative methods. Older versions and manual placement survive reopening | Check required material, site capabilities and permissions for each plan. A selected method may still be unavailable |
+| A2 · Canvas and chat | The [Session canvas](../packages/infra/src/client/SessionCanvas.tsx) supports zoom, arrangement, a narrow list, version references and details. Real training records exercised messages, cards, drafts and follow-ups | Single-error navigation, agent revisions to the same plan, live progress and multiple windows need further checks. See [observations](roadmap/README.md#observed) |
 | P1 and P2 · Storage and execution | SQLite holds four business entities and their versions. Three sessions link to two projects and recover the original order and result across sessions | Single-host checks do not cover collaboration across accounts or synchronization across hosts |
 | P3 · Reuse | Import decisions, reject duplicate sources, compare versions and reference standards or reports under session access checks | Old runs and authorizations stay with the source. References grant no execution rights |
 | C1 · Data and evaluation | Stop after cleaning, criteria or separate reports. Reconnect to site execution | The six entries express intentions. Check inputs, executable code and criteria for each new task |
@@ -128,7 +129,7 @@ Review each decision separately. Linked chapters cover evidence, limits and vali
 
 **First verify that people can produce a proposal they understand.** A newcomer asks to extract promises without training. A practitioner asks what is missing for DPO. Both paths retain intent, explain feasibility and allow an early stop. Earlier results open at the original version. Trying another method from a candidate preserves the experiment.
 
-The [development plan](roadmap/README.md#stages) puts both entry points and proposal revision in A1 and A2. Verify consistent decisions for the same task across entry points, then round trips from proposals, historical reports and samples to Chat. Connect a real conversation to Infra for separate report-only and approved GPU training, reload and retest flows.
+The [development plan](roadmap/README.md#stages) prioritizes quoting one authorized self-test error and returning to its original example and version after an edit. Check access changes, multiple Sessions and window conflicts. Verify report-only delivery and separately approved training, reload and retest for each scenario.
 
 -----
 

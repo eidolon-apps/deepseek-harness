@@ -290,5 +290,5 @@ export type EidolonTrainingErrors =
   }
 
 export type { ArtifactPage } from './artifacts.ts'
-export type { BoardSnapshot, ExplorationResult, LayoutInput, LayoutResult, ProposalInput, ProposalResult } from './board.ts'
+export type { BoardSnapshot, ExplorationPreview, ExplorationResult, LayoutInput, LayoutResult, ProposalInput, ProposalResult } from './board.ts'
 export type { Exploration } from './exploration.ts'

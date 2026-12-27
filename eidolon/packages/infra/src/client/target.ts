@@ -1,14 +1,20 @@
 /** Training result references are opaque outside this plugin and never come from tool text. */
 import type { SidebarRightNavigationParams } from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
-import { readTarget } from '../shared/artifacts.ts'
+import { readTarget, type ArtifactKind, type ArtifactOccurrence, type ArtifactCitation } from '../shared/artifacts.ts'
+import type { ProposalVersionId } from '../shared/board.ts'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { EidolonTrainingSnapshot, EidolonTrainingTarget } from '../shared/training.ts'
 
 export { readTarget }
 
+/** Same-Session navigation only. The board verifies membership before displaying a card. */
+export type CanvasTarget =
+  | { sessionId: SessionId; occurrence: ArtifactOccurrence; kind: ArtifactKind }
+  | { sessionId: SessionId; versionId: ProposalVersionId; citation?: ArtifactCitation }
+
 declare module '@deepseek-ai/dsh-client-ui-sidebar-right/client' {
   interface SidebarRightTabParamsMap {
-    'eidolon-training': { sessionId: SessionId; training: EidolonTrainingTarget }
+    'eidolon-training': { sessionId: SessionId; training: EidolonTrainingTarget } | CanvasTarget
   }
 }
 

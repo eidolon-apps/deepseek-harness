@@ -1,57 +1,32 @@
 // @vitest-environment jsdom
-/** A0 probes of the public Conversation and ZoomControls seams in the published DSH browser bundles. */
+/** Result placement and native browser navigation through DSH's published Conversation and primitive APIs. */
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
-import type { ConversationNodeDefinition, ConversationViewDefinition, ConversationViewNode } from '@deepseek-ai/dsh-client-ui-conversation/client'
-import type { SessionEvent } from '@deepseek-ai/dsh-session/types'
-import { act } from 'react'
+import type { ConversationViewDefinition, ConversationViewNode, UserTextFacts } from '@deepseek-ai/dsh-client-ui-conversation/client'
+import type { SessionEvent, SessionId } from '@deepseek-ai/dsh-session/types'
+import { act, type ComponentProps } from 'react'
 import { createRoot } from 'react-dom/client'
-import { expect, it, onTestFinished, vi } from 'vitest'
-import { readPublication } from '../src/shared/artifact-metadata.ts'
-import { trainingTool } from '../src/shared/artifacts.ts'
+import { afterAll, expect, it, onTestFinished, vi } from 'vitest'
+import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
+import { ArtifactAction, artifactAction } from '../src/client/ArtifactAction.tsx'
+import { trainingTurn } from '../src/client/TrainingAction.tsx'
+import { RESULT_NODE, returnToMessage } from '../src/client/artifact-navigation.ts'
+import { referenceRule, SentArtifact } from '../src/client/SentArtifact.tsx'
+import { zh } from '../src/client/locales.ts'
+import { artifactReference, type ArtifactCitation, type ArtifactOccurrence } from '../src/shared/artifacts.ts'
 import { clientModules } from './client-modules.ts'
 
-interface Pair {
-  name: string
-  result?: {
-    seq: number
-    publication: NonNullable<ReturnType<typeof readPublication>>
-  }
-}
+const runtime = vi.hoisted(() => ({ current: undefined as ReturnType<typeof clientModules> | undefined }))
+vi.mock('@deepseek-ai/dsh-client-ui-primitives/client', async () => {
+  const { clientModules } = await import('./client-modules.ts')
+  const ui = clientModules()
+  runtime.current = ui
+  return await ui.modules.import('@deepseek-ai/dsh-client-ui-primitives/client') as object
+})
+afterAll(async () => { await runtime.current?.dispose() })
 
-// Capture the extension point without installing a competing renderer beside the legacy turn tail.
-const probe: ConversationNodeDefinition<Pair> = {
-  kind: 'artifact-probe', target: 'chat',
-  match(event) {
-    if (event.type === 'tool/call' && trainingTool(event.data.name)) {
-      return { id: event.data.callId, role: 'start' }
-    }
-    if (event.type === 'tool/result' && event.surfaceOp === 'append' && !event.data.message.isError) {
-      return { id: event.data.message.source.callId, role: 'update' }
-    }
-    return null
-  },
-  start(_context, { event }) {
-    if (event.type !== 'tool/call') throw new Error('Missing tool call')
-    return { name: event.data.name }
-  },
-  update({ state }, { event }) {
-    if (event.type !== 'tool/result') return state
-    const publication = readPublication(state.name, event.data.meta)
-    if (!publication) return state
-    return { ...state, result: { seq: event.seq, publication } }
-  },
-  buildViewNode({ key, id, state, start }) {
-    if (!state?.result || !start) return null
-    return {
-      key, id, kind: 'artifact-probe', target: 'chat', location: start.location, anchorSeq: state.result.seq,
-      groupTree: 'turn', visibility: 'visible', data: state.result.publication,
-    }
-  },
-}
-
-it('restores both destinations on one Chat node when history loads the missing call', async () => {
+async function conversation() {
   const page = clientModules('@deepseek-ai/dsh-client-ui-slots/client', '@deepseek-ai/dsh-client-ui-conversation/client',
     '@deepseek-ai/dsh-client-resources/client')
   const ctx = new Context()
@@ -73,22 +48,186 @@ it('restores both destinations on one Chat node when history loads the missing c
   const start = entries.findIndex(({ event }) => event.type === 'tool/call')
   const end = entries.findIndex(({ event }) => event.type === 'tool/result')
   expect(end).toBeGreaterThan(start)
-  registry.register(probe)
+  registry.register(trainingTurn)
+  registry.register(artifactAction)
   const model = new lib.ConversationNodeAssembler(registry, { entries: () => [definitions] })
+  return { model, entries, end, ctx, start }
+}
+
+function mount() {
+  const host = document.createElement('div')
+  document.body.append(host)
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  const root = createRoot(host)
+  onTestFinished(() => {
+    act(() => { root.unmount() })
+    host.remove()
+    vi.unstubAllGlobals()
+  })
+  const copy: Record<string, string> = zh
+  const t: ComponentProps<typeof ArtifactAction>['t'] = (key, values) => copy[key]!.replace('{version}', String(values?.version))
+  return { t, host, root }
+}
+
+function actions(nodes: readonly ConversationViewNode[]) {
+  type Props = ComponentProps<typeof ArtifactAction>
+  const { t, root, host } = mount()
+  const openArtifact = vi.fn<Props['openArtifact']>()
+  act(() => {
+    root.render(nodes.map(node => {
+      const props: Pick<Props, 'node' | 't' | 'openArtifact'> = { node: node as Props['node'], t, openArtifact }
+      return <ArtifactAction key={node.key} {...props as Props} />
+    }))
+  })
+  return { openArtifact, buttons: [...host.querySelectorAll<HTMLButtonElement>('[data-chat-focus-key]')] }
+}
+
+it('restores both destinations on one Chat node when history loads the missing call', async () => {
+  const { model, entries, end } = await conversation()
   model.replaceWindow(entries.slice(end, end + 1), true)
   model.activateTarget('chat')
   expect(model.snapshot('chat')).toEqual([])
   model.prepend(entries.slice(0, end), false)
   model.flush()
-  const restored = model.snapshot('chat')
+  const restored = model.snapshot('chat') as readonly ConversationViewNode[]
   expect(restored).toMatchObject([{
-    id: 'write', anchorSeq: end, groupTree: 'turn', visibility: 'visible',
+    kind: RESULT_NODE, id: 'write', anchorSeq: end, groupTree: 'turn', visibility: 'visible',
     location: { kind: 'step' }, data: { kinds: ['brief', 'data'], target: { version: 1 } },
   }])
   model.replaceWindow(entries.slice(0, end), false)
   model.append(entries[end]!)
   model.flush()
   expect(model.snapshot('chat')).toEqual(restored)
+  const { openArtifact, buttons } = actions(restored)
+  expect(buttons.map(button => button.dataset.chatFocusKey)).toEqual(['brief', 'data'])
+  expect(buttons.map(button => button.textContent)).toEqual(['训练目标 第 1 版', '数据概览 第 1 版'])
+  act(() => { buttons[1]!.click() })
+  expect(openArtifact).toHaveBeenCalledWith(restored[0]!.data, 'data')
+})
+
+it('collapses repeated reads without losing the retest or its location in the same turn', async () => {
+  const { model, entries, start } = await conversation()
+  const stream = entries.slice(0, start)
+  function add(type: string, data: object) {
+    stream.push({ type: 'event', event: {
+      type, seq: stream.length, time: stream.length, data: { turn: 1, step: 1, ...data },
+      ...type === 'tool/result' && { surfaceOp: 'append' },
+    } as SessionEvent })
+  }
+  const projectId = '00000000-0000-4000-8000-000000000001'
+  const first = '00000000-0000-4000-8000-000000000002'
+  const next = '00000000-0000-4000-8000-000000000003'
+  for (const [callId, name, commitId] of [
+    ['status', 'train_status', first], ['errors', 'train_errors', first], ['poll', 'train_status', first],
+    ['check', 'train_verify', next], ['refresh', 'train_status', next], ['second-check', 'train_verify', next],
+  ] as const) {
+    add('tool/call', { callId, name, arguments: '{}' })
+    add('tool/result', {
+      message: { id: callId, role: 'tool', toolCallId: callId, source: { kind: 'tool', callId }, content: [] },
+      meta: {
+        eidolonTraining: { projectId, runId: 'run-1', version: 1 },
+        eidolonArtifacts: { format: 1, commitId, kinds: name === 'train_status' ? ['run', 'evaluation'] : ['evaluation'] },
+      },
+    })
+  }
+  model.replaceWindow(stream, false)
+  model.activateTarget('chat')
+  const displayed = model.snapshot('chat') as readonly ConversationViewNode[]
+  expect(displayed).toMatchObject([
+    { id: 'status', anchorSeq: start + 1, data: { commitId: first, kinds: ['run', 'evaluation'] } },
+    { id: 'check', anchorSeq: start + 7, data: { commitId: next, kinds: ['evaluation'] } },
+    { id: 'refresh', anchorSeq: start + 9, data: { commitId: next, kinds: ['run'] } },
+  ])
+  const { buttons } = actions(displayed)
+  expect(buttons.map(button => button.textContent)).toEqual([
+    '训练结果 run-1 · 第 1 版', '内部验收 run-1 · 第 1 版', '独立复测 run-1 · 第 1 版', '复测后记录 run-1 · 第 1 版',
+  ])
+})
+
+it('routes only to the exact result or quoted message, and stays in place without the native capability', async () => {
+  const { model, ctx, entries, end } = await conversation()
+  model.replaceWindow(entries.slice(0, end + 1), false)
+  model.activateTarget('chat')
+  const [node] = model.snapshot('chat') as readonly ConversationViewNode[]
+  const source = node!.data as ArtifactOccurrence
+  const sessionId = 'main' as SessionId
+  const mounted = createSnapshotStore<SessionId | undefined>(sessionId)
+  const binding = { ctx, session: createSnapshotStore({ sessionId, openState: 'open', removed: false }) }
+  ctx.provide('sidebarRight', { mounted })
+  ctx.provide('sessions', { binding: () => binding, retainInfo: () => createSnapshotStore({ retainedBy: { mainView: 1 } }) })
+  expect(await returnToMessage(ctx, sessionId, source, 'data')).toBe('unavailable')
+  const reveal = vi.fn(async (_id: SessionId, _address: object, _signal: AbortSignal) => 'landed')
+  ctx.provide('chatNavigation', { reveal })
+  expect(await returnToMessage(ctx, sessionId, source, 'review')).toBe('missing')
+  expect(reveal).not.toHaveBeenCalled()
+  expect(await returnToMessage(ctx, sessionId, source, 'data')).toBe('landed')
+  expect(reveal.mock.calls[0]![1]).toEqual({
+    id: 'write', kind: RESULT_NODE, turnSeq: source.turnSeq, eventSeq: end, part: 'data',
+  })
+  const citation = { turnSeq: end + 5, messageSeq: end + 6, messageId: 'quote' } as ArtifactCitation
+  const token = artifactReference(source, 'brief')
+  expect(token).toBe('[artifact:' + source.commitId + '/' + String(end) + '/brief]')
+  const legacy = 'eidolonArtifact=' + source.commitId + '/' + String(end) + '/brief'
+  expect(referenceRule.match(legacy, 0, { read: () => undefined })).toMatchObject({ data: { token } })
+  const first = '> ' + token
+  const text = first + '\n> Training goal\n\nExplain this.'
+  expect(referenceRule.match(text, 0, { read: () => undefined })).toMatchObject({
+    start: 0, end: text.indexOf('\n\n'), data: { token, citation: null },
+  })
+  for (const proposal of ['eidolonProposal=' + source.commitId, '[proposal:' + source.commitId + ']']) {
+    expect(referenceRule.match(proposal, 0, { read: () => undefined })).toMatchObject({
+      data: { versionId: source.commitId, citation: null },
+    })
+  }
+  expect(await returnToMessage(ctx, sessionId, { ...source, citation }, 'brief')).toBe('landed')
+  expect(reveal.mock.calls[1]![1]).toEqual({ id: 'quote', eventSeq: end + 6, turnSeq: end + 5 })
+  reveal.mockImplementationOnce((_id, _address, signal) => new Promise(resolve => {
+    signal.addEventListener('abort', () => { resolve('cancelled') })
+  }))
+  const wait = returnToMessage(ctx, sessionId, source, 'data')
+  mounted.set(undefined)
+  expect(await wait).toBe('cancelled')
+  expect(await returnToMessage(ctx, sessionId, source, 'data')).toBe('unavailable')
+})
+
+it('keeps the quote readable and makes only a verified sent reference actionable', async () => {
+  const { model, entries, end } = await conversation()
+  model.replaceWindow(entries.slice(0, end + 1), false)
+  model.activateTarget('chat')
+  const [record] = model.snapshot('chat') as readonly ConversationViewNode[]
+  const source = record!.data as ArtifactOccurrence
+  const citation = { turnSeq: end + 5, messageSeq: end + 6, messageId: 'quote' } as ArtifactCitation
+  const facts: Partial<UserTextFacts> & { chatMessage: ArtifactCitation } = { chatMessage: citation }
+  const occurrence = { ...source, citation }
+  const raw = '> ' + artifactReference(source, 'brief') + '\n> Training goal'
+  const node = referenceRule.match(raw, 0, {
+    read<K extends keyof UserTextFacts>(key: K) { return facts[key] as UserTextFacts[K] | undefined },
+  })
+  if (!node || node.id === 'text') throw new Error('Expected a linked result')
+  expect(node.data.citation).toEqual(citation)
+  const { host, root, t } = mount()
+  const sessionId = 'main' as SessionId
+  const project = { ...source.target, linkedSessionIds: [sessionId], archived: false, revision: 1 }
+  const openArtifact = vi.fn()
+  function render(authorized: boolean, current: ArtifactOccurrence) {
+    const useResource = (address: string) => {
+      if (address.startsWith('dsh-resource://eidolon-projects/')) {
+        return { status: 'live', value: { state: 'ready', projects: authorized ? [project] : [] } }
+      }
+      return { status: 'live', value: { state: 'ready', occurrences: [current] } }
+    }
+    const props = { t, node, raw, sessionId, openArtifact, useResource, interactive: true } as ComponentProps<typeof SentArtifact>
+    act(() => { root.render(<SentArtifact {...props} />) })
+    expect(host.querySelector('[data-quote-preview-text]')?.textContent).toBe('Training goal')
+    expect(host.textContent).not.toContain(source.commitId)
+  }
+  render(true, occurrence)
+  act(() => { host.querySelector('button')!.click() })
+  expect(openArtifact).toHaveBeenCalledWith(occurrence, 'brief')
+  render(true, source)
+  expect(host.querySelector('button')).toBeNull()
+  render(false, occurrence)
+  expect(host.querySelector('button')).toBeNull()
 })
 
 it('uses native zoom controls without changing the draft or moving keyboard focus on pointer down', async () => {

@@ -3,6 +3,13 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { ConnectionGeneration, ConnectionGenerationState } from '@deepseek-ai/dsh-client-connection/client'
 import type { SessionInput } from '@deepseek-ai/dsh-client-ui-conversation/client'
+import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
+import type { RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
+import type { BoardSnapshot, ExplorationPreview, ExplorationResult, ProposalInput, ProposalResult, SavedProposal } from '../shared/board.ts'
+import { parseProjectTarget } from '../shared/project-target.ts'
+import { boardAddress, openProposal } from './canvas.ts'
+import type { NS } from './locales.ts'
+import { proposalPrompt, proposalChip } from './ProposalReference.ts'
 import type { Exploration } from '../shared/exploration.ts'
 import { currentBinding } from './binding.ts'
 import type { PrepareDraft } from './draft.ts'
@@ -13,9 +20,18 @@ interface Applied {
   readonly choices: Exploration
 }
 
+/** Session-bound commands. Only an explicit save writes a version. */
+export interface ProposalEditor {
+  preview(input: Omit<ExplorationPreview, 'sessionId'>, signal: AbortSignal): Promise<ExplorationResult>
+  save(input: Omit<ProposalInput, 'sessionId'>, signal: AbortSignal): Promise<ProposalResult>
+  open(version: SavedProposal): void
+  cite(t: PropsLocale<typeof NS>['t'], version: SavedProposal): ReturnType<PrepareDraft>
+}
+
 /** A preview is valid only until the composer changes or the retained session is released. */
 export interface ExplorationEdit {
   readonly previous: Exploration
+  readonly proposal?: ProposalEditor
   append(choices: Exploration, text: string, prepareDraft: PrepareDraft): ReturnType<PrepareDraft>
 }
 
@@ -50,10 +66,51 @@ export class ExplorationDrafts {
       && binding.ctx.get('conversation')?.input.for(binding.ctx) === editor
       && editor.state.getSnapshot().draftRev === state.draftRev
       && editor.state.getSnapshot().phase === 'plain'
+    const remote = this.ctx.remote.eidolonBoard
+    async function request<T extends ExplorationResult | ProposalResult>(signal: AbortSignal, call: () => Promise<RemoteResult<T>>) {
+      if (signal.aborted || !current()) return { state: 'mismatch' } as const
+      try {
+        const response = await call()
+        if (signal.aborted || !current()) return { state: 'mismatch' } as const
+        if (response.ok) return response.value
+        if (response.error.code === 'remote-access/denied') return { state: 'forbidden' } as const
+      } catch (_released) {
+        // An interrupted save can be retried using the original operation id.
+      }
+      return { state: 'unavailable' } as const
+    }
+    const visible = (version: SavedProposal) => {
+      const { status, value } = this.ctx.resources.source(boardAddress(sessionId)).getSnapshot()
+      if (status !== 'live' || !value || typeof value !== 'object' || !('versions' in value)) return false
+      const board = value as Extract<BoardSnapshot, { state: 'ready' }>
+      return board.versions.some(row => row.versionId === version.versionId)
+    }
+    const proposal: ProposalEditor = {
+      preview: (input, signal) => request(signal, () => remote.preview({ ...input, sessionId }, signal)),
+      save: (input, signal) => request(signal, () => remote.saveProposal({ ...input, sessionId }, signal)),
+      open: version => {
+        if (current()) openProposal(this.ctx, sessionId, version.versionId)
+      },
+      cite: (t, version) => {
+        const chip = proposalChip(t, version)
+        if (!current() || !visible(version) || !editor.canInsertReferences() || parseProjectTarget(chip.ref) !== undefined) return 'draftBlocked'
+        if (state.draft.includes(chip.ref)) return 'duplicate'
+        if (state.occurrences.some(row => row.source === chip.source)) return 'draftBlocked'
+        return {
+          sourceTitle: chip.label, prompt: proposalPrompt(t, version),
+          confirm: () => {
+            if (!current() || !visible(version) || !editor.addReferences([chip])) return 'draftBlocked'
+            editor.focus()
+            return 'added'
+          },
+        }
+      },
+    }
     return {
+      ...remote ? { proposal } : {},
       previous: this.applied.get(editor)?.choices ?? {},
       append: (choices, text, prepareDraft) => {
-        if (!current()) return 'draftBlocked'
+        if (!current() || parseProjectTarget(text) !== undefined) return 'draftBlocked'
         const accept = (result: Extract<ReturnType<PrepareDraft>, string>) => {
           if (result === 'added') {
             const revision = editor.state.getSnapshot().draftRev

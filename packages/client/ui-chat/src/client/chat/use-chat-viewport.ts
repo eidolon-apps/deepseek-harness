@@ -1,8 +1,10 @@
 /** Turn-aware DOM scrolling and geometry, without history-loading or follow policy. */
 import { useLayoutEffect, useRef, useState, type RefObject } from 'react'
+import { flushSync } from 'react-dom'
+import type { ChatEventAddress } from '../contract/navigation.ts'
 import type { ChatScrollPosition } from '../contract/slots.ts'
 import type { ChatSnapshot } from '../contract/snapshot.ts'
-import { createFlowMotion, type InputFoldBox, type InputFoldDriver } from './flow-motion.ts'
+import { createFlowMotion, hiddenOrCollapsing, type InputFoldBox, type InputFoldDriver } from './flow-motion.ts'
 import { scrollMetrics, ScrollFollow, type ViewportMetrics } from './use-scroll-follow.ts'
 export type { ViewportMetrics } from './use-scroll-follow.ts'
 
@@ -763,6 +765,42 @@ export class ChatViewport {
     if (item === undefined) return null
     const row = this.anchor(item.anchorKey, 'node')
     return row === null ? null : this.align(row, 24, turn)
+  }
+
+  /**
+   * Open folded groups and focus only the row or control matching the address.
+   * @param nodes - committed Chat nodes for this view.
+   * @param address - exact event and optional renderer control.
+   * @returns the confirmed landing, or null without redirecting to a different row.
+   */
+  revealEvent(nodes: ChatSnapshot['nodes'], address: ChatEventAddress): ViewportLanding | null {
+    const elements = this.elements
+    if (!elements) return null
+    for (const row of elements.list.querySelectorAll<HTMLElement>('[data-chat-node-key]')) {
+      const key = row.dataset.chatNodeKey
+      if (key === undefined) continue
+      const node = nodes.get(key)
+      if (!node || node.id !== address.id || node.anchorSeq !== address.eventSeq
+        || (address.kind !== undefined && node.kind !== address.kind) || node.visibility !== 'visible') continue
+      const location = node.location
+      if ((location.kind !== 'turn' && location.kind !== 'step') || location.turn.start?.seq !== address.turnSeq) continue
+      const target = address.part === undefined ? row
+        : [...row.querySelectorAll<HTMLElement>('[data-chat-focus-key]')].find(control => control.dataset.chatFocusKey === address.part)
+      if (!target) continue
+      const folded: HTMLElement[] = []
+      for (let parent: HTMLElement | null = row; parent && parent !== elements.list; parent = parent.parentElement) {
+        if (hiddenOrCollapsing(parent)) folded.push(parent)
+      }
+      if (folded.length) flushSync(() => {
+        for (const element of folded) element.dispatchEvent(new Event('chat-reveal'))
+      })
+      if (!target.isConnected || target.closest('[hidden], [data-chat-motion="collapse"]') || !elements.list.contains(target)) return null
+      if (target === row) row.tabIndex = -1
+      target.focus({ preventScroll: true })
+      if (target.ownerDocument.activeElement !== target) return null
+      return this.align(row, 24, location.turn.turn)
+    }
+    return null
   }
 
   /**

@@ -30,5 +30,5 @@ export function readPublication(name: string, meta: unknown) {
   const { eidolonTraining: target, eidolonArtifacts: { commitId, kinds } } = decoded.data
   const expected = destinations(name, target, kinds.includes('evaluation'))
   if (kinds.length !== expected.length || kinds.some((kind, index) => kind !== expected[index])) return
-  return { target, commitId, kinds }
+  return { target, commitId, kinds, ...name === 'train_verify' && { assessment: 'independent' as const } }
 }

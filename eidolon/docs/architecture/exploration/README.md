@@ -8,7 +8,7 @@ English | [中文](README.zh.md)
 
 In S2, a user can say “Find the sentences where support promises a refund date” or start with direct preference optimization (DPO). Both paths can yield the same exploration proposal. Switching entry points preserves the selections. Changes to evidence, site conditions, goals or constraints can affect the decision. The system distinguishes what is possible in principle, what the available evidence supports and whether this specific operation can run.
 
-**Implementation scope.** Both entry points share a catalog and a draft. The Host supports a read-only check for one goal and local revisions. The UI puts choices into editable user input. See the [development plan](../../roadmap/README.md#stages) for version controls, Chat revisions and site evidence. A catalog entry does not guarantee an available runner.
+**Implementation scope.** Both entry points share the [explorer](../../../packages/infra/src/client/Exploration.tsx). Add a single goal to a draft or preview changes and save a Session version. Users can edit, fork and cite proposals on the canvas. The host checks the referenced project and commit, recorded data type and purpose. Client availability cannot establish that the site runs a method. Direct agent revisions and broader site checks still need [integration](../../roadmap/README.md#stages).
 
 ## Table of contents
 
@@ -58,7 +58,7 @@ In S2, a user can say “Find the sentences where support promises a refund date
 <a id="editing"></a>
 ## Chat and direct editing
 
-[The client](../../../packages/infra/src/client/index.ts) uses `conversation.hero.options`, a sidebar tab, composer and turn footer. Both entry points use the same [choice and lock rules](../../../packages/infra/src/shared/exploration.ts) and [draft preview](../../../packages/infra/src/client/draft.ts). Searches and tentative choices stay in the UI. Keep the native session picker when unbound. The following table describes the full interaction requirements.
+The [client](../../../packages/infra/src/client/index.ts) uses `conversation.hero.options`, side tabs, the composer and native message extensions. Both entry points share [selection and locking rules](../../../packages/infra/src/shared/exploration.ts) and [draft preview](../../../packages/infra/src/client/draft.ts). Search and transient selections stay in the UI. Unbound views keep the native Session picker. The table describes the full interaction requirements.
 
 | Action | User and system behavior |
 | --- | --- |

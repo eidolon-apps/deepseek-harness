@@ -3,13 +3,14 @@ import type { Context } from '@deepseek-ai/cordis'
 import { Remote, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import type { ArtifactPage } from '../../shared/artifacts.ts'
 import type {
-  BoardSnapshot, ExplorationResult, LayoutInput, LayoutResult, ProposalInput, ProposalResult,
+  BoardSnapshot, ExplorationPreview, ExplorationResult, LayoutInput, LayoutResult, ProposalInput, ProposalResult, SourceFacts,
 } from '../../shared/board.ts'
-import { explorationSchema, type Exploration } from '../../shared/exploration.ts'
+import { explorationSchema } from '../../shared/exploration.ts'
 import type { PlaygroundFailure, PlaygroundSelection, PlaygroundSession } from '../../shared/training.ts'
 import type { ArtifactLocations } from '../artifacts.ts'
-import { resolveExploration } from '../exploration.ts'
+import { resolveExploration, sourceEvidence, sourceFacts } from '../exploration.ts'
 import { boardAccess, failure } from '../project-access.ts'
+import { proposalSource } from './board.ts'
 import { watchWorkspace } from './watch.ts'
 
 declare module '@deepseek-ai/cordis' {
@@ -31,12 +32,28 @@ export class EidolonBoard extends TypertRemoteService {
 
   /** Inspect requirements without sending any draft to a model or trusting client-supplied observations. */
   @Remote({ resources: { session: input => input.sessionId } })
-  async preview(input: PlaygroundSession & { choices: Exploration }, signal: AbortSignal): Promise<ExplorationResult> {
+  async preview(input: ExplorationPreview, signal: AbortSignal): Promise<ExplorationResult> {
     try {
-      await boardAccess(this.ctx, input.sessionId, signal)
+      const { store, workspaceId } = await boardAccess(this.ctx, input.sessionId, signal)
       const parsed = explorationSchema.safeParse(input.choices)
-      if (!parsed.success) return { state: 'mismatch' }
-      return { state: 'ready', assessment: resolveExploration(parsed.data) }
+      const source = proposalSource.optional().safeParse(input.source)
+      if (!parsed.success || !source.success) return { state: 'mismatch' }
+      let facts: SourceFacts | undefined
+      if (source.data) {
+        const { projectId, commitId } = source.data
+        const linked = store.list(workspaceId, input.sessionId).some(row => row.projectId === projectId && !row.archived)
+        if (!linked) return { state: 'forbidden' }
+        const snapshot = store.get(projectId, commitId)
+        if (!snapshot || snapshot.archived) return { state: 'mismatch' }
+        facts = sourceFacts(snapshot, source.data.target)
+        if (!facts) return { state: 'mismatch' }
+      }
+      const choices = parsed.data
+      const evidence = sourceEvidence(choices, facts)
+      return {
+        state: 'ready', assessment: resolveExploration(choices, evidence),
+        clientReady: this.ctx.get('eidolonInfra')?.available() === true, ...facts ? { facts } : {},
+      }
     } catch (error) { return failure(error) }
   }
 
@@ -45,7 +62,16 @@ export class EidolonBoard extends TypertRemoteService {
   async board(input: PlaygroundSession, signal: AbortSignal): Promise<BoardSnapshot> {
     try {
       const access = await boardAccess(this.ctx, input.sessionId, signal)
-      return access.store.readBoard(input.sessionId, access.workspaceId)
+      const board = access.store.readBoard(input.sessionId, access.workspaceId)
+      const session = this.ctx.sessions.get(input.sessionId)
+      if (board.state !== 'ready' || !this.locations || session?.id !== input.sessionId) return board
+      const citations = this.locations.proposalCitations(session)
+      const artifactSeq = this.locations.latest(session)
+      const versions = board.versions.map(version => {
+        const citation = citations.get(version.versionId)
+        return citation ? { ...version, citation } : version
+      })
+      return { ...board, versions, ...artifactSeq === undefined ? {} : { artifactSeq } }
     } catch (error) { return failure(error) }
   }
 

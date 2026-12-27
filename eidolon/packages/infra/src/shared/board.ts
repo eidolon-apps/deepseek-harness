@@ -1,8 +1,9 @@
 /** Local, owner-visible Playground versions and manual placements. No execution authority is portable. */
 import type { Branded } from '@deepseek-ai/dsh-brand'
-import type { ArtifactKind } from './artifacts.ts'
+import type { SessionSeq } from '@deepseek-ai/dsh-session/types'
+import type { ArtifactCitation, ArtifactKind } from './artifacts.ts'
 import type { Exploration, ExplorationAssessment } from './exploration.ts'
-import type { EidolonWorkId, PlaygroundFailure, PlaygroundProjectId, PlaygroundSession } from './training.ts'
+import type { EidolonTrainingTarget, EidolonWorkId, PlaygroundFailure, PlaygroundProjectId, PlaygroundSession } from './training.ts'
 
 /** Stable proposal identity within one main Session. */
 export type ProposalId = Branded<'EidolonProposalId'>
@@ -11,15 +12,21 @@ export type ProposalVersionId = Branded<'EidolonProposalVersionId'>
 /** Local write identity reused only for retries of the same confirmation. */
 export type SaveOperationId = Branded<'EidolonSaveOperationId'>
 /** Reference to a published project decision, never a directory or an execution credential. */
-export interface ProposalSource {
+interface PublishedDecision {
   readonly projectId: PlaygroundProjectId
   readonly commitId: Branded<'EidolonCommitId'>
+}
+
+/** The selected entry can refer to an older experiment within the published decision. */
+export interface ProposalSource extends PublishedDecision {
+  readonly target?: EidolonTrainingTarget
 }
 
 /** Creation uses revision zero. An edit cites its proposal and the exact head read before editing. */
 export interface ProposalInput extends PlaygroundSession {
   readonly operationId: SaveOperationId
   readonly proposalId?: ProposalId
+  readonly derivedFrom?: ProposalVersionId
   readonly revision: number
   readonly choices: Exploration
   readonly confirmedLocks?: NonNullable<Exploration['locked']>
@@ -31,6 +38,8 @@ export interface SavedProposal {
   readonly proposalId: ProposalId
   readonly versionId: ProposalVersionId
   readonly parent: ProposalVersionId | null
+  readonly derivedFrom?: ProposalVersionId
+  readonly citation?: ArtifactCitation
   readonly revision: number
   readonly operationId: SaveOperationId
   readonly choices: Exploration
@@ -39,7 +48,7 @@ export interface SavedProposal {
 }
 
 /** Several queries in one published commit can point to different runs or work items. */
-export interface ProjectCard extends ProposalSource {
+export interface ProjectCard extends PublishedDecision {
   readonly kind: ArtifactKind
   readonly version: number
   readonly runId?: string
@@ -76,6 +85,7 @@ export interface BoardLayout {
 export type BoardSnapshot = PlaygroundFailure | {
   readonly state: 'ready'
   readonly versions: readonly SavedProposal[]
+  readonly artifactSeq?: SessionSeq
   readonly layout: BoardLayout | null
 }
 
@@ -83,5 +93,37 @@ export type BoardSnapshot = PlaygroundFailure | {
 export type ProposalResult = PlaygroundFailure | { readonly state: 'ready'; readonly version: SavedProposal }
 /** Only the owner can change placements in the current main Session. */
 export type LayoutResult = PlaygroundFailure | { readonly state: 'ready'; readonly revision: number }
-/** No client-supplied data or site claims participate in the Host check. */
-export type ExplorationResult = PlaygroundFailure | { readonly state: 'ready'; readonly assessment: ExplorationAssessment }
+/** A source pins the exact decision. An unverified description of materials is never proof of access. */
+export interface ExplorationPreview extends PlaygroundSession {
+  readonly choices: Exploration
+  readonly source?: ProposalSource
+}
+
+/** Observations describe the selected project revision only, without raw samples, files or credentials. */
+export interface SourceFacts {
+  readonly title: string
+  readonly goal?: string
+  readonly planRevision?: number
+  readonly compared?: number
+  readonly training?: {
+    readonly version: number
+    readonly rows: number
+    readonly method?: string
+    readonly format: 'demonstrations' | 'labels'
+  }
+}
+
+/** Client availability reports only that a site is set and the CLI installed. */
+export type ExplorationResult = PlaygroundFailure | {
+  readonly state: 'ready'
+  readonly assessment: ExplorationAssessment
+  readonly clientReady: boolean
+  readonly facts?: SourceFacts
+}
+
+/** @param versionId - exact local version, checked against board membership when navigating.
+ * @returns a removable, inert reference line for a user-authored message.
+ */
+export function proposalReference(versionId: ProposalVersionId): string {
+  return '[proposal:' + versionId + ']'
+}

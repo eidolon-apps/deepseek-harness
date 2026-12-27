@@ -14,7 +14,7 @@ import { useMarkdownDelegate, type MarkdownDelegateFenceInfo, type MarkdownMenuT
 import type {
   AssistantMessageNode, ChatFlowHookContext, ChatFlowOwnerProps, ChatFlowSlotProps,
   ChatNode, ChatNodeHookContext, ChatNodeOwnerProps, ChatSnapshot, UserActionOwnerProps, UserBeforeOwnerProps,
-  ChatViewSlotProps, CommandNode, CompactionSummaryNode, ContextMessageNode, ConversationNode,
+  ChatEventAddress, ChatEventOutcome, ChatViewSlotProps, CommandNode, CompactionSummaryNode, ContextMessageNode, ConversationNode,
   ModelRetryNode, StartedToolCall, SteeringMessageNode,
   ToolCallBlock, ToolResultNode, TurnErrorNode, TurnMaxTokensNode,
   TranscriptViewMode, UserContentInput, UserMessageNode,
@@ -451,7 +451,12 @@ function makeHarness(
   const openView = vi.fn<(view: string, focus: ConversationFocus) => void>()
   // In-memory scroll memory matching the apply.ts per-session map contract.
   let savedScroll: ReturnType<ChatViewSlotProps['chatScroll']['read']> = null
+  let reveal: Parameters<NonNullable<ChatViewSlotProps['chatScroll']['attach']>>[0] | undefined
   const chatScroll: ChatViewSlotProps['chatScroll'] = {
+    attach: (handler) => {
+      reveal = handler
+      return () => { reveal = undefined }
+    },
     save: (position) => { savedScroll = position },
     read: () => savedScroll,
   }
@@ -626,6 +631,10 @@ function makeHarness(
   }
   return {
     set, setSession: session.set, setChat: chatSource.set, ChatView, props,
+    reveal: (address: ChatEventAddress, signal?: AbortSignal) => {
+      if (!reveal) throw new Error('Chat is not mounted')
+      return reveal(address, signal)
+    },
     setConnection: (state: ConnectionState) => { connection.set(state) },
     openFile, openUserFile, loadOlder, consumeOlder, prepareOlder, loadThrough, openView,
     setOutline: (value: unknown) => { outlineValue = value },
@@ -1594,6 +1603,77 @@ describe('ChatView', () => {
     expect(within(view.getByRole('navigation')).getAllByRole('button').map(mark => mark.getAttribute('aria-label'))).toEqual([
       '跳转到第 1 轮', '跳转到第 2 轮', '跳转到第 3 轮',
     ])
+  })
+
+  it('reveals a folded tool and focuses only the requested part of that event', async () => {
+    const h = makeHarness({
+      nodes: [userInTurn(1, 'question', 1), assistant(2, 'earlier reply'), toolResult(3, 'a'), assistant(5, 'done', 1, 2)],
+      turnTimings: new Map([[1, { startTime: 1_000, endTime: 5_000 }]]),
+      turnEnds: new Map([[1, 6]]),
+    })
+    const view = render(<h.ChatView {...h.props} />)
+    const row = view.container.querySelector<HTMLElement>('[data-chat-node-key="fixture:tool:a"]')!
+    const action = document.createElement('button')
+    action.dataset.chatFocusKey = 'detail'
+    row.append(action)
+    expect(row.closest('[hidden]')).not.toBeNull()
+    const address = { turnSeq: SessionSeq(5), eventSeq: SessionSeq(3), id: '3', kind: 'tool-call', part: 'detail' }
+    await act(async () => {
+      expect(await h.reveal({ ...address, id: 'another' })).toBe('missing')
+      expect(await h.reveal({ ...address, part: 'absent' })).toBe('missing')
+      expect(await h.reveal({ ...address, turnSeq: SessionSeq(4) })).toBe('missing')
+      expect(await h.reveal({ ...address, eventSeq: SessionSeq(2) })).toBe('missing')
+      expect(row.closest('[hidden]')).not.toBeNull()
+      expect(await h.reveal(address)).toBe('landed')
+    })
+    expect(row.closest('[hidden]')).toBeNull()
+    expect(document.activeElement).toBe(action)
+  })
+
+  it('loads through the turn start, then returns to the exact message and never a nearby turn', async () => {
+    const later = [userInTurn(8, 'later', 3), assistant(9, 'reply', 3)]
+    const h = makeHarness({ nodes: later }, { hasMore: true })
+    const view = render(<h.ChatView {...h.props} />)
+    const address = { turnSeq: SessionSeq(0), eventSeq: SessionSeq(1), id: '1' }
+    const fallback = vi.spyOn(ChatViewport.prototype, 'scrollToTurnAtOrAfter')
+    const page = Promise.withResolvers<undefined>()
+    h.loadThrough.mockImplementation(() => page.promise)
+    let outcome!: Promise<ChatEventOutcome>
+    act(() => { outcome = h.reveal(address) })
+    await waitFor(() => { expect(h.loadThrough).toHaveBeenCalledWith(0) })
+    act(() => {
+      h.set({
+        nodes: [userInTurn(1, 'original', 1), ...later], hasMore: false,
+        turnTimings: new Map([[1, { startTime: 1_000 }], [3, { startTime: 8_000 }]]),
+      })
+    })
+    page.resolve(undefined)
+    await act(async () => { expect(await outcome).toBe('landed') })
+    const row = view.container.querySelector('[data-chat-node-key="fixture:user:1"]')
+    expect(document.activeElement).toBe(row)
+    await act(async () => { expect(await h.reveal({ ...address, id: 'missing' })).toBe('missing') })
+    expect(document.activeElement).toBe(row)
+    expect(fallback).not.toHaveBeenCalled()
+  })
+
+  it.each(['abort', 'unmount', 'replace', 'gesture'])('ignores late event pages after %s', async (reason) => {
+    const h = makeHarness({ nodes: [userInTurn(8, 'later', 3)] }, { hasMore: true })
+    const view = render(<h.ChatView {...h.props} />)
+    const source = new AbortController()
+    const page = Promise.withResolvers<undefined>()
+    h.loadThrough.mockImplementation(() => page.promise)
+    const address = { turnSeq: SessionSeq(0), eventSeq: SessionSeq(1), id: '1' }
+    let outcome!: Promise<ChatEventOutcome>
+    act(() => { outcome = h.reveal(address, source.signal) })
+    await waitFor(() => { expect(h.loadThrough).toHaveBeenCalledWith(0) })
+    const late = vi.spyOn(ChatViewport.prototype, 'revealEvent')
+    if (reason === 'unmount') view.unmount()
+    if (reason === 'abort') act(() => { source.abort() })
+    if (reason === 'gesture') fireEvent.wheel(view.getByText('later'))
+    if (reason === 'replace') act(() => { void h.reveal(address); source.abort(); view.unmount() })
+    expect(await outcome).toBe('cancelled')
+    await act(async () => { page.resolve(undefined); await page.promise })
+    expect(late).not.toHaveBeenCalled()
   })
 
   it('extends the rail with unloaded outline turns, pages on click, and falls back when nothing lands', async () => {

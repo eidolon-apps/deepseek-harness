@@ -20,6 +20,8 @@ import type { ExplorationAction } from './exploration-draft.ts'
 import type { NS } from './locales.ts'
 import { ErrorReview, type ReviewActions } from './ErrorReview.tsx'
 import { ProjectBrowser } from './ProjectBrowser.tsx'
+import { BoardPanel } from './BoardPanel.tsx'
+import type { CanvasActions } from './canvas.ts'
 import type { ProjectActions } from './projects.ts'
 import { isProjectId } from '../shared/project-target.ts'
 import { matchesTarget, navigationTarget, targetKey } from './target.ts'
@@ -28,7 +30,7 @@ import css from './TrainingTab.module.css'
 
 type Copy = PropsLocale<typeof NS>
 /** Requests another snapshot of an already-held address. */
-export interface TrainingInjected extends ReviewActions, ProjectActions, ExplorationAction {
+export interface TrainingInjected extends ReviewActions, ProjectActions, ExplorationAction, CanvasActions {
   autoTarget?: boolean
   prepareDraft: PrepareDraft
   refresh(address: string): void
@@ -119,18 +121,26 @@ export function TrainingTitle({ t }: PropsRuntime<'sidebar.right.pane.tab.title'
  * @param props - Session scope, resource hook, manual refresh and locale.
  * @returns the current workspace, or nothing in a hidden tab.
  */
-export function TrainingTab({ useTabInfo, useProjection, sessionId, useResource, refresh, retryPage, appendFeedback, autoTarget,
-  useInput, useSessions, legacyProject, manageProject, refreshProjects, startSession, openSession, prepareDraft, beginExploration, t }: Props) {
+export function TrainingTab({ useTabInfo, useProjection, ...props }: Props) {
+  const { sessionId } = props
   const { tab } = useTabInfo()
   const directory = useProjection('workingDirectory')
   const host = useProjection('workingDirectoryHost')
   if (!tab.visible) return null
   const scope = JSON.stringify([directory, host])
   const { params, revision } = tab.navigation
-  return <TrainingWorkspace key={JSON.stringify([sessionId, scope, revision])} directory={scope} autoTarget={!!autoTarget}
-    useInput={useInput} useSessions={useSessions} legacyProject={legacyProject} manageProject={manageProject} refreshProjects={refreshProjects}
-    startSession={startSession} openSession={openSession} prepareDraft={prepareDraft} initial={navigationTarget(sessionId, params)} sessionId={sessionId} useResource={useResource} refresh={refresh}
-    beginExploration={beginExploration} retryPage={retryPage} appendFeedback={appendFeedback} t={t} />
+  const key = JSON.stringify([sessionId, scope, revision])
+  const initial = navigationTarget(sessionId, params)
+  const request = params && ('occurrence' in params || 'versionId' in params) && params.sessionId === sessionId ? params : undefined
+  if (!request && initial !== undefined) {
+    return <TrainingWorkspace key={key} {...props} directory={scope} initial={initial} />
+  }
+  return <BoardPanel key={key} {...props} directory={scope} request={request}
+    detail={(project, commitId, target, allowSelfTest, close, choose) =>
+      <RecordView {...props} directory={scope} project={project} commitId={commitId} allowSelfTest={allowSelfTest}
+        target={target} current={close} choose={choose} />}>
+    <TrainingWorkspace {...props} directory={scope} initial={undefined} />
+  </BoardPanel>
 }
 
 type WorkspaceProps = Pick<Props, 'sessionId' | 'useResource' | 'useInput' | 'useSessions' | 't'> & TrainingInjected & { directory: string }
@@ -161,9 +171,10 @@ function Mismatch({ t, current, planVersion }: Copy & { current(): void; planVer
 
 /** Resolve the matching brief and run together. Never fall back across projects or versions. */
 function RecordView({ directory, target, sessionId, useResource, refresh, retryPage, appendFeedback,
-  prepareDraft: edit, beginExploration, t, current, choose, project, commitId, hint }:
+  prepareDraft: edit, beginExploration, t, current, choose, project, commitId, hint, allowSelfTest }:
   WorkspaceProps & {
     project?: PlaygroundProject | undefined; commitId?: string | undefined
+    allowSelfTest?: boolean
     hint?: StarterHint | undefined
     target: Selection; current(): void; choose(target: EidolonTrainingTarget): void
   }) {
@@ -216,7 +227,7 @@ function RecordView({ directory, target, sessionId, useResource, refresh, retryP
     {empty && writable && <Starters t={t} prepareDraft={prepareDraft}
       hint={hint ?? 'emptyHint'} />}
     {training && <TrainingHistory value={training} address={address} target={target} focus={focus} change={change} choose={choose}
-      live={live} prepareDraft={prepareDraft} linked={project}
+      live={live} prepareDraft={prepareDraft} linked={project} allowSelfTest={!!allowSelfTest && status === 'live'}
       t={t} sessionId={sessionId} useResource={useResource} retryPage={retryPage} appendFeedback={appendFeedback} />}
     {plan && <div hidden={focus !== 'overview'}>
       <Plan key={JSON.stringify([plan.projectId, plan.revision, target?.itemId, target?.version])}
@@ -236,10 +247,11 @@ const sections = {
 
 type Navigation = { focus: Focus; change(focus: Focus): void }
 
-function TrainingHistory({ value, address, target, focus, change, choose, live, t, sessionId, useResource, retryPage, appendFeedback, prepareDraft, linked }:
+function TrainingHistory({ value, address, target, focus, change, choose, live, t, sessionId, useResource, retryPage, appendFeedback, prepareDraft, linked, allowSelfTest }:
   Pick<WorkspaceProps, 'sessionId' | 'useResource' | 't'> & ReviewActions & Navigation & {
     prepareDraft: PrepareDraft
     linked: PlaygroundProject | undefined
+    allowSelfTest: boolean
     choose(target: EidolonTrainingTarget): void
     value: Training
     address: string
@@ -255,7 +267,7 @@ function TrainingHistory({ value, address, target, focus, change, choose, live, 
   const current = live && project.version === project.latestVersion
   const sample = linked && current && project.train > 0
     ? reviewAddress({ sessionId, projectId: linked.projectId, revision: linked.revision, version: project.version }) : undefined
-  const review = live && selected?.selfTest
+  const review = (live || (allowSelfTest && selected?.status === 'done' && !learning?.evaluation)) && selected?.selfTest
     ? { projectId: project.id, version: selected.version, runId: selected.id }
     : undefined
   const completed = selected?.status === 'done'

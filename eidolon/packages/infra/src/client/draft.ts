@@ -2,7 +2,7 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type { ConnectionGenerationState } from '@deepseek-ai/dsh-client-connection/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
-import type { EidolonPlan, EidolonTrainingSnapshot, PlaygroundProject } from '../shared/training.ts'
+import type { EidolonPlan, EidolonTrainingSnapshot, EidolonTrainingTarget, PlaygroundProject } from '../shared/training.ts'
 import { writable } from './projects.ts'
 import { contextStart, projectChip, SOURCE } from './ProjectReference.tsx'
 import type { InputState } from '@deepseek-ai/dsh-client-ui-conversation/client'
@@ -18,6 +18,7 @@ type Selection = {
   quoteSummary?: Pick<QuoteSummary, 'body' | 'detail'>
 } & (
   | { revision: number; quote?: string }
+  | { target: EidolonTrainingTarget; quote: string }
   | { quote: string; runId: string; version: number; scoring: string | undefined }
 )
 interface DraftPreview {
@@ -71,6 +72,8 @@ export function recalledContext(input: InputState & { readonly hasQuotes?: true 
 function currentRecord(ctx: Context, selection: Selection): boolean {
   const { status, value } = ctx.resources.source(selection.address).getSnapshot()
   if (status !== 'live' || !value || typeof value !== 'object') return false
+  if ('target' in selection) return selection.target.projectId === selection.projectId
+    && matchesTarget(selection.target, value as EidolonTrainingSnapshot)
   if ('runId' in selection) {
     if (!('state' in value) || value.state !== 'ready') return false
     const snapshot = value as Extract<EidolonTrainingSnapshot, { state: 'ready' }>

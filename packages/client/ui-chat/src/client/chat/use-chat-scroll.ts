@@ -10,6 +10,8 @@ import type { FlowMotionRows } from './flow-motion.ts'
 
 /** Committed content and Session operations used to reconcile scroll ownership. */
 export interface ChatScrollInput extends ChatNavigationInput {
+  /** Committed Chat nodes for exact event requests. Scroll-only hosts omit them. */
+  readonly nodeStore?: ChatSnapshot['nodes']
   readonly chatScroll: ChatViewSlotProps['chatScroll']
   readonly order: readonly string[]
   readonly lastKey: string | null
@@ -60,6 +62,15 @@ export function useChatScroll(input: ChatScrollInput): ChatScrollState {
     firstSeq, loadingOlder, hasMore, historyLoadStatus, isOpen, loadOlder, consumeOlder, loadThrough,
   }), [firstSeq, loadingOlder, hasMore, historyLoadStatus, isOpen, loadOlder, consumeOlder, loadThrough])
   const { navigation, busyTurn, historyPending, historyProcessing } = useChatNavigation(viewport, reading, navigationInput)
+  const { nodeStore } = input
+  useLayoutEffect(() => {
+    if (!chatScroll.attach || !nodeStore) return
+    const release = chatScroll.attach((address, signal) => navigation.reveal(nodeStore, address, signal))
+    return () => {
+      release()
+      navigation.cancel()
+    }
+  }, [navigation, chatScroll, nodeStore])
   const content = useRef<{ input: ChatScrollInput; applied: ChatScrollInput | null; opened: boolean }>({
     input, applied: null, opened: false,
   })
@@ -124,7 +135,7 @@ export function useChatScroll(input: ChatScrollInput): ChatScrollState {
         setHistoryInputHeld(viewport.historyInputHeld)
         if (content.current.opened) navigation.requestHistoryCheck()
       },
-      intent: () => { cancelPendingFollow(); reading.interruptFollow() },
+      intent: () => { navigation.cancelReveal(); cancelPendingFollow(); reading.interruptFollow() },
       resize: () => {
         if (!content.current.opened) return
         navigation.requestHistoryCheck()

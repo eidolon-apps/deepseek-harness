@@ -16,6 +16,9 @@ export async function* watchWorkspace<T extends { state: string }>(
 ): AsyncIterable<T> {
   let wake = Promise.withResolvers<void>()
   const changed = () => { wake.resolve() }
+  const messages = board && ctx.on('session/event', (session, event) => {
+    if (session.id === board && (event.type === 'user/message' || event.type === 'tool/result')) changed()
+  })
   const projects = ctx.on('eidolon/projects-changed', changed)
   const workspace = ctx.on('domain/changed', event => {
     if (event.domain === 'workspace' && (event.table === 'workspaces' || event.table === '')) changed()
@@ -38,6 +41,7 @@ export async function* watchWorkspace<T extends { state: string }>(
     }
   } finally {
     lifetime.removeEventListener('abort', changed)
+    if (messages) messages()
     projects()
     workspace()
   }

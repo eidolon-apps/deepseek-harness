@@ -8,7 +8,7 @@
 
 用户在第 3 轮打开报告第 2 版，到第 8 轮又引用其中的两个错例。两条消息都能找到同一张报告。此时选“回到消息”回第 8 轮，选“最初生成”回第 3 轮。即使项目已发布第 3 版，用户仍能核对当时的两个错例。
 
-以下是工程设计。当前插件提供训练结果页、轮尾跳转和报告引用。独立成果卡、画布、跨会话引用和精确返回消息按[开发计划](../../README.zh.md#next)分批验证。
+[会话画布](../../../packages/infra/src/client/SessionCanvas.tsx)展示本会话保存的方案和获准的项目成果。一个版本可有多处引用。返回消息时区分生成事件和引用事件。跨会话预览、全量筛选与进度跟随仍需按[开发计划](../../roadmap/README.zh.md#stages)验收。
 
 ## 目录
 
@@ -41,7 +41,7 @@
 <a id="chat"></a>
 ## 在对话的正确位置展示
 
-**已有入口。** [工具输出](../../../packages/infra/src/train/output.ts)向根调用附加定位，`render` 生成模型可见正文，`presentationMeta` 留下展示信息。[定位读取](../../../packages/infra/src/shared/artifacts.ts)与[成果解码](../../../packages/infra/src/shared/artifact-metadata.ts)保留确切发布位置。当前[界面](../../../packages/infra/src/client/TrainingAction.tsx)仍按轮次合并，显示在 `conversation.chat.turnTail`。[装配测试](../../../packages/infra/tests/artifacts.client.spec.tsx)验证先收到结果、补入调用以及增量追加时，一次任务书发布可以在原轮挂两个目的。以下各步描述目标界面。
+**消息入口。** [工具输出](../../../packages/infra/src/train/output.ts)把可重放的发布位置放入 `presentationMeta`，`render` 保留模型可见正文。[消息卡](../../../packages/infra/src/client/ArtifactAction.tsx)只接受已匹配、成功追加且能核实版本的结果。一份任务书可以分别打开目标和数据。同一位置的多个入口按成果种类区分。[轮尾](../../../packages/infra/src/client/TrainingAction.tsx)跳过已识别的发布记录，保留早期结果入口。
 
 1. **扩展结果。** 在 `tool/result.data.meta` 为已确认的根工具结果增加带格式版本的可选成果引用列表。保留原 `eidolonTraining` 字段供旧读者使用。所有引用由 Host 根据实际结果生成，校验种类、版本、归属和数量。展示字段只含可公开给该会话的最小定位，受限样本按需读取。模型需要的事实必须在用户发送的消息或已记录的工具正文中。
 2. **按结果落位。** 参照[原生问题回复](../../../../packages/client/ui-user-questions/src/client/question-reply.ts)与[注册方式](../../../../packages/client/ui-user-questions/src/client/index.ts)，在 Eidolon 客户端通过 `ctx.uiConversation.events.register` 注册非独占的 `target: 'chat'` 定义。将支持的根 `tool/call` 与追加且成功的 `tool/result` 按调用 ID 配对。由 `buildViewNode` 使用调用位置和结果的 `anchorSeq`，以 [`groupTree: 'turn'`](../../../../packages/client/ui-chat/src/client/contract/group-tree.ts) 放在本轮过程折叠区外。一个结果中的多份成果按原顺序展示，后续消息仍在原位。
@@ -85,12 +85,12 @@
 
 **从画布回消息。** 有来处时优先返回该次引用，仅有真实来源事件才列“最初生成”。没有可达消息时，方向键只移动卡片焦点，保留输入框和当前阅读位置。跨会话先做有权摘要预览，明确切换才调用[工作区导航](../../../../packages/client/ui-workspace/src/client/navigation.ts)。无来源会话权限时保留当前画布，隐藏原文与会话名称。
 
-| 已有机制 | 精确返回需要补齐的能力 |
+| 已有机制 | Chat 如何精确返回 |
 | --- | --- |
-| [会话焦点](../../../../packages/client/ui-conversation/src/client/contract/views.ts)支持一次性请求。[轨迹](../../../../packages/client/ui-trajectory/src/client/trajectory-snapshot-builder.ts)接受工具与请求定位 | 为 Chat 增加通用的按会话事件定位，供右栏经会话绑定的公开入口发起。传会话、轮次起点、目标事件序号和可核验的调用或消息 ID。消费后确认并清除。多成果卡内的细项由 Eidolon 聚焦。DSH 无需理解成果类型 |
+| [会话焦点](../../../../packages/client/ui-conversation/src/client/contract/views.ts)支持一次性请求。[轨迹](../../../../packages/client/ui-trajectory/src/client/trajectory-snapshot-builder.ts)接受工具与请求定位 | 右栏调用 [`chatNavigation.reveal`](../../../../packages/client/ui-chat/src/client/contract/navigation.ts)，传入当前会话、轮次起点、事件序号、调用或消息 ID 和可选的控件标识。Chat 负责定位，插件负责区分同一事件的多份成果 |
 | [Chat 导航](../../../../packages/client/ui-chat/src/client/chat/use-chat-navigation.ts)按轮次滚动，找不到时允许落到后续轮次 | 沿用 [`loadThrough`](../../../../packages/api/session-controller/src/client/contract/session.ts) 加载至轮次起点，等 [Chat 流](../../../../packages/client/ui-chat/src/client/chat/ChatFlow.tsx)挂载目标，通过原生视口展开必要层级、滚动并聚焦。验证命中目标才报告成功。禁止由插件查询 DOM、推算高度或回落邻轮 |
 
-**A0 定位结论。** [视口测试](../../../../packages/client/ui-chat/tests/chat-viewport.client.spec.ts)覆盖隐藏成员和备用轮次。标准导航在目标缺失时可调用 `scrollToTurnAtOrAfter`。用户点“回到消息”时不能采用这个结果。现阶段保留原轮尾入口。接入精确定位前，须分别验证有缺口的历史、折叠、补页后切换会话及最终焦点，不能将事件序号已恢复当成界面已命中。
+**精确返回。** [Eidolon](../../../packages/infra/src/client/artifact-navigation.ts)把来源记录转换为当前会话的轮次和事件序号，再附消息 ID 或调用 ID 与成果类型。切换绑定、断线或取消时中止请求。[原生 Chat](../../../../packages/client/ui-chat/src/client/chat/use-chat-navigation.ts)负责补页、展开与核对命中。常规导航可以调用 `scrollToTurnAtOrAfter`，精确导航不得回退到邻轮。未挂载 Chat 或客户端不支持时，保留可读的版本与草稿。
 
 未提供精确定位的 DSH 版本仅提供明确标注的“查看轨迹”或轮次提示。历史截断时保留版本详情，未加载时可继续加载，失权时停止读取，超时可重试。用户正在输入时保留草稿与附件。
 

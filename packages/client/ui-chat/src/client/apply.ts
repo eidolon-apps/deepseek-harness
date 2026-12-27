@@ -29,6 +29,7 @@ import type {
   QuotaNoticeInjected, QuotaNoticeState,
 } from './contract/slots.ts'
 import type { ChatSnapshot } from './contract/snapshot.ts'
+import type { RevealChatEvent } from './contract/navigation.ts'
 import { EMPTY_CHAT_SNAPSHOT } from './contract/snapshot.ts'
 import { ApprovalCommand } from './chat/ApprovalCommand.tsx'
 import { sessionFilePath } from './file-path.ts'
@@ -159,6 +160,15 @@ export function apply(ctx: Context): void {
   const t = ctx.locale.bind(NS)
   const chatStore = createChatStore()
   const chatScrollPositions = new Map<SessionId, ChatScrollPosition>()
+  const mounted = new WeakMap<SessionBinding, RevealChatEvent>()
+  ctx.provide('chatNavigation', {
+    async reveal(sessionId, address, signal) {
+      const binding = ctx.sessions.binding(sessionId)
+      const reveal = binding && mounted.get(binding)
+      if (!reveal || !ctx.sessions.retainInfo(sessionId).getSnapshot().retainedBy.mainView) return 'unavailable'
+      return reveal(address, signal)
+    },
+  })
   const chatSettings = ctx.configForms.get<ChatSettings>(CHAT_SETTINGS_NAMESPACE)
   const linkOpening = createSnapshotStore(chatSettings.getSnapshot().value?.linkOpening ?? DEFAULT_LINK_OPENING)
   ctx.effect(() => chatSettings.subscribe(() => {
@@ -302,6 +312,10 @@ export function apply(ctx: Context): void {
             { peek: (attachment: ImageAttachmentRef) => ctx.uiConversation.peekImageUrl(sessionId, attachment) },
           ),
           chatScroll: {
+            attach(reveal) {
+              mounted.set(binding, reveal)
+              return () => { if (mounted.get(binding) === reveal) mounted.delete(binding) }
+            },
             save: (position) => {
               if (position === null) chatScrollPositions.delete(sessionId)
               else chatScrollPositions.set(sessionId, position)

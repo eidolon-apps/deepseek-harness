@@ -154,7 +154,7 @@ function useExplorer(t: Copy['t'], prepareDraft: PrepareDraft, begin: Exploratio
     else report('draftBlocked')
   }
   const close = () => { show(undefined) }
-  const dialog = active && <ExplorationDialog initial={active.axis} previous={active.edit.previous} t={t} close={close}
+  const dialog = active && <ExplorationDialog initial={active.axis} previous={active.edit.previous} editor={active.edit.proposal} t={t} close={close}
     append={(choices, text) => {
       close()
       report(active.edit.append(choices, text, prepareDraft))

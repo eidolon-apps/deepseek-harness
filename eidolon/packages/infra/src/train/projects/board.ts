@@ -9,6 +9,8 @@ import { z } from 'zod'
 import type {
   BoardSnapshot, CardAddress, LayoutInput, ProjectCard, ProposalId, ProposalInput, ProposalSource, ProposalVersionId, SavedProposal, SaveOperationId,
 } from '../../shared/board.ts'
+import { destination } from '../../shared/artifact-metadata.ts'
+import { sourceFacts } from '../exploration.ts'
 import { artifactKinds, readTarget } from '../../shared/artifacts.ts'
 import { explorationSchema, lockedChanges } from '../../shared/exploration.ts'
 import type { EidolonWorkId, PlaygroundProjectId } from '../../shared/training.ts'
@@ -19,20 +21,24 @@ import type { CommitId, ProjectDomain } from './schema.ts'
 const sessionId = z.string().min(1).transform(brandString<SessionId>)
 const proposalId = z.uuid().transform(brandString<ProposalId>)
 const versionId = z.uuid().transform(brandString<ProposalVersionId>)
-const source = z.strictObject({
+const decision = z.strictObject({
   projectId: z.uuid().transform(brandString<PlaygroundProjectId>),
   commitId: z.uuid().transform(brandString<CommitId>),
 })
+/** A requested run or plan must belong to the same project and exist at the pinned commit. */
+export const proposalSource = decision.extend({ target: destination.optional() })
+  .refine(value => !value.target || value.target.projectId === value.projectId)
+  .transform(({ projectId, commitId, target }): ProposalSource => target ? { projectId, commitId, target } : { projectId, commitId })
 const operationId = z.uuid().transform(brandString<SaveOperationId>)
 const head = z.strictObject({ sessionId, revision: z.int().positive(), current: versionId })
 const version = z.strictObject({
-  sessionId, proposalId, operationId, revision: z.int().positive(), choices: explorationSchema, source: source.nullable(),
+  sessionId, proposalId, operationId, revision: z.int().positive(), choices: explorationSchema, source: proposalSource.nullable(), derivedFrom: versionId.optional(),
   parent: versionId.nullable(), digest: z.string().regex(/^[0-9a-f]{64}$/u), created: z.iso.datetime(),
 })
 const proposalRequest = z.strictObject({
   sessionId, proposalId: proposalId.optional(), operationId, revision: z.int().nonnegative(),
-  choices: explorationSchema, confirmedLocks: explorationSchema.shape.locked, source: source.optional(),
-}).refine(input => (input.proposalId === undefined) === (input.revision === 0))
+  choices: explorationSchema, confirmedLocks: explorationSchema.shape.locked, source: proposalSource.optional(), derivedFrom: versionId.optional(),
+}).refine(input => (input.proposalId === undefined) === (input.revision === 0) && (!input.derivedFrom || !input.proposalId))
 
 /** Only published heads are entry points into the local history. */
 export const proposalDomain = defineDomain({
@@ -44,7 +50,7 @@ export const proposalDomain = defineDomain({
 
 const address = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('proposal'), versionId }),
-  source.extend({
+  decision.extend({
     kind: z.enum(artifactKinds), version: z.int().positive(),
     runId: z.string().optional(), itemId: z.string().transform(brandString<EidolonWorkId>).optional(),
   }).refine(value => readTarget(value) !== undefined),
@@ -95,8 +101,8 @@ function conflict(): never { throw new ProjectStoreError('PROJECT_CONFLICT') }
 function damaged(): never { throw new ProjectStoreError('PROJECT_DAMAGED') }
 
 function display(id: ProposalVersionId, row: z.infer<typeof version>): SavedProposal {
-  const { sessionId: _session, digest: _digest, source, ...facts } = row
-  return { ...facts, versionId: id, ...source ? { source } : {} }
+  const { sessionId: _session, digest: _digest, source, derivedFrom, ...facts } = row
+  return { ...facts, versionId: id, ...source ? { source } : {}, ...derivedFrom ? { derivedFrom } : {} }
 }
 
 /** Mutable domain handles are private to the single project writer. */
@@ -186,10 +192,17 @@ export class BoardStore {
     const current = heads.get(id)
     if ((current?.revision ?? 0) !== revision || (current && current.sessionId !== sessionId)) conflict()
     const parent = current?.current ?? null
-    const prior = parent === null ? undefined : versions.get(parent)
+    const base = parent ?? input.derivedFrom
+    const prior = base ? versions.get(base) : undefined
+    if (base && !prior) conflict()
     const origin = input.source ?? prior?.source ?? null
     if (prior && !isDeepStrictEqual(prior.source, origin)) conflict()
     if (!visible(origin)) throw new ProjectStoreError('PROJECT_UNLINKED')
+    if (!prior && origin?.target) {
+      const history = new ProjectHistory(this.projects, origin.projectId)
+      history.read(origin.commitId)
+      if (!sourceFacts({ name: '', entries: history.entries }, origin.target)) conflict()
+    }
     const expected = prior ? lockedChanges(prior.choices, choices) : []
     const confirmed = input.confirmedLocks ?? []
     if (expected.length !== confirmed.length || expected.some(field => !confirmed.includes(field))) conflict()
@@ -197,7 +210,7 @@ export class BoardStore {
     if (records.get(next)) conflict()
     const row = version.parse({
       sessionId, operationId, proposalId: id, revision: revision + 1, parent, choices,
-      source: origin, digest, created: new Date().toISOString(),
+      source: origin, derivedFrom: input.derivedFrom ?? prior?.derivedFrom, digest, created: new Date().toISOString(),
     })
     await records.put(next, row)
     access.checkAccess()

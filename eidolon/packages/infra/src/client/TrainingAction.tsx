@@ -2,13 +2,15 @@
 import { useState } from 'react'
 import type {} from '@deepseek-ai/dsh-client-ui-chat/client'
 import type { ConversationNodeDefinitionInput } from '@deepseek-ai/dsh-client-ui-conversation/client'
+import type { SessionSeq } from '@deepseek-ai/dsh-session/types'
 import {
   Button, IconChevronDownOutlineRegular, IconCompareSplitOutlineRegular, IconGaugeOutlineRegular,
   IconLayersOutlineRegular, IconListPenOutlineRegular, Menu,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { EidolonTrainingTarget } from '../shared/training.ts'
-import { trainingTool } from '../shared/artifacts.ts'
+import { firstPublication, trainingTool, type ArtifactOccurrence } from '../shared/artifacts.ts'
+import { readPublication } from '../shared/artifact-metadata.ts'
 import { directoryAddress } from './projects.ts'
 import { readTarget, targetKey } from './target.ts'
 import type { NS } from './locales.ts'
@@ -18,16 +20,21 @@ const TURN_KEY = 'eidolonTraining'
 
 interface Actions { readonly targets: readonly EidolonTrainingTarget[] }
 
+interface Links {
+  readonly legacy?: Actions
+  readonly published?: ReadonlyMap<SessionSeq, ArtifactOccurrence>
+}
+
 declare module '@deepseek-ai/dsh-client-ui-conversation/client' {
   interface ConversationTurnDataMap {
-    [TURN_KEY]: Actions
+    [TURN_KEY]: Links
   }
 }
 
 interface Turn {
   readonly turn: number
-  readonly pending: ReadonlyMap<string, string>
-  readonly actions?: Actions
+  readonly pending: ReadonlyMap<string, { name: string; step: number; callSeq: SessionSeq }>
+  readonly links?: Links
 }
 
 function destination(tool: string, target: EidolonTrainingTarget): EidolonTrainingTarget {
@@ -53,37 +60,53 @@ export const trainingTurn: ConversationNodeDefinitionInput<Turn> = {
       return { id: String(event.data.turn), role: 'update' }
     },
     'tool/result': event => {
-      if (event.type !== 'tool/result' || event.surfaceOp !== 'append' || event.data.message.isError === true) return null
+      if (event.type !== 'tool/result') return null
       return { id: String(event.data.turn), role: 'update' }
     },
   },
   start: context => ({ turn: Number(context.id), pending: new Map() }),
-  update: ({ state }, { event }) => {
+  update: ({ state, start }, { event }) => {
     if (event.type === 'tool/call') {
-      return { ...state, pending: new Map(state.pending).set(event.data.callId, event.data.name) }
+      const { name, step, callId } = event.data
+      return { ...state, pending: new Map(state.pending).set(callId, { name, step, callSeq: event.seq }) }
     }
     if (event.type !== 'tool/result') return state
     const { meta, message } = event.data
-    const name = state.pending.get(message.source.callId)
-    if (name === undefined) return state
+    const callId = message.source.callId
+    const call = state.pending.get(callId)
+    if (!call || event.data.step !== call.step) return state
+    const { name, callSeq } = call
     const pending = new Map(state.pending)
-    pending.delete(message.source.callId)
+    pending.delete(callId)
+    const next = { ...state, pending }
+    if (start?.event.type !== 'turn/start' || event.surfaceOp !== 'append' || message.isError) return next
+    const { links } = state
+    const publication = readPublication(name, meta)
+    if (publication) {
+      if (message.toolCallId !== callId) return next
+      const entry = firstPublication({
+        ...publication, callId, callSeq, resultSeq: event.seq, turnSeq: start.event.seq,
+      }, links?.published?.values() ?? [])
+      if (!entry) return next
+      return { ...next, links: { ...links, published: new Map(links?.published).set(event.seq, entry) } }
+    }
     // A standalone table inspection need not belong to a training project, even in older Sessions.
     if (meta === undefined && name !== 'train_inspect' && name !== 'train_plan' && name !== 'train_report') {
-      return { ...state, pending, actions: state.actions ?? { targets: [] } }
+      return links?.legacy ? next : { ...next, links: { ...links, legacy: { targets: [] } } }
     }
     const record = meta && typeof meta === 'object' && 'eidolonTraining' in meta ? readTarget(meta.eidolonTraining) : undefined
-    if (!record) return { ...state, pending }
+    if (!record) return next
     const target = destination(name, record)
-    const targets = state.actions?.targets ?? []
+    const targets = links?.legacy?.targets ?? []
     const key = actionKey(target)
-    if (targets[0] && actionKey(targets[0]) === key) return { ...state, pending }
-    return { ...state, pending, actions: { targets: [target, ...targets.filter(item => actionKey(item) !== key)] } }
+    if (targets[0] && actionKey(targets[0]) === key) return next
+    const legacy = { targets: [target, ...targets.filter(item => actionKey(item) !== key)] }
+    return { ...next, links: { ...links, legacy } }
   },
   buildLocationData: ({ state }, scope, previous) => {
-    if (scope !== 'turn' || !state?.actions) return null
-    if (previous?.value === state.actions) return previous
-    return { kind: 'turn', turn: state.turn, key: TURN_KEY, value: state.actions }
+    if (scope !== 'turn' || !state?.links) return null
+    if (previous?.value === state.links) return previous
+    return { kind: 'turn', turn: state.turn, key: TURN_KEY, value: state.links }
   },
 }
 
@@ -110,7 +133,7 @@ function presentation(target: EidolonTrainingTarget, t: ActionProps['t']) {
  * @returns the latest result and any paired training or evaluation, with previous results in a menu.
  */
 export function TrainingAction({ turn, openTraining, t, sessionId, useResource }: ActionProps) {
-  const actions = turn.data.get(TURN_KEY)
+  const actions = turn.data.get(TURN_KEY)?.legacy
   if (!actions) return null
   const { targets } = actions
   if (!targets.length) return <Button size="sm" variant="outline" icon={<IconGaugeOutlineRegular size={14} />}

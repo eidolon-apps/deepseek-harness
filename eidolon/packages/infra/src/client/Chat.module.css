@@ -26,6 +26,11 @@
   white-space: nowrap;
 }
 
+.actions [data-chat-focus-key]:focus {
+  outline: 2px solid var(--dsw-alias-label-primary);
+  outline-offset: 2px;
+}
+
 .warning {
   color: var(--dsw-alias-state-warn-label);
   overflow-wrap: anywhere;

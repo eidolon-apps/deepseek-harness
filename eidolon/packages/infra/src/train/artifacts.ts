@@ -7,18 +7,20 @@ import type { MessageId, ToolCallId } from '@deepseek-ai/dsh-llm'
 import type { Session, SessionEvent, SessionSeq } from '@deepseek-ai/dsh-session'
 import type { ProjectionDefinition, ProjectionHandle } from '@deepseek-ai/dsh-session-projection'
 import { z } from 'zod'
-import { artifactReference, trainingTool, type ArtifactKind, type ArtifactOccurrence, type ArtifactPage } from '../shared/artifacts.ts'
+import { artifactMention, artifactReference, firstPublication, proposalMention, trainingTool, type ArtifactCitation, type ArtifactKind, type ArtifactOccurrence, type ArtifactPage } from '../shared/artifacts.ts'
+import type { ProposalVersionId } from '../shared/board.ts'
 import { destination, published, readPublication } from '../shared/artifact-metadata.ts'
 import type { EidolonTrainingTarget, PlaygroundProjectId } from '../shared/training.ts'
 
 const seq = z.int().nonnegative().transform(brandNumber<SessionSeq>)
 const callId = z.string().min(1).transform(brandString<ToolCallId>)
 const call = z.strictObject({ callSeq: seq, step: z.int().nonnegative(), callId, name: z.string().refine(trainingTool) })
+const citation = z.strictObject({
+  turnSeq: seq, messageSeq: seq, messageId: z.string().min(1).transform(brandString<MessageId>),
+})
 const position = published.extend({
-  turnSeq: seq, callSeq: seq, resultSeq: seq, callId, target: destination,
-  citation: z.strictObject({
-    turnSeq: seq, messageSeq: seq, messageId: z.string().min(1).transform(brandString<MessageId>),
-  }).optional(),
+  turnSeq: seq, callSeq: seq, resultSeq: seq, callId, target: destination, citation: citation.optional(),
+  assessment: z.literal('independent').optional(),
 }).refine(entry =>
   entry.turnSeq < entry.callSeq && entry.callSeq < entry.resultSeq &&
   (!entry.citation || (entry.resultSeq < entry.citation.turnSeq && entry.citation.turnSeq < entry.citation.messageSeq))
@@ -28,6 +30,7 @@ const stateSchema = z.strictObject({
   inherited: z.int().nonnegative(),
   active: z.strictObject({ turn: z.int().nonnegative(), turnSeq: seq, pending: z.array(call) }).optional(),
   head: chunkedListSchema(position).optional(),
+  proposals: chunkedListSchema(citation.extend({ versionId: z.uuid().transform(brandString<ProposalVersionId>) })).optional(),
 })
 type State = z.infer<typeof stateSchema>
 type Entry = z.infer<typeof position>
@@ -47,21 +50,18 @@ function* newest(head: ChunkedList<Entry> | undefined, beforeSeq = Infinity) {
 function reference(state: State, event: SessionEvent<'user/message'>): Entry | undefined {
   const { active, head } = state
   if (!active || !head || event.surfaceOp !== 'append' || event.data.source.kind !== 'user') return
-  let wanted: RegExpExecArray | undefined
+  let wanted: ReturnType<typeof artifactMention>
   for (const block of event.data.content) {
-    if (block.type !== 'text' || !block.text.includes('eidolonArtifact=')) continue
-    const matches = block.text.matchAll(/^eidolonArtifact=([0-9a-f-]{36})\/(\d{1,16})\/([a-z]+)$/gmu)
-    for (const match of matches) {
-      if (wanted) return
-      wanted = match
-    }
+    if (block.type !== 'text' || !block.text.includes('[artifact:') && !block.text.includes('eidolonArtifact=')) continue
+    if (wanted) return
+    wanted = artifactMention(block.text)
+    if (!wanted) return
   }
   if (!wanted) return
-  const sourceSeq = Number(wanted[2])
+  const { resultSeq: sourceSeq, kind, token } = wanted
   for (const entry of newest(head, sourceSeq + 1)) {
     if (entry.resultSeq !== sourceSeq || entry.citation || entry.resultSeq >= active.turnSeq) return
-    const kind = entry.kinds.find(value => artifactReference(entry, value) === wanted[0])
-    if (!kind) return
+    if (!entry.kinds.includes(kind) || artifactReference(entry, kind) !== token) return
     return { ...entry, kinds: [kind], citation: { turnSeq: active.turnSeq, messageSeq: event.seq, messageId: event.data.id } }
   }
 }
@@ -82,8 +82,18 @@ function apply(state: State, event: SessionEvent): State {
     }
     case 'user/message': {
       const entry = reference(state, event)
-      if (!entry) return state
-      return { ...state, head: appendChunkedList(state.head, entry) }
+      const next = entry ? { ...state, head: appendChunkedList(state.head, entry) } : state
+      if (event.surfaceOp !== 'append' || event.data.source.kind !== 'user') return next
+      let versionId: ProposalVersionId | undefined
+      for (const block of event.data.content) {
+        if (block.type !== 'text' || !block.text.includes('[proposal:') && !block.text.includes('eidolonProposal=')) continue
+        const mention = proposalMention(block.text)
+        if (versionId || !mention) return next
+        versionId = mention.versionId
+      }
+      if (!versionId) return next
+      const sent = { versionId, turnSeq: active.turnSeq, messageSeq: event.seq, messageId: event.data.id }
+      return { ...next, proposals: appendChunkedList(state.proposals, sent) }
     }
     case 'tool/call': {
       const { turn, name, step, callId } = event.data
@@ -102,11 +112,11 @@ function apply(state: State, event: SessionEvent): State {
       if (matching.length !== 1 || message.toolCallId !== pair.callId || event.surfaceOp !== 'append' || message.isError) return next
       const publication = readPublication(pair.name, meta)
       if (!publication) return next
-      const entry = {
+      const entry = firstPublication({
         turnSeq: active.turnSeq, callSeq: pair.callSeq, resultSeq: event.seq,
         callId: pair.callId, ...publication,
-      }
-      return { ...next, head: appendChunkedList(state.head, entry) }
+      }, newest(state.head))
+      return entry ? { ...next, head: appendChunkedList(state.head, { ...entry, kinds: [...entry.kinds] }) } : next
     }
     // Other plugins and the generic model conversation have no artifact positions.
     default: return state
@@ -114,7 +124,7 @@ function apply(state: State, event: SessionEvent): State {
 }
 
 const definition: ProjectionDefinition<'eidolon/artifacts', State> = {
-  key: 'eidolon/artifacts', stateVersion: 1, stateSchema,
+  key: 'eidolon/artifacts', stateVersion: 3, stateSchema,
   init: (_header, inherited) => ({ inherited }), apply,
 }
 
@@ -128,6 +138,28 @@ export class ArtifactLocations {
   /** @param ctx - owner of the Session projection effect. @returns a reader after registration. */
   static async register(ctx: Context): Promise<ArtifactLocations> {
     return new ArtifactLocations(await ctx.sessionProjections.register(definition))
+  }
+
+  /** @param session - prepared Session. @returns the most recent position for a board refresh. */
+  latest(session: Session): SessionSeq | undefined {
+    const state = this.handle.stateOf(session)
+    const last = state.head?.values.at(-1)
+    const publication = last?.citation?.messageSeq ?? last?.resultSeq
+    const mention = state.proposals?.values.at(-1)?.messageSeq
+    if (mention !== undefined && (publication === undefined || mention > publication)) return mention
+    return publication
+  }
+
+  /** @param session - prepared Session. @returns latest sent mentions to join against authorized proposal versions only. */
+  proposalCitations(session: Session): ReadonlyMap<ProposalVersionId, ArtifactCitation> {
+    const mentions = new Map<ProposalVersionId, ArtifactCitation>()
+    for (let chunk = this.handle.stateOf(session).proposals; chunk; chunk = chunk.previous) {
+      for (let i = chunk.values.length - 1; i >= 0; i--) {
+        const { versionId, ...sent } = chunk.values[i]!
+        if (!mentions.has(versionId)) mentions.set(versionId, sent)
+      }
+    }
+    return mentions
   }
 
   /**

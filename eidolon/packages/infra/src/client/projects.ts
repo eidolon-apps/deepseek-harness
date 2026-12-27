@@ -95,21 +95,23 @@ export class ProjectHistory implements ResourceProvider<'eidolon-history'> {
   }
 }
 
-/** A generation change drops the old directory before subscribing to the next Host. */
-export class ProjectDirectory implements ResourceProvider<'eidolon-projects'> {
-  readonly protocol = 'eidolon-projects'
+/** A generation change drops the old Session view before subscribing to the next Host. */
+export class SessionFeed<T extends { state: string }> {
   private readonly retries = new EventTarget()
 
-  constructor(private readonly remote: Pick<Remote, 'followProjects'>, private readonly connection: ConnectionGenerationState) {}
+  constructor(
+    private readonly prefix: string, private readonly connection: ConnectionGenerationState,
+    private readonly follow: (sessionId: SessionId, signal: AbortSignal) => AsyncIterable<T>,
+  ) {}
 
   /** @param sessionId - Session whose stream needs a fresh baseline. */
   refresh(sessionId: SessionId): void {
-    this.retries.dispatchEvent(new Event(directoryAddress(sessionId)))
+    this.retries.dispatchEvent(new Event(this.prefix + encodeURIComponent(sessionId)))
   }
 
-  async *open(address: string, { signal }: ResourceOpenContext): AsyncIterable<RemoteResult<Directory>> {
+  async *open(address: string, { signal }: ResourceOpenContext): AsyncIterable<RemoteResult<T | { state: 'disconnected' } | { state: 'unavailable' }>> {
     if (signal.aborted) return
-    const sessionId = address.startsWith(PREFIX) && decodeSession(address.slice(PREFIX.length))
+    const sessionId = address.startsWith(this.prefix) && decodeSession(address.slice(this.prefix.length))
     if (!sessionId) {
       yield { ok: true, value: { state: 'unavailable' } }
       return
@@ -128,7 +130,7 @@ export class ProjectDirectory implements ResourceProvider<'eidolon-projects'> {
         } else {
           let endedWithFailure = false
           try {
-            for await (const frame of this.remote.followProjects({ sessionId }, reading)) {
+            for await (const frame of this.follow(sessionId, reading)) {
               if (reading.aborted) break
               endedWithFailure = frame.state !== 'ready'
               yield { ok: true, value: frame }
@@ -145,6 +147,15 @@ export class ProjectDirectory implements ResourceProvider<'eidolon-projects'> {
       unsubscribe()
       this.retries.removeEventListener(address, reset)
     }
+  }
+}
+
+/** A single subscription serves the project browser and the composer. */
+export class ProjectDirectory extends SessionFeed<PlaygroundProjects> implements ResourceProvider<'eidolon-projects'> {
+  readonly protocol = 'eidolon-projects'
+
+  constructor(remote: Pick<Remote, 'followProjects'>, connection: ConnectionGenerationState) {
+    super(PREFIX, connection, (sessionId, signal) => remote.followProjects({ sessionId }, signal))
   }
 }
 

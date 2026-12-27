@@ -15,6 +15,11 @@ import { ExplorationDrafts } from './exploration-draft.ts'
 import { ProjectDefaults } from './defaults.ts'
 import { TrainingHero, type HeroActions } from './Playground.tsx'
 import { TrainingAction, trainingTurn, type TrainingActionInjected } from './TrainingAction.tsx'
+import { ArtifactAction, artifactAction, type ArtifactActionInjected } from './ArtifactAction.tsx'
+import { RESULT_NODE } from './artifact-navigation.ts'
+import { referenceRule, SENT, SentArtifact, type SentArtifactInjected } from './SentArtifact.tsx'
+import { canvasFor, openArtifact, openProposal, registerCanvas } from './canvas.ts'
+import { proposalSource } from './ProposalReference.ts'
 import { TrainingTab, TrainingTitle, type TrainingInjected } from './TrainingTab.tsx'
 import { en, NS, zh } from './locales.ts'
 import { projectRule, projectSource, SentProject, SOURCE } from './ProjectReference.tsx'
@@ -73,7 +78,7 @@ function followTraining(ctx: Context): void {
       return
     }
     ui ??= ctx.inject([
-      'remote', 'remote:eidolonTraining', 'resources', 'slots', 'locale', 'uiSession', 'sessions', 'sidebarRightTabs', 'sidebarRight', 'uiWorkspace', 'inputTriggers', 'uiConversation',
+      'remote', 'remote:eidolonTraining', 'remote:eidolonBoard', 'resources', 'slots', 'locale', 'uiSession', 'sessions', 'sidebarRightTabs', 'sidebarRight', 'uiWorkspace', 'inputTriggers', 'uiConversation',
     ], scope => { register(scope, connection) })
   }
   const refresh = () => { void check().catch((error: unknown) => { ctx.logger.warn(error) }) }
@@ -86,6 +91,7 @@ function followTraining(ctx: Context): void {
 }
 
 function register(ctx: Context, connection: ConnectionHandle): void {
+  const board = registerCanvas(ctx, connection)
   const source = new TrainingResources(ctx.remote.eidolonTraining, connection.generation)
   const defaults = new ProjectDefaults(ctx)
   const exploration = new ExplorationDrafts(ctx, connection.generation)
@@ -109,6 +115,7 @@ function register(ctx: Context, connection: ConnectionHandle): void {
     name: 'sidebar.right.pane.tab', key: ID, locale: NS,
     inject: (sessionId): TrainingInjected => ({
       ...projectsFor(ctx, sessionId, directory),
+      ...canvasFor(ctx, sessionId, connection, board),
       refresh: address => { source.refresh(address) },
       retryPage: address => { pages.retry(address) },
       autoTarget: defaults.available,
@@ -123,6 +130,15 @@ function register(ctx: Context, connection: ConnectionHandle): void {
   ctx.inject(['uiConversation', 'sidebarRight', 'slots'], scope => {
     const sidebar = scope.sidebarRight
     scope.effect(() => scope.inputTriggers.registerSource(projectSource(scope)), 'eidolon: project reference serializer')
+    scope.effect(() => scope.inputTriggers.registerSource(proposalSource(scope)), 'eidolon: proposal reference serializer')
+    scope.effect(() => scope.uiConversation.userText.register(referenceRule), 'eidolon: sent board references')
+    scope.effect(() => scope.slots.inject('conversation.user.text.node', () => scope.slots.register({
+      name: 'conversation.user.text.node', key: SENT, locale: NS,
+      inject: (sessionId): SentArtifactInjected => ({
+        openArtifact: (record, kind) => { openArtifact(scope, sessionId, record, kind) },
+        openProposal: (version, citation) => { openProposal(scope, sessionId, version, citation) },
+      }),
+    }, SentArtifact)), 'eidolon: sent board reference controls')
     scope.effect(() => scope.uiConversation.userText.register(projectRule), 'eidolon: project references in sent messages')
     scope.effect(() => scope.slots.inject('conversation.user.text.node', () => scope.slots.register({
       name: 'conversation.user.text.node', key: SOURCE, locale: NS,
@@ -144,6 +160,13 @@ function register(ctx: Context, connection: ConnectionHandle): void {
       }),
     }, TrainingHero)), 'eidolon: training and evaluation starters')
     scope.effect(() => scope.uiConversation.events.register(trainingTurn), 'eidolon: successful training calls')
+    scope.effect(() => scope.uiConversation.events.register(artifactAction), 'eidolon: published tool results')
+    scope.effect(() => scope.slots.inject('conversation.chat.node', () => scope.slots.register({
+      name: 'conversation.chat.node', key: RESULT_NODE, locale: NS,
+      inject: (sessionId): ArtifactActionInjected => ({
+        openArtifact: (record, kind) => { openArtifact(scope, sessionId, record, kind) },
+      }),
+    }, ArtifactAction)), 'eidolon: open results at their original Chat positions')
     scope.effect(() => scope.slots.inject('conversation.chat.turnTail', () => scope.slots.register({
       name: 'conversation.chat.turnTail', id: ID, locale: NS,
       inject: (sessionId): TrainingActionInjected => ({
