@@ -1,13 +1,15 @@
 /** A removable, versioned reference to selected self-test mistakes. Every send rechecks the underlying pages. */
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { Context } from '@deepseek-ai/cordis'
+import type { ConnectionGenerationState } from '@deepseek-ai/dsh-client-connection/client'
 import type { ReferenceInsert } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type { InputTriggerSource } from '@deepseek-ai/dsh-client-ui-input-trigger/client'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { artifactMention, artifactReference, type ArtifactOccurrence } from '../shared/artifacts.ts'
 import { isProjectId, parseProjectTarget } from '../shared/project-target.ts'
 import type { EidolonTrainingErrorRow, PlaygroundHistory } from '../shared/training.ts'
-import { currentBinding } from './binding.ts'
+import { draftSubmission } from './binding.ts'
+import { currentLink, writable } from './projects.ts'
 import type { MarkedRow, RunTarget } from './feedback.ts'
 import { NS } from './locales.ts'
 
@@ -70,7 +72,7 @@ export function errorSummary(t: Translate, source: ArtifactOccurrence, selected:
 /** @param t - active locale. @param source - a run or internal evaluation from this Session.
  * @param selected - selected rows. @param examples - verified excerpts when explicitly selected.
  * @param kind - the type of the original event in Chat.
- * @returns a local chip. The project lookup key stays out of clipboard and model text.
+ * @returns the exact model text and pre-digest reference for validating existing drafts.
  */
 export function errorChip(t: Translate, source: ArtifactOccurrence, selected: readonly MarkedRow[], examples: readonly EidolonTrainingErrorRow[] | undefined, kind: 'evaluation' | 'run'): ReferenceInsert {
   const marker = artifactReference(source, kind)
@@ -81,6 +83,25 @@ export function errorChip(t: Translate, source: ArtifactOccurrence, selected: re
   const clipboardText = '\n> ' + body.replaceAll('\n', '\n> ') + '\n'
   const label = t('errorLabel', { version: source.target.version, count: selected.length })
   return { source: SOURCE, label, ref: source.target.projectId + clipboardText, clipboardText }
+}
+
+/**
+ * @param sessionId - Session in which the user confirmed the preview.
+ * @param commitId - published evaluation or the run's exact completion.
+ * @param preview - complete reference that will be reconstructed at submission.
+ * @param rows - public row numbers for the draft and plain-text clipboard.
+ * @param t - active locale.
+ * @returns a removable reference without sample text, or nothing if a secure digest is unavailable.
+ */
+export async function excerptDraft(
+  sessionId: SessionId, commitId: string, preview: ReferenceInsert, rows: ReferenceInsert, t: Translate,
+): Promise<ReferenceInsert | undefined> {
+  if (!globalThis.crypto?.subtle) return
+  const bytes = new TextEncoder().encode(JSON.stringify([sessionId, commitId, preview.ref]))
+  const hash = await crypto.subtle.digest('SHA-256', bytes)
+  const digest = Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, '0')).join('')
+  const projectId = rows.ref.slice(0, rows.ref.indexOf('\n'))
+  return { ...rows, label: t('errorExcerptLabel', { label: rows.label }), ref: projectId + ':' + digest + rows.clipboardText }
 }
 
 /** Recheck the exact selected examples before inserting into a draft or releasing them to the model.
@@ -114,9 +135,10 @@ export async function verifySelection(
 }
 
 /** @param ctx - active Session and owner-only Remote endpoints.
+ * @param connection - generation that owns the current editor's Remote reads.
  * @returns a serializer for reviewed self-test data. The native editor preserves the draft on rejection.
  */
-export function errorSource(ctx: Context): InputTriggerSource {
+export function errorSource(ctx: Context, connection: ConnectionGenerationState): InputTriggerSource {
   const t = ctx.locale.bind(NS)
   return {
     name: SOURCE,
@@ -127,17 +149,17 @@ export function errorSource(ctx: Context): InputTriggerSource {
       clipboardText: ref => ref.slice(ref.indexOf('\n')),
       async serialize(ref, signal) {
         const fail = () => new Error(t('errorExpired'))
-        const sessionId = ctx.sidebarRight.mounted.getSnapshot()
-        const binding = sessionId && currentBinding(ctx, sessionId)
-        const editor = binding && binding.ctx.get('conversation')?.input.for(binding.ctx)
-        const projectId = ref.split('\n', 1)[0]
+        const attempt = draftSubmission(ctx, connection, signal)
+        const [projectId, digest, extra] = ref.split('\n', 1)[0]!.split(':')
         const marker = artifactMention(ref)
         const selection = errorSelection(ref.split('\n> ', 3)[2] ?? '')
-        if (!sessionId || !binding || !editor || !projectId || !isProjectId(projectId) || !marker || (marker.kind !== 'evaluation' && marker.kind !== 'run')
+        if (!attempt || !projectId || !isProjectId(projectId) || !marker || (marker.kind !== 'evaluation' && marker.kind !== 'run')
+          || extra !== undefined || (digest !== undefined && (!/^[0-9a-f]{64}$/u.test(digest) || selection?.include))
           || !selection || signal.aborted || parseProjectTarget(ref) !== undefined) throw fail()
-        const before = editor.state.getSnapshot()
-        const current = () => !signal.aborted && binding === currentBinding(ctx, sessionId)
-          && editor.state.getSnapshot().draftRev === before.draftRev
+        const { sessionId, before } = attempt
+        const project = currentLink(ctx, sessionId, projectId)
+        if (!project) throw fail()
+        const current = () => attempt.current() && writable(ctx, sessionId, project)
         const result = await ctx.remote.eidolonBoard.artifacts({ sessionId, projectId, beforeSeq: marker.resultSeq + 1 }, signal)
         if (!current() || !result.ok || result.value.state !== 'ready') throw fail()
         const kind = marker.kind
@@ -157,11 +179,14 @@ export function errorSource(ctx: Context): InputTriggerSource {
           projectId, version: original.target.version, runId: original.target.runId, commitId,
         }, selected, current, signal)
         if (!current() || typeof checked === 'string') throw fail()
-        const chip = errorChip(t, original, selected, include ? checked : undefined, kind)
+        const preview = errorChip(t, original, selected, include || digest ? checked : undefined, kind)
+        const chip = digest
+          ? await excerptDraft(sessionId, commitId, preview, errorChip(t, original, selected, undefined, kind), t)
+          : preview
         const sent = before.occurrences.filter(row => row.source === SOURCE)
-        if (chip.ref !== ref || sent.length !== 1 || sent[0]?.label !== chip.label || sent[0].ref !== ref
+        if (!chip || !current() || chip.ref !== ref || sent.length !== 1 || sent[0]?.label !== chip.label || sent[0].ref !== ref
           || sent[0].clipboardText !== chip.clipboardText || artifactMention(before.draft)?.token !== marker.token) throw fail()
-        return chip.clipboardText
+        return preview.clipboardText
       },
     },
   }

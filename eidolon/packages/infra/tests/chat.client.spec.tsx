@@ -79,15 +79,18 @@ function composer(draft = '', projects = [project]) {
   ctx.provide('resources', { source: () => directory })
   ctx.provide('conversation', { input: { for: () => editor } })
   ctx.provide('remote', { eidolonTraining: { projects: read } })
-  const defaults = new ProjectDefaults(ctx)
+  const connection = createSnapshotStore({ id: 1, host: { home: '/host' } })
+  const defaults = new ProjectDefaults(ctx, connection)
   const remove = defaults.register()
   const { hooks, discuss } = defaults.dock(sessionId)
   const off = hooks.projectChoice.subscribe(() => {})
   onTestFinished(() => { off(); remove(); return ctx.fiber.dispose() })
   const insertText = vi.fn(() => true)
+  const confirm = vi.fn(() => 'added' as const)
+  const prepareDraft = vi.fn<PrepareDraft>(() => ({ prompt: '', confirm }))
   const render = () => {
     const props = {
-      sessionId, t, discuss, prepareDraft: vi.fn(), inputActions: { insertText },
+      sessionId, t, discuss, prepareDraft, inputActions: { insertText },
       useProjectChoice: () => hooks.projectChoice.getSnapshot(),
       useInput: (select: (input: ReturnType<typeof state.getSnapshot>) => string) => select(state.getSnapshot()),
       useResource: () => directory.getSnapshot(),
@@ -99,7 +102,7 @@ function composer(draft = '', projects = [project]) {
   })
   const set = (patch: Partial<ReturnType<typeof state.getSnapshot>>) => state.set({ ...state.getSnapshot(), ...patch })
   const relink = (linked: PlaygroundProject[]) => directory.set({ status: 'live', value: { state: 'ready', projects: linked } })
-  return { defaults, send, set, relink, render, read, state, insertText }
+  return { defaults, send, set, relink, render, read, state, insertText, connection, prepareDraft, confirm, directory }
 }
 
 it('submits the sole linked project without editing the text, then follows the next accepted turn’s revision', async () => {
@@ -161,6 +164,16 @@ it('never retargets a typed draft when the link or revision changes during seria
   expect(send()).toBeUndefined()
 })
 
+it('rejects an in-flight default from the previous Host and allows a fresh read without losing text', async () => {
+  const { set, send, connection, state } = composer()
+  set({ draft: '继续' })
+  const pending = send()
+  connection.set({ id: 2, host: { home: '/next' } })
+  await expect(pending).rejects.toThrow(zh.targetExpired)
+  expect(state.getSnapshot().draft).toBe('继续')
+  expect(await send()).toContain(projectReference(project))
+})
+
 it('refuses the implicit destination if the Host reports a second link before the directory refresh', async () => {
   const { set, send, read } = composer()
   set({ draft: '继续' })
@@ -170,12 +183,47 @@ it('refuses the implicit destination if the Host reports a second link before th
   await expect(send()).rejects.toThrow(zh.targetExpired)
 })
 
-it('preserves explicit history context, restored drafts, commands, quotes, and ambiguous messages', () => {
+it('asks where to send a restored draft, keeps its attachments and resumes the default after acceptance', async () => {
+  const { state, set, send, render, defaults, read, prepareDraft, confirm } = composer('继续评测')
+  set({ attachmentIds: ['attachment'] })
+  render()
+  expect(host.textContent).toMatchInlineSnapshot(`"已恢复草稿。请选择项目或仅讨论。本次使用 · 评论情感分类本轮仅讨论"`)
+  expect(defaults.target(sessionId)).toBeUndefined()
+  expect(send).toThrow(zh.restoredChoice)
+  set({ phase: 'sending' })
+  set({ phase: 'plain' })
+  expect(state.getSnapshot()).toMatchObject({ draft: '继续评测', attachmentIds: ['attachment'] })
+  expect(read).not.toHaveBeenCalled()
+  click(t('useProject', { title: project.title }))
+  expect(prepareDraft).toHaveBeenCalledWith('', undefined, project)
+  expect(confirm).toHaveBeenCalledOnce()
+  set({ draft: projectReference(project) + '\n继续评测' })
+  expect(send()).toBeUndefined()
+  set({ phase: 'sending' })
+  set({ phase: 'plain', draft: '', attachmentIds: [] })
+  set({ draft: '再做一次' })
+  expect(await send()).toContain(projectReference(project))
+})
+
+it('keeps a restored draft pending across directory changes until the user chooses discussion', () => {
+  const { set, send, render, relink, directory } = composer('继续评测', [])
+  expect(send()).toBeUndefined()
+  directory.set({ ...directory.getSnapshot(), status: 'loading' })
+  expect(send).toThrow(zh.restoredChoice)
+  relink([project, { ...project, projectId: 'other' as PlaygroundProject['projectId'] }])
+  render()
+  expect(host.textContent).toContain(zh.chooseProject)
+  set({ draft: '继续评测，先给我你的建议' })
+  expect(send).toThrow(zh.restoredChoice)
+  click(zh.discussOnce)
+  expect(send()).toBeUndefined()
+})
+
+it('preserves explicit history context, commands, quotes, and ambiguous messages', () => {
   const multiple = composer('', [project, { ...project, projectId: 'other' as PlaygroundProject['projectId'] }])
   multiple.set({ draft: '继续' })
   multiple.relink([project])
   expect(multiple.send()).toBeUndefined()
-  expect(composer('恢复的草稿').send()).toBeUndefined()
   const quoted = composer()
   quoted.set({ draft: '报告', hasQuotes: true })
   expect(quoted.send()).toBeUndefined()

@@ -6,18 +6,19 @@ import {
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { UseResource } from '@deepseek-ai/dsh-client-resources/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
+import type { ArtifactKind, ArtifactOccurrence } from '../shared/artifacts.ts'
 import type { LayoutInput, SavedProposal } from '../shared/board.ts'
 import type { EidolonTrainingTarget, PlaygroundProject } from '../shared/training.ts'
 import { artifactAddress, boardAddress, type CanvasActions } from './canvas.ts'
-import { cardKey, collectCards, type Card } from './canvas-layout.ts'
-import { SessionCanvas } from './SessionCanvas.tsx'
+import { cardKey, collectCards, reportCompletion, type Card, type ResultCard } from './canvas-layout.ts'
+import { SessionCanvas, useCanvasView } from './SessionCanvas.tsx'
 import { CanvasResult } from './CanvasResult.tsx'
 import type { ErrorOrigin } from './feedback.ts'
 import type { PrepareDraft } from './draft.ts'
 import type { ExplorationAction } from './exploration-draft.ts'
 import type { NS } from './locales.ts'
 import { Preferences, Starters } from './Playground.tsx'
-import { directoryAddress } from './projects.ts'
+import { directoryAddress, historyAddress } from './projects.ts'
 import { ProposalControls } from './Proposal.tsx'
 import type { CanvasTarget } from './target.ts'
 import css from './Canvas.module.css'
@@ -57,7 +58,11 @@ export function BoardPanel(props: Props) {
   const { t, sessionId, useResource, children } = props
   const [browse, show] = useState(false)
   const resource = useResource<'eidolon-projects'>(directoryAddress(sessionId))
-  if (resource.status !== 'live' || resource.value?.state !== 'ready') return children
+  if (resource.status !== 'live' || resource.value?.state !== 'ready') {
+    if (!props.request) return children
+    if (resource.status === 'loading') return <div role="status" className={css.empty}>{t('loading')}</div>
+    return <FailureNotice message={t('canvasMissing')} onRetry={props.refreshProjects} retryLabel={t('retry')} />
+  }
   return <div className={css.panel}>
     {browse ? <>
       <div className={css.toolbar}>
@@ -65,16 +70,33 @@ export function BoardPanel(props: Props) {
       </div>
       {children}
     </> : <Board {...props} key={resource.value.workspaceId}
-      projects={resource.value.projects.filter(project => !project.archived && project.linkedSessionIds.includes(sessionId))}
+      visibleProjects={resource.value.projects.filter(project => !project.archived)}
       browse={() => { show(true) }} />}
   </div>
 }
 
-function Board(props: Props & { projects: readonly PlaygroundProject[]; browse(): void }) {
-  const { sessionId, useResource, request, projects, browse, t, prepareDraft, beginExploration, openVersion } = props
+function ReportRecord({ card, sessionId, useResource, render }: Pick<Props, 'sessionId' | 'useResource'> & {
+  card: ResultCard; render(completion?: string): ReactNode
+}) {
+  const history = useResource<'eidolon-history'>(historyAddress(sessionId, card.project))
+  return render(history.status === 'live' ? reportCompletion(card, history.value) : undefined)
+}
+
+function detailTarget({ target }: ArtifactOccurrence, kind: ArtifactKind, requested?: EidolonTrainingTarget['focus']): EidolonTrainingTarget {
+  const focus = kind === 'run' ? (requested ?? 'experiments') : kind === 'evaluation' || kind === 'baseline' ? 'evaluation'
+    : kind === 'data' || kind === 'review' ? 'data' : 'overview'
+  return { ...target, focus }
+}
+
+function Board(props: Props & { visibleProjects: readonly PlaygroundProject[]; browse(): void }) {
+  const view = useCanvasView()
+  const { sessionId, useResource, request, visibleProjects, browse, t, prepareDraft, beginExploration, openVersion } = props
+  const projects = visibleProjects.filter(project => project.linkedSessionIds.includes(sessionId))
   const [depth, earlier] = useState(1)
+  const [showSource, original] = useState(false)
   const [editing, edit] = useState<SavedProposal['versionId']>()
   const [opened, read] = useState<{ id: string; target: EidolonTrainingTarget; stamp: number | undefined } | null>()
+  const [selection, choose] = useState<EidolonTrainingTarget>()
   const [warning, warn] = useState<'canvasRevealError' | 'canvasConflict' | 'canvasUnconfirmed'>()
   const controller = useRef<AbortController | undefined>(undefined)
   useEffect(() => {
@@ -85,6 +107,10 @@ function Board(props: Props & { projects: readonly PlaygroundProject[]; browse()
   const { value, status } = useResource<'eidolon-board'>(boardAddress(sessionId))
   const board = status === 'live' && value?.state === 'ready' ? value : undefined
   const wanted = request && 'occurrence' in request ? request.occurrence : undefined
+  const inherited = request && 'occurrence' in request && !request.error && !request.occurrence.citation
+    && request.occurrence.resultSeq < (board?.inheritedEventCount ?? 0) && request.occurrence.kinds.includes(request.kind)
+    ? request : undefined
+  const originProject = inherited && visibleProjects.find(project => project.projectId === inherited.occurrence.target.projectId)
   // Hold the selected publication page while reading. Current membership and the Host binding still gate every render.
   const initialRow = opened === undefined && request && 'error' in request && request.error
   const stamp = initialRow ? wanted?.citation?.messageSeq : board?.artifactSeq
@@ -101,14 +127,19 @@ function Board(props: Props & { projects: readonly PlaygroundProject[]; browse()
   const reading = opened === undefined ? fromChat : opened
   const current = reading && cards.find(card => cardKey(card.address) === reading.id)
   const readingProject = reading?.target.projectId ?? (initialRow && wanted?.target.projectId)
-  const revoked = !!readingProject && !projects.some(project => project.projectId === readingProject)
+  const revoked = (!!readingProject && !projects.some(project => project.projectId === readingProject))
+    || (!!inherited && !originProject && opened === undefined)
   useEffect(() => {
     if (revoked) read(null)
   }, [revoked])
   const sameRun = current?.type === 'result' && reading?.target.runId === current.address.runId
     && reading?.target.version === current.address.version
   const followRun = sameRun && current.address.kind === 'run' && (!current.historical || reading?.target.focus === 'evaluation')
-  const close = () => { read(null) }
+  const close = () => { view.focusOnEntry.current = true; read(null); original(false) }
+  const record = (card: ResultCard, render: (completion?: string) => ReactNode) => {
+    if (card.address.kind !== 'report' || card.historical) return render()
+    return <ReportRecord card={card} sessionId={sessionId} useResource={useResource} render={render} />
+  }
   const refresh = () => { warn(undefined); props.refreshBoard(); props.refreshProjects() }
   const change = async (changes: LayoutInput['changes']) => {
     const signal = controller.current?.signal
@@ -118,7 +149,9 @@ function Board(props: Props & { projects: readonly PlaygroundProject[]; browse()
     warn(outcome.state === 'ready' ? undefined : outcome.state === 'conflict' ? 'canvasConflict' : 'canvasUnconfirmed')
     return outcome.state === 'ready'
   }
-  const reveal = async (card: Card) => {
+  const reveal = async (card: Extract<Card, { type: 'proposal' }> | {
+    type: 'result'; occurrence: ArtifactOccurrence; address: { kind: ArtifactKind }
+  }) => {
     const signal = controller.current?.signal
     if (!signal || signal.aborted) return
     const citation = request && 'versionId' in request && request.versionId === (card.type === 'proposal' && card.version.versionId)
@@ -130,21 +163,39 @@ function Board(props: Props & { projects: readonly PlaygroundProject[]; browse()
     if (!signal.aborted && result !== 'cancelled') warn(result === 'landed' ? undefined : 'canvasRevealError')
   }
   const loading = status === 'loading' || source.status === 'loading'
-  if (board && reading && !revoked && current?.type === 'result') return <>
+  // A fork can read a workspace-authorized commit without linking its project or following its remote run.
+  if (inherited && originProject && opened === undefined) {
+    const { occurrence, kind } = inherited
+    return <>
+      <div className={css.toolbar}>
+        <Button size="sm" variant="outline" onClick={close}>{t('canvasBack')}</Button>
+        <span className={css.context}>{t('canvasInherited', { title: originProject.title })}</span>
+        <Button size="sm" onClick={() => { void reveal({ type: 'result', occurrence, address: { kind } }) }}>{t('canvasReveal')}</Button>
+      </div>
+      {warning && <FailureNotice message={t(warning)} />}
+      <div className={css.detail}>
+        {props.detail(originProject, occurrence.commitId, selection ?? detailTarget(occurrence, kind), undefined, close, choose, false)}
+      </div>
+    </>
+  }
+  if (board && reading && !revoked && current?.type === 'result') return record(current, completion => <>
     <div className={css.toolbar}>
       <Button size="sm" variant="outline" onClick={close}>{t('canvasBack')}</Button>
       <span className={css.context}>{current.project.title}</span>
+      {completion && <Button size="sm" onClick={() => { original(!showSource) }}>
+        {t(showSource ? 'canvasFinished' : 'canvasOriginal')}
+      </Button>}
       <Button size="sm" onClick={() => { void reveal(current) }}>{t('canvasReveal')}</Button>
     </div>
     {warning && <FailureNotice message={t(warning)} />}
     <div className={css.detail}>
-      {props.detail(current.project, current.address.commitId, reading.target,
+      {props.detail(current.project, completion && !showSource ? completion : current.address.commitId, reading.target,
         (current.address.kind === 'evaluation' || followRun) && !current.independent && sameRun
           ? { occurrence: current.occurrence, project: current.project, ...reading === fromChat && requestedRow && { row: requestedRow } }
           : undefined,
         close, target => { read({ ...reading, target }) }, followRun)}
     </div>
-  </>
+  </>)
   return <>
     <div className={css.toolbar}>
       <div className={css.inline}>
@@ -159,25 +210,23 @@ function Board(props: Props & { projects: readonly PlaygroundProject[]; browse()
     </div>
     {warning && <FailureNotice message={t(warning)} onRetry={refresh} retryLabel={t('retry')} />}
     {!loading && (!board || !listing) && <FailureNotice message={t('canvasFailure')} onRetry={refresh} retryLabel={t('retry')} />}
-    {!loading && ((request && !focus) || (reading && !current)) && <FailureNotice message={t('canvasMissing')} />}
+    {!loading && ((request && !focus && !originProject) || (reading && !current)) && <FailureNotice message={t('canvasMissing')} />}
     {board?.layout === null && <FailureNotice message={t('canvasLayout')} />}
-    {cards.length && board ? <SessionCanvas t={t} cards={cards} focus={focus} layout={board.layout} change={change}
+    {cards.length && board ? <SessionCanvas t={t} cards={cards} focus={focus} layout={board.layout} change={change} view={view}
       version={card => card.type === 'result' ? <span className={css.version}>
         {t(card.historical ? 'canvasHistory' : 'canvasVersion', { version: card.address.version })}</span>
         : <Version t={t} version={card.version} versions={board.versions} openVersion={openVersion} />}
-      body={(card, title) => card.type === 'proposal' ? <div className={css.content}>
+      body={(card, title, overview) => card.type === 'proposal' ? <div className={css.content}>
         <ProposalControls t={t} version={card.version} versions={board.versions} prepareDraft={prepareDraft} beginExploration={beginExploration}
           onEdit={edit} />
         {(card.version.citation || (request && 'versionId' in request && request.versionId === card.version.versionId && request.citation))
           && <Button size="sm" onClick={() => { void reveal(card) }}>{t('canvasReveal')}</Button>}
-      </div> : <CanvasResult t={t} card={card} title={title} sessionId={sessionId} directory={props.directory}
+      </div> : record(card, completion => <CanvasResult key={cardKey(card.address)} completion={completion} overview={overview}
+        t={t} card={card} title={title} sessionId={sessionId} directory={props.directory}
         useResource={useResource} refresh={props.refresh} prepareDraft={prepareDraft} beginExploration={beginExploration}
         reveal={() => { void reveal(card) }} detail={requested => {
-          const { kind } = card.address
-          const focus = kind === 'run' ? (requested ?? 'experiments') : kind === 'evaluation' || kind === 'baseline' ? 'evaluation'
-            : kind === 'data' || kind === 'review' ? 'data' : 'overview'
-          read({ id: cardKey(card.address), target: { ...card.occurrence.target, focus }, stamp })
-        }} />} />
+          read({ id: cardKey(card.address), target: detailTarget(card.occurrence, card.address.kind, requested), stamp })
+        }} />)} />
       : loading ? <div role="status" className={css.empty}>{t('loading')}</div>
       : !board || !listing ? null : <div className={css.detail}>
         <div className={css.empty}>

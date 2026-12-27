@@ -8,7 +8,7 @@ import { proposalMention } from '../shared/artifacts.ts'
 import { parseProjectTarget, projectReference } from '../shared/project-target.ts'
 import type { PlaygroundProject } from '../shared/training.ts'
 import { draftTarget, recalledContext, referenceLength, type PrepareDraft } from './draft.ts'
-import { ordinaryDraft, type ProjectDefaults } from './defaults.ts'
+import { ordinaryDraft, restoredNeedsChoice, type ProjectDefaults } from './defaults.ts'
 import type { NS } from './locales.ts'
 import { directoryAddress } from './projects.ts'
 import css from './Chat.module.css'
@@ -25,26 +25,29 @@ export function ProjectDock({ useInput, useResource, sessionId, useProjectChoice
   const eligible = useInput(ordinaryDraft)
   const revision = useInput(input => !!proposalMention(input.draft)?.revise)
   const choice = useProjectChoice(state => state)
-  const { status, value } = useResource<'eidolon-projects'>(directoryAddress(sessionId))
+  const directory = useResource<'eidolon-projects'>(directoryAddress(sessionId))
+  const { status, value } = directory
   const projects = status === 'live' && value?.state === 'ready'
     ? value.projects.filter(row => !row.archived && row.linkedSessionIds.includes(sessionId)) : []
   const first = projects[0]
-  const implicit = eligible && first && projects.length === 1 && choice !== 'discussion' && choice !== 'unbound'
-    && (choice === 'empty' || choice.reference === projectReference(first))
+  const implicit = eligible && first && projects.length === 1
+    && (choice === 'empty' || (typeof choice === 'object' && choice.reference === projectReference(first)))
   const stale = eligible && typeof choice === 'object' && !implicit
+  const restored = eligible && choice === 'restored' && restoredNeedsChoice(sessionId, directory)
   if (revision) return <div className={css.dock}>{props.t('proposalRequestDock')}</div>
-  if (marker === undefined && !projects.length && !stale) return null
+  if (marker === undefined && !projects.length && !stale && !restored) return null
   return <Picker key={JSON.stringify([sessionId, marker])} {...props} useInput={useInput}
-    projects={projects} marker={marker} loading={status === 'loading'} implicit={!!implicit} stale={stale} />
+    projects={projects} marker={marker} loading={status === 'loading'} implicit={!!implicit} stale={stale} restored={restored} />
 }
 
-function Picker({ projects, marker, loading, useInput, inputActions, prepareDraft, t, discuss, implicit, stale }:
+function Picker({ projects, marker, loading, useInput, inputActions, prepareDraft, t, discuss, implicit, stale, restored }:
   Pick<Props, 'useInput' | 'inputActions' | 'prepareDraft' | 't' | 'discuss'> & {
     projects: readonly PlaygroundProject[]
     marker: string | undefined
     loading: boolean
     implicit: boolean
     stale: boolean
+    restored: boolean
   }) {
   const [open, show] = useState(false)
   const [failed, warn] = useState(false)
@@ -67,9 +70,9 @@ function Picker({ projects, marker, loading, useInput, inputActions, prepareDraf
     <IconFolderOpenOutlineRegular size={14} />
     {implicit && first && <span className={css.name} title={first.title}>{t('autoProject', { title: first.title })}</span>}
     {stale && <span role="status" className={css.warning}>{t(loading ? 'checkingTarget' : 'targetExpired')}</span>}
-    {(implicit || stale) && <Button size="sm" variant="outline" disabled={disabled} onClick={discuss}>{t('discussOnce')}</Button>}
+    {restored && <span role="status">{t(loading ? 'checkingTarget' : 'restoredChoice')}</span>}
     {!implicit && marker === undefined && first && <>
-      {!stale && <span>{t('discussOnly')}</span>}
+      {!stale && !restored && <span>{t('discussOnly')}</span>}
       {projects.length === 1
         ? <Button size="sm" variant="outline" disabled={disabled} icon={<IconPlusOutlineRegular size={14} />}
           onClick={() => { choose(first) }}>
@@ -85,6 +88,7 @@ function Picker({ projects, marker, loading, useInput, inputActions, prepareDraf
           anchor={<Button size="sm" variant="outline" disabled={disabled} aria-expanded={open} aria-haspopup="menu"
             onClick={() => { show(!open) }}>{t('chooseProject')}<IconChevronDownOutlineRegular size={14} /></Button>} />}
     </>}
+    {(implicit || stale || restored) && <Button size="sm" variant="outline" disabled={disabled} onClick={discuss}>{t('discussOnce')}</Button>}
     {target && <span className={css.name}>{t('draftDestination', { title: label(target) })}</span>}
     {marker !== undefined && !target && <span role="status" className={css.warning}>
       {t(loading ? 'checkingTarget' : 'targetExpired')}

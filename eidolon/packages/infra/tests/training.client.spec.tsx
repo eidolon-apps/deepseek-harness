@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 /** Exercise the real browser controls, Session-scoped reads and native training turns. */
+import { webcrypto } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { Context, Service } from '@deepseek-ai/cordis'
@@ -15,7 +16,7 @@ import type { ResourceSnapshot } from '@deepseek-ai/dsh-client-resources/client'
 import type { ResourceProtocolMap } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { SessionEvent, SessionId } from '@deepseek-ai/dsh-session/types'
 import { RemoteError, type RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
-import { errorSource } from '../src/client/ErrorReference.ts'
+import { errorChip, errorSource, errorSummary } from '../src/client/ErrorReference.ts'
 import type { ArtifactOccurrence } from '../src/shared/artifacts.ts'
 import { ErrorPages, errorsAddress, feedbackFor, type AppendFeedback } from '../src/client/feedback.ts'
 import { TrainingTab } from '../src/client/TrainingTab.tsx'
@@ -135,6 +136,57 @@ const workspace: WorkspaceDirectory = {
 const commitId = '9be08649-7695-400d-b932-93ac2d7eda25'
 
 describe('Workspace projects', () => {
+  it('opens a pre-fork result at its published commit without linking, copying, following or quoting it', async () => {
+    const occurrence: ArtifactOccurrence = {
+      target: { ...firstTarget, projectId: support.projectId }, commitId: commitId as ArtifactOccurrence['commitId'],
+      turnSeq: 1 as ArtifactOccurrence['turnSeq'], callSeq: 6 as ArtifactOccurrence['callSeq'],
+      resultSeq: 7 as ArtifactOccurrence['resultSeq'], callId: 'score' as ArtifactOccurrence['callId'], kinds: ['evaluation'],
+    }
+    const fork = { ...support, linkedSessionIds: [OTHER] }
+    const revealResult = vi.fn(async () => 'landed' as const)
+    const read = vi.fn((_address: string) => live({ ...previous, project: { ...previous.project, id: fork.projectId } }))
+    const show = (projects: PlaygroundProject[], revision: number, inheritedEventCount = 8) => {
+      const params = { sessionId: SESSION, kind: 'evaluation', occurrence }
+      const props = {
+        sessionId: SESSION, t: translate(zh), revealResult, beginExploration: blankExploration,
+        useProjection: () => null,
+        useTabInfo: () => ({ tab: { visible: true, navigation: { revision, params } } }),
+        useResource: (address: string) => {
+          if (address === directoryAddress(SESSION)) return { status: 'live', value: { ...workspace, projects } }
+          if (address.startsWith('dsh-resource://eidolon-board/')) return { status: 'live', value: {
+            state: 'ready', inheritedEventCount, versions: [], layout: { revision: 0, items: [] },
+          } }
+          if (address.startsWith('dsh-resource://eidolon-artifacts/')) {
+            return { status: 'live', value: { state: 'ready', occurrences: [], more: false } }
+          }
+          return read(address)
+        },
+      } as ComponentProps<typeof TrainingTab>
+      act(() => { root.render(<TrainingTab {...props} />) })
+    }
+    show([fork], 1, 7)
+    expect(container.textContent).toContain(zh.canvasMissing)
+    show([{ ...fork, archived: true }], 2)
+    expect(read).not.toHaveBeenCalled()
+    show([fork], 3)
+    expect(read).toHaveBeenCalledWith(trainingAddress(SESSION, '[null,null]', occurrence.target, { ...fork, commitId }))
+    expect(container.textContent).toContain(translate(zh)('canvasInherited', { title: fork.title }))
+    expect(container.textContent).toContain(zh.selfTest)
+    expect(container.textContent).not.toContain(zh.showErrors)
+    expect(container.textContent).not.toContain(zh.quoteReport)
+    await act(async () => { click(zh.canvasReveal) })
+    expect(revealResult).toHaveBeenCalledWith(occurrence, 'evaluation', expect.any(AbortSignal))
+    click(zh.canvasBack)
+    expect(container.textContent).toContain(zh.canvasEmpty)
+    expect(container.textContent).not.toContain(zh.canvasMissing)
+    show([fork], 4)
+    show([], 4)
+    expect(container.textContent).toContain(zh.canvasMissing)
+    expect(container.textContent).not.toContain(fork.title)
+    show([fork], 4)
+    expect(container.textContent).not.toContain(zh.selfTest)
+  })
+
   function show(current: WorkspaceDirectory = workspace, draft = projectReference(support), pinned?: PlaygroundProject, teaching = false, autoTarget = true) {
     const read = vi.fn((_address: string) => teaching ? live({
       ...ready, project: { ...ready.project, id: support.projectId },
@@ -387,6 +439,9 @@ describe('Workspace projects', () => {
     const generation = connection()
     const directory = new ProjectDirectory({ followProjects }, generation)
     const updates = directory.open(directoryAddress(SESSION), controller)[Symbol.asyncIterator]()
+    expect((await updates.next()).value).toEqual({ ok: true, value: workspace })
+    generation.set({ id: 2, host: { home: '/other' } })
+    expect((await updates.next()).value).toEqual({ ok: true, value: { state: 'disconnected' } })
     expect((await updates.next()).value).toEqual({ ok: true, value: workspace })
     generation.set(undefined)
     expect((await updates.next()).value).toEqual({ ok: true, value: { state: 'disconnected' } })
@@ -1296,7 +1351,7 @@ describe('Self-test review', () => {
       Object.assign(ctx.remote, { eidolonBoard: { board: readBoard, artifacts } })
       const format = ctx.locale.bind('eidolonTraining')
       const chip = proposalChip(format, localVersion)
-      const codec = proposalSource(ctx).codec!
+      const codec = proposalSource(ctx, generation).codec!
       const cite = () => {
         const prompt = beginExploration()!.proposal!.cite(format, localVersion)
         if (typeof prompt === 'string') throw new Error(prompt)
@@ -1342,7 +1397,7 @@ describe('Self-test review', () => {
       expect(preview.confirm()).toBe('added')
       expect(editor.state.getSnapshot().draft).toBe(projectReference(support) + ' 只核对规则。')
       expect(editor.state.getSnapshot().occurrences).toMatchObject([projectChip(support)])
-      const source = projectSource(ctx)
+      const source = projectSource(ctx, generation)
       const signal = new AbortController().signal
       const ref = projectReference(support)
       expect(await source.codec?.serialize(ref, signal)).toBe(ref)
@@ -1472,7 +1527,7 @@ describe('Self-test review', () => {
         target: { ...firstTarget, projectId: support.projectId, commitId: publication.commitId },
         recordAddress: 'record', offset: 10, selected: [{ row: 3, offset: 0 }, { row: 86, offset: 10 }], prompt: zh.errorQuestion,
       }
-      const serialize = errorSource(ctx).codec!.serialize
+      const { serialize, clipboardText } = errorSource(ctx, generation).codec!
       fullscreen = true
       expect(await add(pinned)).toBe('added')
       expect(fullscreen).toBe(false)
@@ -1491,16 +1546,57 @@ describe('Self-test review', () => {
       editor.setDraft('Target stays')
       expect(select(routing).confirm()).toBe('added')
       const manualTarget = draftTarget(editor.state.getSnapshot().draft)
-      expect(await add({ ...pinned, examples: [sample(3), sample(86)] })).toBe('added')
+      const examples = [sample(3), sample(86)]
+      vi.stubGlobal('crypto', {})
+      expect(await add({ ...pinned, examples })).toBe('excerptUnavailable')
+      vi.stubGlobal('crypto', webcrypto)
+      expect(await add({ ...pinned, examples })).toBe('added')
       const saved = editor.state.getSnapshot()
       expect(draftTarget(saved.draft)).toBe(manualTarget)
       const error = saved.occurrences.find(item => item.source === 'eidolon-self-test')!
+      expect(JSON.stringify(saved)).not.toMatch(/Sensitive input|Original label|Wrong guess/u)
+      expect(error.label).toBe('errorExcerptLabel')
+      expect(clipboardText(error.ref)).toBe(line)
+      const sent = await serialize(error.ref, signal)
+      const excerptPreview = errorSummary(String, publication, pinned.selected, examples)
+      expect(sent).toContain(excerptPreview.replaceAll('\n', '\n> '))
+      expect(sent).toContain('[self-test:examples:0.3,10.86]')
+      expect(sent).not.toContain(support.projectId)
+      const revoked = { ...support, linkedSessionIds: [OTHER] }
+      selfTestErrors.mockImplementationOnce(async () => {
+        directory.set({ status: 'live', value: { ...workspace, projects: [routing, revoked] } })
+        return { ok: true, value: errorsPage(0) }
+      })
+      await expect(serialize(error.ref, signal)).rejects.toThrow('errorExpired')
+      await expect(serialize(error.ref, signal)).rejects.toThrow('errorExpired')
+      expect(editor.state.getSnapshot()).toMatchObject({ draft: saved.draft, attachmentIds: [attachment] })
+      expect(draftTarget(saved.draft)).toBe(manualTarget)
+      directory.set({ status: 'live', value: workspace })
+      const staleRead = serialize(error.ref, signal)
+      generation.set({ id: 2, host: { home: '/other' } })
+      await expect(staleRead).rejects.toThrow('errorExpired')
       expect(await serialize(error.ref, signal)).toContain('Sensitive input')
       selfTestErrors.mockResolvedValueOnce({ ok: true, value: { ...errorsPage(0), rows: [{ ...sample(3), model: 'changed' }] } })
       await expect(serialize(error.ref, signal)).rejects.toThrow()
       artifacts.mockResolvedValueOnce({ ok: true, value: { state: 'ready', page: { entries: [] } } })
       await expect(serialize(error.ref, signal)).rejects.toThrow()
       expect(editor.state.getSnapshot().draft).toBe(saved.draft)
+      editor.setDraft(clipboardText(error.ref))
+      expect(editor.state.getSnapshot().occurrences).toEqual([])
+      await expect(serialize(error.ref, signal)).rejects.toThrow('errorExpired')
+      editor.setDraft('Restored')
+      const restored = { source: error.source, label: error.label, ref: error.ref, clipboardText: error.clipboardText }
+      expect(editor.addReferences([restored])).toBe(true)
+      expect(await serialize(error.ref, signal)).toBe(sent)
+      selfTestErrors.mockResolvedValueOnce({ ok: true, value: { state: 'forbidden' } })
+      await expect(serialize(error.ref, signal)).rejects.toThrow('errorExpired')
+      expect(editor.state.getSnapshot().draft).not.toContain('Sensitive input')
+      const previous = errorChip(String, publication, pinned.selected, examples, 'evaluation')
+      editor.setDraft('Older draft')
+      expect(editor.addReferences([previous])).toBe(true)
+      expect(await serialize(previous.ref, signal)).toBe(sent)
+      selfTestErrors.mockResolvedValueOnce({ ok: true, value: { state: 'mismatch' } })
+      await expect(serialize(previous.ref, signal)).rejects.toThrow('errorExpired')
       editor.setDraft('Review the completed run')
       const run: ArtifactOccurrence = { ...publication, kinds: ['run'], assessment: 'independent' }
       expect(await add({ ...pinned, origin: { project: support, occurrence: run, runEnd },

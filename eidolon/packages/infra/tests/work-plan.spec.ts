@@ -56,11 +56,11 @@ async function host(maxReportBytes = 4096) {
   const jobs = new Jobs()
   const commands: string[] = []
   const control = {
-    beforeReceipt: Promise.resolve(), workspace: account.workspace, hold: false, lost: false, stopFails: false, mismatch: '', unreadable: false, available: true,
+    beforeReceipt: Promise.resolve(), identity: { ...account }, hold: false, lost: false, stopFails: false, mismatch: '', unreadable: false, available: true,
   }
   const python: EidolonInfra['python'] = async ([program, action, path], { signal, onLine }) => {
     if (program.endsWith('identity.py')) {
-      onLine(JSON.stringify({ ...account, workspace: control.workspace }))
+      onLine(JSON.stringify(control.identity))
       return { exitCode: 0, stderr: '' }
     }
     commands.push(action!)
@@ -205,7 +205,7 @@ it('rejects stale, cyclic, missing and path-escaping edits without changing the 
   expect(project().work.revision).toBe(1)
 })
 
-it.each(['rejected', 'table', 'selection', 'folder', 'workspace'])('does not submit after a %s change at the card', async (change) => {
+it.each(['rejected', 'table', 'selection', 'folder', 'site', 'workspace', 'user', 'environment'] as const)('does not submit after a %s change at the card', async (change) => {
   const { ask, control, commands, plan, report, project } = await host()
   await plan(data)
   ask.mockImplementationOnce(async () => {
@@ -216,7 +216,9 @@ it.each(['rejected', 'table', 'selection', 'folder', 'workspace'])('does not sub
       cpSync(folder, copy, { recursive: true })
       folder = copy
     }
-    if (change === 'workspace') control.workspace = 'other'
+    if (change === 'site' || change === 'workspace' || change === 'user' || change === 'environment') {
+      control.identity[change] += '-other'
+    }
     return change === 'rejected' ? 'rejected' : 'allowed-once'
   })
   expect((await report()).error?.info?.code).toMatch(/APPROVAL_REJECTED|BRIEF_OUTDATED|BRIEF_NOT_READY/u)

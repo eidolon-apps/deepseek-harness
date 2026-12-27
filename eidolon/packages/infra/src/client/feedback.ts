@@ -9,7 +9,7 @@ import type {} from '@eidolon-apps/dsh-infra/remote'
 import { artifactMention, type ArtifactOccurrence } from '../shared/artifacts.ts'
 import type { EidolonTrainingErrorRow, EidolonTrainingErrors, EidolonTrainingErrorsInput, EidolonTrainingTarget, PlaygroundProject } from '../shared/training.ts'
 import { isProjectId, parseProjectTarget } from '../shared/project-target.ts'
-import { errorChip, PAGE_SIZE, verifySelection } from './ErrorReference.ts'
+import { errorChip, excerptDraft, PAGE_SIZE, verifySelection } from './ErrorReference.ts'
 import { NS } from './locales.ts'
 import { currentBinding, showConversation } from './binding.ts'
 import { writable } from './projects.ts'
@@ -19,7 +19,7 @@ export type RunTarget = EidolonTrainingTarget & { readonly runId: string; readon
 /** The panel has already checked the version against the owner-visible board. */
 export interface ErrorOrigin { occurrence: ArtifactOccurrence; project: PlaygroundProject; runEnd?: string; row?: MarkedRow }
 export type DraftResult = 'added' | 'duplicate' | 'blocked' | 'mismatch' | 'forbidden' | 'failed' | 'errorsFailed'
-  | 'errorDuplicate' | 'quoteOnly' | 'feedbackNeedsProject' | 'feedbackOtherProject' | 'targetExpired'
+  | 'errorDuplicate' | 'excerptUnavailable' | 'quoteOnly' | 'feedbackNeedsProject' | 'feedbackOtherProject' | 'targetExpired'
 /** Stable page position carried in a reference without copying any source material. */
 export interface MarkedRow { readonly row: number; readonly offset: number }
 export interface FeedbackDraft {
@@ -162,10 +162,13 @@ export function feedbackFor(ctx: Context, sessionId: SessionId, connection: Conn
       if (origin) {
         const t = ctx.locale.bind(NS)
         const kind = origin.runEnd ? 'run' : 'evaluation'
-        const chip = errorChip(t, origin.occurrence, selected, examples && verified, kind)
-        if (parseProjectTarget(chip.ref) !== undefined || !artifactMention(chip.ref)
-          || chip.ref !== errorChip(t, origin.occurrence, selected, examples, kind).ref) return 'mismatch'
-        if (!editor.addReferences([chip])) return 'blocked'
+        const preview = errorChip(t, origin.occurrence, selected, examples && verified, kind)
+        if (parseProjectTarget(preview.ref) !== undefined || !artifactMention(preview.ref)
+          || preview.ref !== errorChip(t, origin.occurrence, selected, examples, kind).ref) return 'mismatch'
+        const chip = examples ? await excerptDraft(sessionId, origin.runEnd ?? origin.occurrence.commitId, preview,
+          errorChip(t, origin.occurrence, selected, undefined, kind), t) : preview
+        if (!chip) return 'excerptUnavailable'
+        if (!current() || !editor.addReferences([chip])) return 'blocked'
         if (input.requestDraftInitialization(binding, { prompt, whenDraftExists: 'append' }) !== 'applied') return 'quoteOnly'
         if (!showConversation(ctx, sessionId)) editor.focus()
         return 'added'

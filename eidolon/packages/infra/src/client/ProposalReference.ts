@@ -1,5 +1,6 @@
 /** Native draft chips resolve a single saved version only in its originating Session. */
 import type { Context } from '@deepseek-ai/cordis'
+import type { ConnectionGenerationState } from '@deepseek-ai/dsh-client-connection/client'
 import type { ReferenceInsert } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type { InputTriggerSource } from '@deepseek-ai/dsh-client-ui-input-trigger/client'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
@@ -10,7 +11,8 @@ import type { Exploration } from '../shared/exploration.ts'
 import { latestProposal } from '../shared/revision.ts'
 import { explorationCatalog } from '../shared/exploration-catalog.ts'
 import { parseProjectTarget } from '../shared/project-target.ts'
-import { currentBinding } from './binding.ts'
+import { draftSubmission } from './binding.ts'
+import { currentLink } from './projects.ts'
 import { NS } from './locales.ts'
 
 type Translate = PropsLocale<typeof NS>['t']
@@ -95,9 +97,10 @@ export function proposalChip(t: Translate, version: SavedProposal, revise = fals
 }
 
 /** @param ctx - active client scope.
+ * @param connection - generation that owns the Remote read.
  * @returns a serializer that refuses stale, altered or inaccessible summaries before sending.
  */
-export function proposalSource(ctx: Context): InputTriggerSource {
+export function proposalSource(ctx: Context, connection: ConnectionGenerationState): InputTriggerSource {
   const t = ctx.locale.bind(NS)
   return {
     name: SOURCE,
@@ -108,20 +111,18 @@ export function proposalSource(ctx: Context): InputTriggerSource {
       clipboardText: ref => ref,
       async serialize(ref, signal) {
         const fail = () => new Error(t('proposalExpired'))
-        const sessionId = ctx.sidebarRight.mounted.getSnapshot()
-        const binding = sessionId && currentBinding(ctx, sessionId)
-        const editor = binding && binding.ctx.get('conversation')?.input.for(binding.ctx)
-        if (!sessionId || !binding || !editor || parseProjectTarget(ref) !== undefined) throw fail()
-        const before = editor.state.getSnapshot()
+        const attempt = draftSubmission(ctx, connection, signal)
+        if (!attempt || parseProjectTarget(ref) !== undefined) throw fail()
+        const { sessionId, before } = attempt
         const result = await ctx.remote.eidolonBoard.board({ sessionId }, signal)
-        if (signal.aborted || !result.ok || result.value.state !== 'ready' || binding !== currentBinding(ctx, sessionId)) throw fail()
+        if (!attempt.current() || !result.ok || result.value.state !== 'ready') throw fail()
         const marker = proposalMention(ref)
         const version = result.value.versions.find(item => item.versionId === marker?.versionId)
         if (!version || (marker?.revise && latestProposal(result.value.versions, version) !== version)) throw fail()
         const chip = proposalChip(t, version, marker?.revise)
-        const { occurrences, draftRev } = editor.state.getSnapshot()
-        const sent = occurrences.filter(row => row.source === SOURCE)
-        if (draftRev !== before.draftRev || chip.ref !== ref || sent.length !== 1
+        if (version.source && !currentLink(ctx, sessionId, version.source.projectId)) throw fail()
+        const sent = before.occurrences.filter(row => row.source === SOURCE)
+        if (chip.ref !== ref || sent.length !== 1
           || sent[0]?.label !== chip.label || sent[0].ref !== ref || sent[0].clipboardText !== ref) throw fail()
         return ref
       },

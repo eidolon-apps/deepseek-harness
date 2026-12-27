@@ -5,9 +5,9 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterAll, afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { SessionId, SessionSeq } from '@deepseek-ai/dsh-session/types'
 import { artifactReference, firstPublication, type ArtifactOccurrence } from '../src/shared/artifacts.ts'
-import type { LayoutInput, SavedProposal } from '../src/shared/board.ts'
-import type { EidolonTrainingRunDetail, PlaygroundProject } from '../src/shared/training.ts'
-import { arrange, cardKey, collectCards } from '../src/client/canvas-layout.ts'
+import type { BoardLayout, LayoutInput, SavedProposal } from '../src/shared/board.ts'
+import type { EidolonTrainingRunDetail, EidolonWorkId, PlaygroundProject, PlaygroundVersion } from '../src/shared/training.ts'
+import { arrange, cardKey, collectCards, overviewColumns, reportCompletion, tile } from '../src/client/canvas-layout.ts'
 import { artifactAddress } from '../src/client/canvas.ts'
 import { historyAddress } from '../src/client/projects.ts'
 import { zh } from '../src/client/locales.ts'
@@ -45,6 +45,35 @@ const afterVerification = firstPublication({
   ...occurrence(27, ['run', 'evaluation']), turnSeq: test.turnSeq, commitId: test.commitId,
 }, [test])!
 const entries = [checked, afterVerification, test, done, start]
+const briefs = Array.from({ length: 16 }, (_, i) => ({
+  ...occurrence(40 + i, ['brief']), target: { projectId: project.projectId, version: i + 2 },
+}))
+const reportItem = 'compare' as EidolonWorkId
+const submittedReport = {
+  ...occurrence(46, ['report']), target: { projectId: project.projectId, version: 1, itemId: reportItem },
+}
+const launch: PlaygroundVersion = {
+  kind: 'report', commitId: submittedReport.commitId, taskId: reportItem, version: 1, runId: 'report-1',
+  archived: false, title: project.title, created: '2026-10-01T00:00:00Z',
+}
+const receipt: PlaygroundVersion = { ...launch, kind: 'report-end', status: 'done', commitId: occurrence(47, []).commitId }
+
+it('only follows a unique report ending after the originating message with the matching task, version and run', () => {
+  const [card] = collectCards([], [project], [submittedReport]).cards
+  if (card?.type !== 'result') throw new Error('Missing report')
+  const completion = (...versions: PlaygroundVersion[]) => reportCompletion(card, { state: 'ready', versions })
+  expect(completion(receipt, launch)).toBe(receipt.commitId)
+  expect(completion(launch, receipt)).toBeUndefined()
+  expect(completion(receipt, receipt, launch)).toBeUndefined()
+  expect(completion(receipt, { ...launch, commitId: 'another' })).toBeUndefined()
+  for (const other of [{ runId: 'report-2' }, { taskId: 'clean' }, { version: 2 }, { archived: true }]) {
+    expect(completion({ ...receipt, ...other }, launch)).toBeUndefined()
+  }
+  const history = { state: 'ready', versions: [receipt, launch] } as const
+  expect(reportCompletion({ ...card, historical: true }, history)).toBeUndefined()
+  expect(reportCompletion({ ...card, project: { ...project, projectId: 'other' as PlaygroundProject['projectId'] } }, history)).toBeUndefined()
+  expect(reportCompletion(card, { state: 'forbidden' })).toBeUndefined()
+})
 
 it('collapses status changes by run and retains separate internal and independent results', () => {
   const { cards } = collectCards([], [project], entries)
@@ -67,6 +96,21 @@ it('keeps an existing editor on its reviewed version while a second window publi
   expect(collectCards(versions, [], [], undefined, versions[0]!.versionId).cards[0]).toMatchObject({ version: { revision: 1 } })
 })
 
+it('fits 17 cards into four columns without overlap or crowding a small set', () => {
+  const size = { width: 770, height: 720 }
+  expect(overviewColumns(1, size)).toBe(1)
+  expect(overviewColumns(2, size)).toBe(2)
+  const cards = collectCards([], [project], [...briefs, start]).cards
+  const cols = overviewColumns(cards.length, size)
+  expect(cols).toBe(4)
+  const placed = arrange(cards, null, cols).map(item => item.placement)
+  for (const [i, box] of placed.entries()) {
+    for (const previous of placed.slice(0, i)) {
+      expect(Math.abs(box.x - previous.x) >= tile.width + tile.gap || Math.abs(box.y - previous.y) >= tile.height + tile.gap).toBe(true)
+    }
+  }
+})
+
 it('fits automatic cards around stored positions and reveals a hidden destination only on request', () => {
   const { cards } = collectCards([], [project], entries)
   const pinned = cards[2]!.address
@@ -79,6 +123,19 @@ it('fits automatic cards around stored positions and reveals a hidden destinatio
   expect(view[1]!.placement).toEqual(placement)
   expect(arrange(cards, layout, 2, cardKey(hidden))).toHaveLength(3)
   expect(layout.items[1]!.placement.hidden).toBe(true)
+})
+
+it('retains the moved launch card across receipts without borrowing placements from another run', () => {
+  const initial = collectCards([], [project], [start]).cards
+  const address = initial[0]!.address
+  const placement = { x: 37, y: 64, width: 318, height: 252, hidden: false }
+  const layout = { revision: 4, items: [{ address, placement }] }
+  const [launch] = arrange(initial, layout, 2)
+  const [finished] = arrange(collectCards([], [project], entries).cards, layout, 2)
+  expect(finished).toMatchObject({ id: launch!.id, placement, address, card: { address: { commitId: checked.commitId } } })
+  const fresh = { ...checked, target: { ...target, runId: 'run-2' } }
+  expect(arrange(collectCards([], [project], [fresh]).cards, layout, 2)[0]!.previous).toBeNull()
+  expect(arrange(collectCards([], [project], [checked]).cards, layout, 2)[0]!.previous).toBeNull()
 })
 
 let root: Root
@@ -103,7 +160,10 @@ afterEach(() => {
 afterAll(async () => { await page.current?.dispose() })
 
 function open(request?: CanvasTarget, failed = false, tracking?: { current: Partial<EidolonTrainingRunDetail> }) {
-  const publication = { current: project, stamp: 32, examples: false, loading: new Set<string>() }
+  const publication = {
+    current: project, stamp: 32, examples: false, loading: new Set<string>(), other: [] as ArtifactOccurrence[],
+    reports: [] as PlaygroundVersion[], layout: { revision: 3, items: [] } as BoardLayout,
+  }
   const appendFeedback = vi.fn(async (_draft: object) => 'added')
   const fromMessage = request && 'occurrence' in request && request.error ? request.occurrence : undefined
   const save = vi.fn(async (_input: LayoutInput) => ({ state: 'ready', revision: 4 }))
@@ -111,14 +171,16 @@ function open(request?: CanvasTarget, failed = false, tracking?: { current: Part
   const draft = vi.fn(() => 'duplicate')
   const read = vi.fn((address: string) => {
     if (address.startsWith('dsh-resource://eidolon-projects/')) return { state: 'ready', workspaceId: 'w', projects: [publication.current] }
-    if (address.startsWith('dsh-resource://eidolon-board/')) return { state: 'ready', artifactSeq: publication.stamp, versions: [], layout: { revision: 3, items: [] } }
+    if (address.startsWith('dsh-resource://eidolon-board/')) return { state: 'ready', artifactSeq: publication.stamp, versions: [], layout: publication.layout }
     if (address.startsWith('dsh-resource://eidolon-history/')) return { state: 'ready', versions: [
+      ...publication.reports,
       ...!tracking ? [{ kind: 'evaluation', runId: 'run-1', version: 1, commitId: test.commitId }] : [],
       ...!tracking || tracking.current.status === 'done' ? [{ kind: 'end', runId: 'run-1', status: 'done', commitId: done.commitId }] : [],
       { kind: 'run', runId: 'run-1', version: 1, commitId: start.commitId },
     ] }
     if (address.startsWith('dsh-resource://eidolon-artifacts/')) {
-      if (tracking) return { state: 'ready', occurrences: fromMessage ? [fromMessage, start] : [start], more: false }
+      if (publication.reports.length) return { state: 'ready', occurrences: [submittedReport], more: false }
+      if (tracking) return { state: 'ready', occurrences: fromMessage ? [fromMessage, start] : [...publication.other, start], more: false }
       return failed ? { state: 'unavailable' } : { state: 'ready', occurrences: fromMessage ? [fromMessage, ...entries] : entries, more: false }
     }
     if (address.startsWith('dsh-resource://eidolon-training-errors/')) {
@@ -130,6 +192,17 @@ function open(request?: CanvasTarget, failed = false, tracking?: { current: Part
         { row: 53, input: 'Other record', right: 'Negative', model: 'Positive' },
       ] }
       return { state: 'ready', offset: 0, total: 0, rows: [] }
+    }
+    if (publication.reports.length) {
+      const finished = address.endsWith('/' + receipt.commitId)
+      return { state: 'empty', plan: { projectId: project.projectId, revision: 1, goal: 'Evaluate', items: [{
+        id: reportItem, version: 1, title: 'Baseline', question: 'Which records differ?', criteria: 'Exact',
+        files: [], missing: [], dependsOn: [], unit: 'row', selected: true, deliverable: 'baseline', run: launch.runId,
+        status: finished ? 'done' : 'pending', report: finished ? {
+          run: launch.runId, rows: 16000, kept: 16000, compared: 16000, correct: 11852, wrong: 4148,
+          duplicates: 0, missing: 0, conflicts: 0, reloaded: true, volume: 'volume', path: 'data', digest: 'digest',
+        } : undefined,
+      }] } }
     }
     const submitted = address.includes(start.commitId)
     return {
@@ -162,6 +235,155 @@ function click(scope: ParentNode, label: string) {
   if (!button) throw new Error('Missing button ' + label)
   act(() => { button.click() })
 }
+
+it('shows a completed baseline in the open detail and card without a second tool call and preserves the launch record', async () => {
+  const { render, publication, reveal, save } = open()
+  publication.reports = [launch]
+  render()
+  click(container, zh.canvasDetail)
+  expect(container.textContent).toContain(zh.pendingWork)
+  publication.reports = [receipt, launch]
+  publication.current = { ...project, revision: project.revision + 1 }
+  render()
+  expect(container.textContent).toContain('4,148 / 16,000')
+  click(container, zh.canvasOriginal)
+  expect(container.textContent).toContain(zh.pendingWork)
+  expect(container.textContent).not.toContain('4,148')
+  click(container, zh.canvasFinished)
+  expect(container.textContent).toContain('4,148 / 16,000')
+  click(container, zh.canvasBack)
+  expect(container.querySelectorAll('article')).toHaveLength(1)
+  expect(container.textContent).toContain('4148')
+  expect(container.textContent).toContain('25.9%')
+  await act(async () => { click(container, zh.canvasReveal) })
+  expect(reveal).toHaveBeenCalledWith(submittedReport, 'report', expect.any(AbortSignal))
+  expect(save).not.toHaveBeenCalled()
+})
+
+it.each([380, 740])('reads nearby cards only and locates a live run among 17 cards at %i px', width => {
+  vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(width)
+  type Change = { target: Element; isIntersecting: boolean }
+  const targets = new Set<Element>()
+  let intersect: (entries: Change[]) => void
+  vi.stubGlobal('IntersectionObserver', class {
+    constructor(notify: typeof intersect) { intersect = notify }
+    observe(element: Element) { targets.add(element) }
+    disconnect() { targets.clear() }
+  })
+  const tracking: { current: Partial<EidolonTrainingRunDetail> } = { current: { status: 'active', stage: 'training' } }
+  const { publication, render, read, save } = open(undefined, false, tracking)
+  publication.other = briefs
+  render()
+  const cards = [...container.querySelectorAll('article')]
+  const run = cards.at(-1)!
+  expect(cards).toHaveLength(17)
+  expect(targets.size).toBe(17)
+  const reads = () => read.mock.calls.filter(([address]) => address.includes('eidolon-training/'))
+  expect(reads()).toHaveLength(0)
+  act(() => { intersect([{ target: cards[0]!, isIntersecting: true }]) })
+  expect(reads()).toHaveLength(1)
+  const narrow = width < 390
+  expect(run.dataset.list).toBe(String(narrow))
+  if (!narrow) {
+    click(container, zh.canvasFit)
+    expect(run.dataset.overview).toBe('true')
+    expect(parseFloat(run.parentElement!.style.width)).toBeCloseTo(width)
+    expect(parseFloat(run.parentElement!.style.height)).toBeLessThanOrEqual(780)
+    click(run, zh.canvasInto)
+    expect(document.activeElement).toBe(run)
+    expect(run.style.transform).toContain('scale(1)')
+    expect(run.dataset.overview).toBe('false')
+    click(container, zh.canvasFit)
+  }
+  click(container, zh.canvasLocateRun)
+  expect(document.activeElement).toBe(run)
+  expect(run.getAttribute('data-selected')).toBe('true')
+  if (!narrow) expect(run.style.transform).toContain('scale(1)')
+  click(container, narrow ? zh.canvasMap : zh.canvasList)
+  expect(run.dataset.list).toBe(String(!narrow))
+  expect(document.activeElement).toBe(run)
+  act(() => { intersect([{ target: run, isIntersecting: false }]) })
+  const points = [{ step: 1, loss: 8 }, { step: 40, loss: 0.85 }]
+  tracking.current = { ...tracking.current, curve: { total: 1200, points } }
+  render()
+  expect(run.textContent).toContain('第 40 / 1200 步')
+  const handle = cards[0]!.querySelector('button')!
+  act(() => { handle.focus() })
+  tracking.current = { ...tracking.current, curve: { total: 1200, points: [...points, { step: 64, loss: 0.1 }] } }
+  render()
+  expect(document.activeElement).toBe(handle)
+  expect(run.textContent).not.toContain('第 64 / 1200 步')
+  click(container, zh.canvasLocateRun)
+  expect(run.textContent).toContain('第 64 / 1200 步')
+  click(run, zh.canvasDetail)
+  click(container, zh.canvasBack)
+  const restored = container.querySelector('article[data-selected="true"]')!
+  expect(restored.getAttribute('data-list')).toBe(String(!narrow))
+  expect(restored.textContent).toContain('第 64 / 1200 步')
+  expect(save).not.toHaveBeenCalled()
+})
+
+it('keeps a visible selected card in view on responsive reflow without refocusing it or undoing a deliberate scroll', () => {
+  let measure: () => void
+  vi.stubGlobal('ResizeObserver', class {
+    constructor(callback: () => void) { measure = callback }
+    observe() {}
+    disconnect() {}
+  })
+  const { render, publication, save } = open(undefined, false, { current: { status: 'active' } })
+  publication.other = briefs
+  render()
+  click(container, zh.canvasLocateRun)
+  const run = container.querySelector('article[data-selected="true"]')!
+  const scroll = vi.spyOn(run, 'scrollIntoView').mockClear()
+  const geometry = vi.spyOn(run, 'getBoundingClientRect').mockReturnValue(new DOMRect(180, 148, 318, 252))
+  const chat = document.createElement('textarea')
+  container.append(chat)
+  chat.focus()
+  const width = vi.spyOn(Element.prototype, 'clientWidth', 'get')
+  for (const [index, value] of [340, 740, 1240].entries()) {
+    width.mockReturnValue(value)
+    act(() => { measure() })
+    expect(run.getAttribute('data-list')).toBe(String(value === 340))
+    expect(scroll).toHaveBeenCalledTimes(index + 1)
+    expect(document.activeElement).toBe(chat)
+  }
+  geometry.mockReturnValue(new DOMRect(180, 1550, 318, 252))
+  width.mockReturnValue(370)
+  act(() => { measure() })
+  expect(scroll).toHaveBeenCalledTimes(3)
+  expect(save).not.toHaveBeenCalled()
+})
+
+it('keeps a manually positioned run and the existing column count while fitting the whole board', () => {
+  const { render, publication, save } = open(undefined, false, { current: { status: 'active' } })
+  publication.other = briefs
+  const { address } = collectCards([], [project], [start]).cards[0]!
+  publication.layout = { revision: 4, items: [{ address, placement: { x: 75, y: 120, width: 318, height: 252, hidden: false } }] }
+  render()
+  const run = [...container.querySelectorAll('article')].at(-1)!
+  const before = run.style.transform
+  click(container, zh.canvasFit)
+  const placed = arrange(collectCards([], [project], [...briefs, start]).cards, publication.layout, 2)
+  const bottom = Math.max(...placed.map(row => row.placement.y + row.placement.height))
+  expect(run.style.transform).toContain('scale(' + (780 - 2 * tile.gap) / bottom + ')')
+  click(run, zh.canvasInto)
+  expect(run.style.transform).toBe(before)
+  expect(save).not.toHaveBeenCalled()
+})
+
+it('does not recapture focus from Chat when the same requested source reloads', () => {
+  const { render, publication } = open({ sessionId, occurrence: start, kind: 'run' })
+  expect(document.activeElement?.tagName).toBe('ARTICLE')
+  const chat = document.createElement('textarea')
+  container.append(chat)
+  chat.focus()
+  publication.loading.add(artifactAddress(sessionId, [project], 1, start.resultSeq, publication.stamp))
+  render()
+  publication.loading.clear()
+  render()
+  expect(document.activeElement).toBe(chat)
+})
 
 it.each(['unlink', 'switch'])('preserves the selected row and focus through a new receipt until %s', reason => {
   const { publication, render, read, appendFeedback } = open()
@@ -237,6 +459,29 @@ it('keeps one live card and focus while receipts update, then shows the same mea
   expect(container.textContent).toContain('批次损失 0.16')
   expect(save).not.toHaveBeenCalled()
   expect(draft).not.toHaveBeenCalled()
+})
+
+it('inspects an actual optimizer step while new samples arrive and resumes following the latest loss', () => {
+  const points = [{ step: 1, loss: 5.7 }, { step: 53, loss: 0.45 }, { step: 99, loss: 0.53 }]
+  const tracking: { current: Partial<EidolonTrainingRunDetail> } = {
+    current: { status: 'active', stage: 'training', curve: { total: 1528, points } },
+  }
+  const { render, save } = open(undefined, false, tracking)
+  click(container, zh.canvasDetail)
+  const slider = container.querySelector<HTMLInputElement>('input[type=range]')!
+  expect(slider.getAttribute('aria-valuetext')).toBe('第 99 / 1528 步 · 批次损失 0.53')
+  act(() => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(slider, '1')
+    slider.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+  expect(slider.getAttribute('aria-valuetext')).toBe('第 53 / 1528 步 · 批次损失 0.45')
+  tracking.current = { ...tracking.current, curve: { total: 1528, points: [...points, { step: 166, loss: 0.32 }] } }
+  render()
+  expect(slider.max).toBe('3')
+  expect(slider.getAttribute('aria-valuetext')).toBe('第 53 / 1528 步 · 批次损失 0.45')
+  click(container, zh.trainingLatest)
+  expect(slider.getAttribute('aria-valuetext')).toBe('第 166 / 1528 步 · 批次损失 0.32')
+  expect(save).not.toHaveBeenCalled()
 })
 
 it('opens the completed self-test directly from one tracked run without a status turn', () => {

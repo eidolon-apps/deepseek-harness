@@ -128,6 +128,11 @@
   left: 0;
 }
 
+.card[data-list="true"] {
+  min-height: 252px;
+  flex-shrink: 0;
+}
+
 .card[data-selected="true"] {
   z-index: 1;
   border-color: var(--dsw-alias-state-business-primary);
@@ -290,6 +295,25 @@
   height: 36px;
 }
 
+.samples {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-block: 4px;
+}
+
+.samples input {
+  min-width: 0;
+  flex: 1;
+  accent-color: var(--dsw-alias-state-business-primary);
+}
+
+.cursor {
+  stroke: currentColor;
+  vector-effect: non-scaling-stroke;
+  stroke-dasharray: 2 2;
+}
+
 .series,
 .gridLine {
   fill: none;
@@ -327,18 +351,71 @@
 
 .tools {
   position: relative;
+  flex-wrap: wrap;
   padding: 10px 12px;
   min-height: 40px;
   border-top: 0.5px solid var(--dsw-alias-border-l3);
+}
+
+.tools .zoom {
+  position: static;
+  transform: none;
+}
+
+.card[data-overview="true"] {
+  font-size: 19px;
+  line-height: 24px;
+}
+
+.card[data-overview="true"] .handle {
+  font-size: 21px;
+  line-height: 26px;
+}
+
+.card[data-overview="true"] :is(.version, .context, .figures dt, .coordinates, .trend) {
+  font-size: 16px;
+  line-height: 21px;
+}
+
+.card[data-overview="true"] .content {
+  overflow: hidden;
+  gap: 6px;
+}
+
+.card[data-overview="true"] .figures dd {
+  font-size: 26px;
+  line-height: 30px;
+}
+
+.card .expand {
+  position: static;
+  color: var(--dsw-alias-link);
+  padding-inline: 6px;
+  font-size: 17px;
+  cursor: zoom-in;
+}
+
+.expand::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  border-radius: var(--dsw-radius-lg);
+}
+
+.expand:focus-visible::after {
+  outline: 3px solid var(--dsw-alias-state-business-primary);
+}
+
+@media (hover: hover) {
+  .card[data-overview="true"]:hover {
+    border-color: var(--dsw-alias-state-business-primary);
+  }
 }
 
 @container (width < 440px) {
   .tools {
     flex-wrap: wrap;
     padding: 8px;
-  }
-
-  .tools[data-list="false"] {
-    padding-bottom: 58px;
   }
 }

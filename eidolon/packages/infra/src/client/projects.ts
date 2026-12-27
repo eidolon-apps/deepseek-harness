@@ -121,13 +121,17 @@ export class SessionFeed<T extends { state: string }> {
     const unsubscribe = this.connection.subscribe(reset)
     this.retries.addEventListener(address, reset)
     try {
+      let generation = this.connection.getSnapshot()?.id
       while (!signal.aborted) {
         request = new AbortController()
         const reading = AbortSignal.any([request.signal, signal])
         const wake = new Promise<void>(resolve => { reading.addEventListener('abort', () => { resolve() }, { once: true }) })
-        if (!this.connection.getSnapshot()) {
+        const active = this.connection.getSnapshot()
+        if (!active || (generation !== undefined && generation !== active.id)) {
           yield { ok: true, value: { state: 'disconnected' } }
-        } else {
+        }
+        generation = active?.id
+        if (active && !reading.aborted) {
           let endedWithFailure = false
           try {
             for await (const frame of this.follow(sessionId, reading)) {
@@ -168,10 +172,17 @@ export function currentDirectory(ctx: Context, sessionId: SessionId): WorkspaceD
   if (status === 'live' && value && typeof value === 'object' && 'projects' in value) return value as WorkspaceDirectory
 }
 
+/** @param ctx - active directory scope. @param sessionId - editor owning this request.
+ * @param projectId - referenced project. @returns a live, non-archived link in this Session.
+ */
+export function currentLink(ctx: Context, sessionId: SessionId, projectId: PlaygroundProject['projectId']) {
+  return currentDirectory(ctx, sessionId)?.projects.find(row => row.projectId === projectId
+    && !row.archived && row.linkedSessionIds.includes(sessionId))
+}
+
 /** @returns whether the chat may still use this exact project revision for the current message. */
 export function writable(ctx: Context, sessionId: SessionId, project: Pick<PlaygroundProject, 'projectId' | 'revision'>): boolean {
-  return currentDirectory(ctx, sessionId)?.projects.some(row => row.projectId === project.projectId
-    && row.revision === project.revision && !row.archived && row.linkedSessionIds.includes(sessionId)) === true
+  return currentLink(ctx, sessionId, project.projectId)?.revision === project.revision
 }
 
 /** Only confirmed changes and explicit Session navigation leave the project browser. */

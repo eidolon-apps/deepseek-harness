@@ -9,13 +9,13 @@
  *   node eidolon/evals/live/run.mjs --projects --isolation
  *   node eidolon/evals/live/run.mjs --projects --reports --compute --resume "<closed SDK home>"
  *   node eidolon/evals/live/run.mjs --projects --gpu --compute
- *   node eidolon/evals/live/run.mjs --projects --gpu --compute --llm "<prepared UCI directory>"
- *   node eidolon/evals/live/run.mjs --projects --compute --llm "<prepared UCI directory>" --resume "<closed SDK home>"
+ *   node eidolon/evals/live/run.mjs --projects --gpu --compute --llm "<prepared reviews directory>"
+ *   node eidolon/evals/live/run.mjs --projects --compute --llm "<prepared reviews directory>" --resume "<closed SDK home>"
  *   node eidolon/evals/live/run.mjs --projects --resume "<stopped synthetic SDK home>" --compute
  *   node eidolon/evals/live/run.mjs --lose-receipt --reload --compute
  *   node eidolon/evals/live/run.mjs --cancel --compute
  *
- * --isolation adds a temporary third project and a second owner connection for conflicts and revocation.
+ * --isolation checks concurrent edits and revocation with a second owner, then forks the restored Session.
  * --projects creates two Playground projects across three SDK Sessions, explicitly sends the target on each
  * tool turn, and checks the same published history via a second Session after a real Host restart.
  * Without --compute the script checks Connect and writes the plan or measures the local constant baseline.
@@ -27,7 +27,7 @@
  * --gpu uses a CPU teacher, explicitly reviews synthetic examples, trains a small rank-three GPU adapter,
  * then reloads the weights and scores a sealed challenge in separate CPU functions. No model is deployed.
  * --llm requires the verified public reviews produced by llm/prepare.py. It approves each teacher review and
- * training request in the test adapter, fine-tunes two methods on one project split (15 min per method) and
+ * training request in the test adapter, fine-tunes two methods on one split (15 min for UCI, 30 for Amazon Polarity) and
  * reloads each checkpoint on a separate GPU worker. It never authorizes deployment or a human review claim.
  * --resume copies a closed SDK home under the new SDK installation and reuses its original working directory
  * for read-only access. Only resume your own test after its Host exits. With --llm the first run must already
@@ -185,6 +185,11 @@ async function projectSession(harness) {
   }
   const current = await inspect()
   console.log('Verified S2 target A, independent project B and S1 access to A', { revision: current.revision, decisions: current.history.length })
+  if (flags.isolation && current.history.length > 1) {
+    const fork = await fixture('fork')
+    assert(fork.inherited > 0 && fork.version === current.snapshot.project.version)
+    console.log('Checked inherited history, read-only brief and a separate unlinked board after a native fork')
+  }
   return sessions[1]
 }
 
@@ -209,7 +214,7 @@ async function host(test) {
         const { teacher, method, minutes = 5 } = proposals[version - 1]
         required = permission.tool === 'train_review'
           ? ['Allow student use', teacher.model, 'v' + version, 'disagreements', 'Training needs separate approval']
-          : ['Train version ' + version, (flags.llm ? 512 : 12000) + ' rows of tickets.csv', '1 GPU',
+          : ['Train version ' + version, (flags.llm ? reviews.rows : 12000) + ' rows of tickets.csv', '1 GPU',
             method.memory_gib + ' GiB', minutes + ' minutes', method.summary, account.workspace]
         if (flags.llm && permission.tool === 'train_review') required.push(teacher.inputSource, method.summary)
       }
@@ -260,9 +265,10 @@ async function waitFor(task, read, seconds = 300) {
 }
 
 const gpuProfile = flags.llm ? llm : gpu
-const proposals = flags.gpu || flags.llm
-  ? [gpuProfile.prepare({ root, project, plugin, eidolon, folder: flags.llm, recovering: Boolean(prior) })].flat()
-  : flags.reports ? [] : [undefined]
+const reviews = flags.llm ? llm.prepare({ root, project, plugin, eidolon, folder: flags.llm, recovering: Boolean(prior) }) : undefined
+const proposals = reviews?.proposals ?? []
+if (flags.gpu && !reviews) proposals.push(gpu.prepare({ root, project, plugin, eidolon }))
+if (!student && !flags.reports) proposals.push(undefined)
 if (!student && !resumeReports) {
   const rows = Array.from({ length: 200 }, (_, i) => i % 2 === 0 ? `printer jam ticket ${i},hardware` : `password reset request ${i},account`)
   writeFileSync(join(project, 'tickets.csv'), ['text,label', ...rows, ''].join('\n'))
@@ -319,7 +325,7 @@ for (const [index, proposal] of proposals.entries()) {
       assert.match(brief.open[0], /train_review/u)
       const review = await call('train_review', {
         version, decision: 'accept',
-        reason: flags.llm ? 'Scripted disagreement sampling on public UCI reviews. No human decision.' : 'Scripted review of synthetic examples for an isolated GPU test.',
+        reason: flags.llm ? 'Scripted disagreement sampling on public product reviews. No human decision.' : 'Scripted review of synthetic examples for an isolated GPU test.',
       }, true)
       assert.equal(review.trainingStarted, false)
       assert.equal(review.decision, 'accept')

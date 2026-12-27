@@ -1,6 +1,6 @@
 /** Local, owner-visible Playground versions and manual placements. No execution authority is portable. */
 import type { Branded } from '@deepseek-ai/dsh-brand'
-import type { SessionSeq } from '@deepseek-ai/dsh-session/types'
+import type { SessionLogOffset, SessionSeq } from '@deepseek-ai/dsh-session/types'
 import type { ArtifactCitation, ArtifactKind } from './artifacts.ts'
 import type { Exploration, ExplorationAssessment } from './exploration.ts'
 import type { EidolonTrainingTarget, EidolonWorkId, PlaygroundFailure, PlaygroundProjectId, PlaygroundSession } from './training.ts'
@@ -85,6 +85,8 @@ export interface BoardLayout {
 export type BoardSnapshot = PlaygroundFailure | {
   readonly state: 'ready'
   readonly versions: readonly SavedProposal[]
+  /** Results below this native fork offset belong to Chat history only. */
+  readonly inheritedEventCount?: SessionLogOffset
   readonly artifactSeq?: SessionSeq
   readonly layout: BoardLayout | null
 }

@@ -95,7 +95,7 @@ function followTraining(ctx: Context): void {
 function register(ctx: Context, connection: ConnectionHandle): void {
   const board = registerCanvas(ctx, connection)
   const source = new TrainingResources(ctx.remote.eidolonTraining, connection.generation)
-  const defaults = new ProjectDefaults(ctx)
+  const defaults = new ProjectDefaults(ctx, connection.generation)
   const exploration = new ExplorationDrafts(ctx, connection.generation)
   ctx.effect(() => defaults.register(), 'eidolon: single linked project')
   const directory = new ProjectDirectory(ctx.remote.eidolonTraining, connection.generation)
@@ -131,9 +131,9 @@ function register(ctx: Context, connection: ConnectionHandle): void {
   }, TrainingTitle)), 'eidolon: training title')
   ctx.inject(['uiConversation', 'sidebarRight', 'slots'], scope => {
     const sidebar = scope.sidebarRight
-    scope.effect(() => scope.inputTriggers.registerSource(errorSource(scope)), 'eidolon: self-test reference serializer')
-    scope.effect(() => scope.inputTriggers.registerSource(projectSource(scope)), 'eidolon: project reference serializer')
-    scope.effect(() => scope.inputTriggers.registerSource(proposalSource(scope)), 'eidolon: proposal reference serializer')
+    scope.effect(() => scope.inputTriggers.registerSource(errorSource(scope, connection.generation)), 'eidolon: self-test reference serializer')
+    scope.effect(() => scope.inputTriggers.registerSource(projectSource(scope, connection.generation)), 'eidolon: project reference serializer')
+    scope.effect(() => scope.inputTriggers.registerSource(proposalSource(scope, connection.generation)), 'eidolon: proposal reference serializer')
     scope.effect(() => scope.uiConversation.events.register(revisionAction), 'eidolon: suggested revisions')
     scope.effect(() => scope.slots.inject('conversation.chat.node', () => scope.slots.register({
       name: 'conversation.chat.node', key: REVISION_NODE, locale: NS,

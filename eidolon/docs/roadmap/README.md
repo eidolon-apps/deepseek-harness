@@ -14,7 +14,7 @@ In [current progress](../README.md#implementation), P0 through P3 cover foundati
 
 - [Monostate screens and video](#evidence)
 - [Ownership and dependencies](#stages)
-- [A0 through A3 observations](#observed)
+- [A0 through A4 observations](#observed)
 - [Acceptance for both entry points](#paths)
 - [One conversation from start to finish](#walkthrough)
 - [Release and rollback](#release)
@@ -51,7 +51,7 @@ Work on `eidolon_dev`, primarily in `eidolon/`. The coordinator owns [product se
 | A5 · C3 and further coverage | Run comparable trials and new scenario adaptation in parallel. Check sample units and scores for extraction, retrieval or temporal tasks. Stage [additional methods](../capabilities/README.md#methods), batch and service delivery | Keep inputs, counterexamples, reload and regression evidence for each combination. Verify batch retry. With separate authorization check private endpoint invocation, rollback and release. Extend C4 coverage per scenario |
 
 <a id="observed"></a>
-### A0 through A3 observations
+### A0 through A4 observations
 
 | Path | Observations and limits |
 | --- | --- |
@@ -70,8 +70,15 @@ Work on `eidolon_dev`, primarily in `eidolon/`. The coordinator owns [product se
 | Questions and navigation | Selected source record 177 from six LoRA self-test errors. Previewed identifiers alone and explicitly included excerpts. The discussion turn called no tools. After v2 trained, the link still opened the original v1 row and returned to its question. Both the launch message and the latest run opened self-test results. Independent evaluation exposed only aggregates. At 390 pixels, checked return to chat, opening the original row and leaving full screen on draft insertion. Desktop checks included Chinese, English and dark mode |
 | Agent suggestion and conflicting edits | Saved a locked DPO plan and asked to change to SFT. One suggestion call produced a preview. Cancel saved nothing. Confirming the locked change produced v2. With two editors, the first saved v3 and the other kept its input with a conflict notice. The sent link still opened v2 and returned to the original request. Proposal versions and brief versions are independent |
 | [Two-client check](../../evals/live/projects.mjs) | Two DSH clients on one connection checked four links between A, B and three sessions. A temporary project C covered conflicting edits, placement, retries and unlinking while retaining another session's read access. Site account permissions were unchanged |
+| Forks and drafts | Two SDK clients checked a native fork after restart. The authorized parent brief opened read-only. Links, layout and proposals stayed in the parent. Leaving the workspace revoked access. Component tests cover changed connections, revocation, restored plain drafts and both excerpt formats. No live account switch was made |
+| [Larger sample](../../README.md) | Selected 16,000 distinct, balanced public short reviews from Amazon Polarity. The rules report and teacher used identical inputs. Sealed 1,000 disjoint test records. Qwen2.5-1.5B-Instruct on an Infra RTX 4090 labeled the inputs without seeing their original polarity. It disagreed on 861 records |
+| Report only | In Chrome, linked an empty session to one project and requested only a comparison of existing rules and original polarity. Infra kept 16,000 rows and found 4,148 errors. No student training started in that project. On reopen a launch-only message left the report card pending. The card now checks for the original run’s completion |
+| Larger training run | Another workspace requested LoRA in chat. A test agent separately approved label use, single-GPU training and independent evaluation. Of 11,173 training records, 614 disagreed. Three samples included two disagreements. Qwen2.5-0.5B-Instruct used rank 8, batch 8, learning rate 0.0001 and two epochs. Training and internal acceptance took 464 seconds. Against teacher labels it missed 66/2,390 self-test records and 91/2,437 internal records, an internal error rate of 3.7% below the 10% limit |
+| Live curve and multiple cards | Fifteen distinct progress readings on one run card matched the final series. At 30, 121, 347 and 407 seconds, the browser showed steps 46, 676, 2,341 and 2,794 respectively. The run retained 64 samples. A selection at step 46 remained in place while the worker reached step 1,081. During training, 13 separate proposals and four results made 17 cards in the same session. Acceptance and independent evaluation brought the total to 19. No proposal was executed |
+| Independent reload and regression | Identical weights reproduced 2,437 internal predictions. On 1,000 sealed reviews with original polarities, total errors fell from 257 to 50. False positives on 500 negatives increased from 32 to 40 within the prior limit of 50. This sample alone cannot establish readiness for release. The report, teacher, training and verification receipts showed stopped with zero active tasks. Nothing was deployed |
+| Reopening and following up across pages in Chrome | The updated UI reopened the original run. The report showed 4,148/16,000. Fitting four columns at 52% kept all 19 cards visible on desktop. The selected training card stayed in view at 390 pixels and back on desktop. A draft included previewed excerpts from self-test errors on different pages, source rows 82 and 2,878. After a reload the agent sent the question and the model explained the irony and contrast. Each reference opened its own row and the canvas returned to the same question. No retraining took place |
 
-**Next.** Check 17 cards, collapsed and paginated history, forks, site changes, draft excerpts during revocation and incremental curves on a longer job. Continue verifying the materials and site capabilities required by each plan.
+**Next.** Continue A4 with browser checks of paginated history, site changes during revocation and recovery of interrupted training. Review critical false positives before expanding the comparison. A5 separately tests trials under equal conditions, batch processing and private endpoint rollback.
 
 ### A2 interactions and A3 integration checks
 

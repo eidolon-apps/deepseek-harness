@@ -39,7 +39,7 @@ function Trend({ t, label, baseline, candidate }: Copy & { label: string; baseli
   </div>
 }
 
-type Reading = Copy & { card: ResultCard; sessionId: SessionId; directory: string; useResource: UseResource; review?: () => void }
+type Reading = Copy & { card: ResultCard; sessionId: SessionId; directory: string; useResource: UseResource; review?: (() => void) | undefined }
 
 type RunReading = { run: EidolonTrainingRunDetail; value: Extract<Content, { state: 'ready' }> }
 
@@ -104,11 +104,22 @@ function Summary({ card, value, t, ...read }: Reading & { value: Content }) {
     const item = value.plan?.items.find(row => row.id === itemId && row.version === version)
     if (!item) return <span>{t('noReport')}</span>
     const { report } = item
-    return <>
-      <div className={css.summary}>{item.title}</div>
-      {report ? <Figures cells={[[t('canvasRows'), report.rows], [t('canvasKept'), report.kept], [t('canvasConflicts'), report.conflicts]]} />
-        : <span>{t(item.status === 'failed' ? 'runFailed' : item.status)}</span>}
-    </>
+    if (!report) {
+      let state = t('pendingWork')
+      if (item.status === 'failed') state = t('runFailed')
+      else if (item.status !== 'pending') state = t(item.status)
+      return <><div className={css.summary}>{item.title}</div><span>{state}</span></>
+    }
+    const { compared, wrong } = report
+    let cells: [string, string | number][]
+    if (compared !== undefined && wrong !== undefined) {
+      const rate = new Intl.NumberFormat(t('numberLocale'), { style: 'percent', maximumSignificantDigits: 3 })
+      cells = [[t('canvasCompare'), compared], [t('learningCompare'), wrong],
+        [t('wrong'), compared ? rate.format(wrong / compared) : t('unmeasured')]]
+    } else {
+      cells = [[t('canvasRows'), report.rows], [t('canvasKept'), report.kept], [t('canvasConflicts'), report.conflicts]]
+    }
+    return <><div className={css.summary}>{item.title}</div><Figures cells={cells} /></>
   }
   if (value.state !== 'ready') return null
   const { project, selected: run, learning } = value
@@ -175,18 +186,19 @@ function Summary({ card, value, t, ...read }: Reading & { value: Content }) {
  * @param props - confirmed source, Session resource reader and local draft actions.
  * @returns a versioned summary and actions with no direct submission capability.
  */
-export function CanvasResult({ card, title, sessionId, directory, useResource, t, prepareDraft, beginExploration, detail, reveal, refresh }:
+export function CanvasResult({ card, completion, overview, title, sessionId, directory, useResource, t, prepareDraft, beginExploration, detail, reveal, refresh }:
   Copy & ExplorationAction & {
-    card: ResultCard; title: string; sessionId: SessionId; directory: string; useResource: UseResource
+    card: ResultCard; completion: string | undefined; overview: boolean; title: string; sessionId: SessionId; directory: string; useResource: UseResource
     prepareDraft: PrepareDraft; detail(requested?: 'evaluation'): void; reveal(): void; refresh(address: string): void
   }) {
   const { project, occurrence, address: { commitId, projectId, kind, version } } = card
   const { target } = occurrence
-  const address = trainingAddress(sessionId, directory, target, { ...project, commitId })
+  const address = trainingAddress(sessionId, directory, target, { ...project, commitId: completion ?? commitId })
   const { status, value } = useResource<'eidolon-training'>(address)
   const [draft, report] = useState<ReturnType<PrepareDraft>>()
   if (status === 'loading') return <div className={css.content} role="status">{t('loading')}</div>
   if (status !== 'live' || (value?.state !== 'ready' && value?.state !== 'empty') || !matchesTarget(target, value)) {
+    if (overview) return <span className={css.content}>{t('canvasMissing')}</span>
     return <div className={css.content}>
       <FailureNotice message={t('canvasMissing')} retryLabel={t('retry')} onRetry={() => { refresh(address) }} />
       <Button size="sm" onClick={reveal}>{t('canvasReveal')}</Button>
@@ -202,15 +214,16 @@ export function CanvasResult({ card, title, sessionId, directory, useResource, t
   return <>
     <div className={css.content}>
       <span className={css.context}>{project.title}{target.runId && ' · ' + target.runId}</span>
-      <Summary t={t} review={() => detail('evaluation')} card={card} value={value} sessionId={sessionId} directory={directory} useResource={useResource} />
-      <DraftReview t={t} draft={draft} report={report} />
+      <Summary t={t} review={overview ? undefined : () => detail('evaluation')} card={card} value={value}
+        sessionId={sessionId} directory={directory} useResource={useResource} />
+      {!overview && <DraftReview t={t} draft={draft} report={report} />}
     </div>
-    <div className={css.footer}>
+    {!overview && <div className={css.footer}>
       <Button size="sm" variant="outline" onClick={() => detail()}>{t('canvasDetail')}</Button>
       <Button size="sm" onClick={reveal}>{t('canvasReveal')}</Button>
       <Button size="sm" icon={<IconQuoteOutlineRegular size={14} />} onClick={cite}>{t('canvasQuote')}</Button>
       {(kind === 'plan' || kind === 'run' || kind === 'evaluation' || kind === 'brief') && <ProposalFromSource t={t} source={{ projectId, commitId, target }}
         goal={goal} prepareDraft={prepareDraft} beginExploration={beginExploration} />}
-    </div>
+    </div>}
   </>
 }

@@ -69,8 +69,10 @@ DSH 只有在根目录执行过 `pnpm install` 和 `pnpm run build` 之后才能
 
 可选的[评论实验](evals/live/llm/prepare.py)使用 Kotzias, D. (2015) 的 [Sentiment Labelled Sentences](https://doi.org/10.24432/C57604)，由 UCI Machine Learning Repository 按 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) 提供。使用 UCI 原始压缩包。脚本整理空白字符、去除重复文本，按正负类等量抽取 512 条 Amazon 商品评论供教师标注，另留 100 条 Yelp 餐饮评论独立复测。教师看不到已有标注。复测使用固定关键词规则作对照，50 条负面评论中最多允许 5 条误判为正面。
 
+大样本联调用 [Amazon Polarity 固定版本](https://huggingface.co/datasets/mteb/amazon_polarity/tree/ec149c1fe36043668a50804214d4597804001f6f)。在仓库外的同一来源目录保存 `train.jsonl` 的前 112 MiB 和 `test.jsonl` 的前 5 MiB，文件名不变。脚本核对两段字节的摘要，只用完整记录，筛选 80 到 182 个字符的可打印 ASCII 短评，排除疑似联系方式，去重并平衡正负类。训练来源 16,000 条，原测试分区另封存 1,000 条且不与训练来源重合。500 条差评中最多允许 50 条误判为好评。此样本用于检查系统行为，不代表完整语料分布。
+
 1. 使用已连接的 `eidolon` 命令，将 `PLUGIN` 指向已安装的插件目录。缺少权重时按[预训练语言模型](packages/infra/README.zh.md#pretrained-language-models)准备。教师为 `Qwen/Qwen2.5-1.5B-Instruct`，版本 `989aa7980e4cf806f80c7fef2b1adb7bc71aa306`。学生为 `Qwen/Qwen2.5-0.5B-Instruct`，版本 `7ae557604adf67be50417f59c2c2f167def9a775`。
-2. 运行 `eidolon python eidolon/evals/live/llm/prepare.py <uci.zip> "$PLUGIN" <新建的私有目录>`，封存复测材料并在 GPU 上运行教师。输出文件一起保存在仓库外。
+2. 运行 `eidolon python eidolon/evals/live/llm/prepare.py <原始压缩包或来源目录> "$PLUGIN" <新私有目录>`，封存复测材料并在 GPU 上运行教师。要单独核对大样本规则基线，运行 `python3.13 eidolon/evals/live/llm/prepare.py --report <来源目录> <新建的评测表路径>`。评测表的 `label` 是原极性，`baseline` 是规则判断。训练表的 `label` 是教师建议，`current` 是原极性。输出放在仓库外。
 3. 运行 `node eidolon/evals/live/run.mjs --projects --compute --gpu --llm <准备好的目录>`。适配器为两种方法分别确认标注用途和训练。核对数据分区一致、运行回执独立、权重只读重载、独立评分和应用停机。脚本确认不能用作人工审核或发布授权。
 
 第一版复测完成、第二版提交后若跟踪中断，关闭隔离的 SDK 主机并保留原项目目录。运行 `node eidolon/evals/live/run.mjs --projects --compute --llm <准备好的目录> --resume <原测试目录>`。脚本核对原始文件，使用独立的项目数据库副本，续查第二次调用、确认资源释放并执行独立推理和评分。恢复流程不能批准新的训练。

@@ -21,6 +21,42 @@ export async function projectStep(ctx, request) {
       const { legacyStep } = await import('../replay/legacy.mjs')
       return await legacyStep(ctx, invoke, request)
     }
+    if (request.action === 'fork') {
+      assert.equal(request.isolation, 'verified')
+      const projectId = request.a
+      const parent = { sessionId: second, projectId }
+      const { page } = await board('artifacts', parent)
+      const brief = page.entries.find(item => item.kinds.includes('brief'))
+      assert(brief)
+      const initial = await board('board', { sessionId: second })
+      const source = ctx.get('sessions').get(second).readonlyView()
+      const sessionId = 'session-' + randomUUID()
+      const data = await source.fork(sessionId, { at: source.seq - 1 })
+      assert(data.inheritedEventCount > brief.resultSeq)
+      await ctx.get('agents').createFromData(data)
+      const workspace = ctx.get('workspaceRegistry').resolveBySession(second)
+      await workspace.attachSession(sessionId)
+      const child = { sessionId }
+      const result = await board('board', child)
+      assert.equal(result.inheritedEventCount, data.inheritedEventCount)
+      assert.deepEqual(result.versions, [])
+      assert.deepEqual(result.layout, { revision: 0, items: [] })
+      assert.equal(result.artifactSeq, undefined)
+      const { workspaceId, projects } = await invoke('projects', child)
+      assert.equal(workspaceId, request.workspaceId)
+      assert(projects.every(row => !row.linkedSessionIds.includes(sessionId)))
+      await board('artifacts', { sessionId, projectId }, ['forbidden'])
+      const version = { projectId, commitId: brief.commitId }
+      await board('preview', { sessionId, source: version, choices: { method: 'sft' } }, ['forbidden'])
+      const original = await invoke('snapshot', { ...parent, ...version })
+      assert.equal(original.project.version, brief.target.version)
+      assert.deepEqual(await invoke('snapshot', { sessionId, ...version }), original)
+      await workspace.detachSession(sessionId)
+      await board('board', child, ['unassigned'])
+      await invoke('snapshot', { sessionId, ...version }, ['unavailable'])
+      assert.deepEqual(await board('board', { sessionId: second }), initial)
+      return { inherited: data.inheritedEventCount, version: brief.target.version }
+    }
     if (request.action === 'prepare') {
       const registry = ctx.get('workspaceRegistry')
       const workspace = await registry.create(process.cwd(), request.reviews ? '公开评论评测' : 'Synthetic project evaluation')

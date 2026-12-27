@@ -124,7 +124,11 @@ In the Web or Desktop session side pane, select **+** and open **Playground**. T
 
 Open a result in chat to see its version. Choose **Show in chat** to find the message quoting or producing it. Open **Details** for its brief, run or evaluation. Internal acceptance and independent retest have separate cards. The combined verdict covers all limits. A copied or replaced project cannot open a same-named run through the original link.
 
+Use **Find training run** to bring a run into view. Choose a run when several are available. A completed report can be recovered from a published result for the same task, version and run. **View original record** shows its submission state.
+
 Choose **Quote** or **Add to draft** on a plan. Review the preview, add it to the composer, write your question and send it. References preserve an explicitly selected project and otherwise default to discussion. A reference keeps its version when you edit the plan. Discussion asks the model to use the summary. DSH permissions still govern general tools. To reload after training, ask to continue the retest in the same Session, check the project and approve the request separately.
+
+Fresh input can use the only active linked project by default. A restored plain draft in a linked session needs a project choice or discussion only. After a connection change or loss of access, recheck the source or remove invalid references before sending the remaining content. Forks do not inherit project links, layout or execution approvals.
 
 Choose **View sample excerpts** on the latest brief of a linked project to compare teacher and reference labels. The pane requests up to three training excerpts only when expanded. Recheck the source if the link is revoked, the project revision changes or the original table cannot be verified. Viewing excerpts leaves them out of the conversation and grants no permission to use the labels.
 
@@ -135,6 +139,8 @@ Select errors and enter a question. **Draft preview** identifies the brief versi
 Use **Refresh** to reread the summary. The visible tab also refreshes on reconnection and training job changes in this Session. **No live progress** means the Host cannot confirm whether the run ended. Reading never starts or resumes training. **×** stops tab updates and leaves jobs and approvals unchanged.
 
 The training card shows confirmed stages. Measured steps and batch cross-entropy appear when reported by the program. A short job may first show samples during acceptance. Use acceptance and independent evaluation to judge quality. A falling loss does not establish acceptance.
+
+In the experiment details, use the sample slider to inspect an earlier step. The selection stays in place when samples arrive. Return to the latest step to resume following. The plot shows batch cross-entropy against optimizer steps with up to 64 samples.
 
 Custom clients call `eidolonTraining.projects({ sessionId })` with the bound session. Use `manageProject` for explicit creation or changes to that session’s links, `followProjects` to observe directory changes and `history` to list published versions. Pass session and project IDs to `snapshot` with an optional historical `commitId`. Include the original project identity when querying old runs. Denied requests expose no project content.
 
@@ -150,7 +156,8 @@ Owner clients can check choices with `eidolonBoard.preview` in a bound main Sess
 | Project names, linked session IDs, goals and methods as written, versions, row counts, resource limits, run status and aggregate metrics | Authenticated DSH owner client, possibly on another device | Subscribing to projects or inspecting authorized details. Local files also require a verified working directory |
 | Plan text, task versions, selections, file names, column names, report counts, digests and Infra artifact locations | The same owner’s client | When the tab reads a plan or report |
 | Self-test error count, record numbers, input, reference, prediction and optional confidence. Long text is truncated | Clients of the same owner | Viewing errors or checking selected pages before adding or sending |
-| Brief version, run, record numbers, question and any selected excerpts, references and predictions | Local DSH draft, then the session log and chat model on send | Removing a draft reference leaves sent messages intact |
+| Brief version, run, record numbers and question. For selected excerpts a new reference stores only source details and a content digest. Plain text copies omit excerpts | Local DSH draft | When adding a reference. It can be removed. Older drafts may retain excerpts and existing messages are unaffected |
+| Question, record numbers and explicitly selected input excerpts, references and model predictions | Chat model configured in DSH and session log | Sending rechecks the original records. A mismatch preserves the draft. Browsers without digest support can send numbers alone |
 | Texts, instructions and allowed labels for the language model, or texts and labeled examples for the seed classifier | Connected Eidolon Infra workspace | When running the selected teacher. The reference column and held-out materials stay out of the teacher request |
 | Training excerpts with teacher and reference labels | DSH approval clients that receive localized prompts | During a review. The approval reason in the session records a summary and row IDs. Protect the local table and verification file like the original material |
 | Sample row numbers and excerpts of training inputs and both labels | Authenticated owner client | When expanding the sample in the side pane. Collapsing it hides the excerpts |

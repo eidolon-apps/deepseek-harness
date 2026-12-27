@@ -1,13 +1,14 @@
 /** Project targets use the native draft reference codec. The display title never enters a model request. */
 import type { Context } from '@deepseek-ai/cordis'
+import type { ConnectionGenerationState } from '@deepseek-ai/dsh-client-connection/client'
 import type { ReferenceInsert, UserTextNodeProps, UserTextRule } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type { InputTriggerSource } from '@deepseek-ai/dsh-client-ui-input-trigger/client'
 import { Tag } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { parseProjectTarget, projectReference } from '../shared/project-target.ts'
 import type { PlaygroundProject } from '../shared/training.ts'
-import { currentBinding } from './binding.ts'
-import { directoryAddress } from './projects.ts'
+import { draftSubmission } from './binding.ts'
+import { directoryAddress, writable } from './projects.ts'
 import { en, NS, zh } from './locales.ts'
 
 /** Name shared by the DSH trigger registry and the sent-message rule. */
@@ -28,9 +29,10 @@ export function projectChip(project: PlaygroundProject): ReferenceInsert {
 /**
  * Only a visible, linked and current project may be serialized by this Session.
  * @param ctx - client services that recheck the active binding and its live directory.
+ * @param connection - generation that owns the Remote read.
  * @returns the codec for references selected through Playground, without an extra suggestion menu.
  */
-export function projectSource(ctx: Context): InputTriggerSource {
+export function projectSource(ctx: Context, connection: ConnectionGenerationState): InputTriggerSource {
   const t = ctx.locale.bind(NS)
   return {
     name: SOURCE,
@@ -41,17 +43,16 @@ export function projectSource(ctx: Context): InputTriggerSource {
       clipboardText: ref => ref,
       async serialize(ref, signal) {
         const fail = () => new Error(t('targetExpired'))
-        const sessionId = ctx.sidebarRight.mounted.getSnapshot()
-        const binding = sessionId && currentBinding(ctx, sessionId)
-        const editor = binding && binding.ctx.get('conversation')?.input.for(binding.ctx)
-        if (!sessionId || !binding || !editor) throw fail()
+        const attempt = draftSubmission(ctx, connection, signal)
+        if (!attempt) throw fail()
+        const { sessionId, before } = attempt
         const result = await ctx.remote.eidolonTraining.projects({ sessionId }, signal)
-        if (signal.aborted || !result.ok || result.value.state !== 'ready' || binding !== currentBinding(ctx, sessionId)) throw fail()
+        if (!attempt.current() || !result.ok || result.value.state !== 'ready') throw fail()
         const project = result.value.projects.find(row =>
           !row.archived && row.linkedSessionIds.includes(sessionId) && projectReference(row) === ref)
-        const { draft, occurrences } = editor.state.getSnapshot()
+        const { draft, occurrences } = before
         const target = parseProjectTarget(draft)
-        if (!project || target?.id !== project.projectId || target.revision !== project.revision) throw fail()
+        if (!project || !writable(ctx, sessionId, project) || target?.id !== project.projectId || target.revision !== project.revision) throw fail()
         const chip = projectChip(project)
         if (!occurrences.some(row => row.source === SOURCE && row.ref === ref && row.clipboardText === ref
           && row.offset === target.start && row.label === chip.label)) throw fail()

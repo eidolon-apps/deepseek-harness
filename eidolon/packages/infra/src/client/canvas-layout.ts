@@ -1,7 +1,7 @@
 /** Stable card identities and automatic flow. Viewport settings never enter saved layouts. */
 import type { ArtifactKind, ArtifactOccurrence } from '../shared/artifacts.ts'
 import type { BoardLayout, CardAddress, Placement, ProjectCard, SavedProposal } from '../shared/board.ts'
-import type { PlaygroundProject } from '../shared/training.ts'
+import type { PlaygroundHistory, PlaygroundProject } from '../shared/training.ts'
 import type { CanvasTarget } from './target.ts'
 
 /** One card can originate in a tool call and also appear in later messages. */
@@ -21,6 +21,34 @@ export type Card = ResultCard | { type: 'proposal'; address: Extract<CardAddress
 export function cardKey(address: CardAddress): string {
   if (address.kind === 'proposal') return address.kind + ':' + address.versionId
   return [address.projectId, address.commitId, address.kind, address.version, address.runId, address.itemId].join(':')
+}
+
+/** @param card - an authorized card. @returns its window selection key across receipts of the same run. */
+export function selectionKey(card: Card): string {
+  const { address } = card
+  if (address.kind === 'run' && address.runId) return [address.projectId, address.kind, address.version, address.runId].join(':')
+  return cardKey(address)
+}
+
+/**
+ * @param card - a report in this Session's authorized index.
+ * @param history - newest-first decisions from the same project.
+ * @returns the sole terminal commit for a report already running in the source message.
+ */
+export function reportCompletion(card: ResultCard, history: PlaygroundHistory | undefined): string | undefined {
+  const { itemId, version, commitId, projectId, kind } = card.address
+  if (kind !== 'report' || !itemId || card.historical || history?.state !== 'ready'
+    || card.project.archived || card.project.projectId !== projectId) return
+  const source = history.versions.findIndex(row => row.commitId === commitId && !row.archived)
+  if (source < 0) return
+  const matching = history.versions.filter(row => row.taskId === itemId && row.version === version)
+  const starts = matching.filter(row => row.kind === 'report')
+  const ends = matching.filter(row => row.kind === 'report-end')
+  const [start] = starts
+  const [end] = ends
+  if (starts.length !== 1 || ends.length !== 1 || !start?.runId || start.archived || !end?.status || end.archived
+    || start.runId !== end.runId || history.versions.indexOf(start) < source || history.versions.indexOf(end) >= source) return
+  return end.commitId
 }
 
 function published(project: PlaygroundProject, entry: ArtifactOccurrence, kind: ArtifactKind): ProjectCard {
@@ -96,6 +124,30 @@ export function collectCards(
 /** Default size leaves room for a title, a live summary and the actions row. */
 export const tile = { width: 318, height: 252, gap: 16 }
 
+/** @param count - number of automatically arranged cards.
+ * @param viewport - space available to the canvas, excluding controls.
+ * @returns the column count with the largest readable overview scale.
+ */
+export function overviewColumns(count: number, viewport: { width: number; height: number }): number {
+  const { width, height, gap } = tile
+  const availableWidth = viewport.width - 2 * gap
+  const availableHeight = viewport.height - 2 * gap
+  let best = 0
+  let columns = 1
+  for (let n = 1; n <= count; n++) {
+    const across = availableWidth / (n * (width + gap) - gap)
+    if (across <= best) break
+    const down = availableHeight / (Math.ceil(count / n) * (height + gap) - gap)
+    const scale = Math.min(across, down)
+    if (scale > best) {
+      best = scale
+      columns = n
+    }
+  }
+  if (best >= 1) return Math.min(count, Math.floor((availableWidth + gap) / (width + gap)))
+  return columns
+}
+
 /**
  * @param cards - visible records, newest first.
  * @param layout - confirmed manual changes.
@@ -104,13 +156,23 @@ export const tile = { width: 318, height: 252, gap: 16 }
  * @returns planned positions without persisting automatic placements.
  */
 export function arrange(cards: Card[], layout: BoardLayout | null, columns: number, focus?: string) {
-  const placed = new Map(layout?.items.map(item => [cardKey(item.address), item.placement]))
+  const placed = new Map(layout?.items.map(item => [cardKey(item.address), item]))
   const occupied: Placement[] = []
-  for (const card of cards) {
+  const records = cards.flatMap(card => {
     const key = cardKey(card.address)
-    const manual = placed.get(key)
-    if (manual && (!manual.hidden || focus === key)) occupied.push(manual)
-  }
+    let manual = placed.get(key)
+    // A status publication can replace the launch card. Only verified sources of this run can supply its placement.
+    if (!manual && card.type === 'result' && card.address.kind === 'run' && !card.historical) {
+      for (const entry of card.sources) {
+        manual = placed.get(cardKey(published(card.project, entry, 'run')))
+        if (manual) break
+      }
+    }
+    const previous = manual?.placement ?? null
+    if (previous?.hidden && focus !== key) return []
+    if (previous) occupied.push(previous)
+    return [{ id: selectionKey(card), card, previous, address: manual?.address ?? card.address }]
+  })
   const { width, height, gap } = tile
   const slots = Array.from({ length: columns }, (_, column) => ({ x: column * (width + gap), y: 0 }))
   const next = (): Placement => {
@@ -127,10 +189,5 @@ export function arrange(cards: Card[], layout: BoardLayout | null, columns: numb
     return { x, y, width, height, hidden: false }
   }
   occupied.sort((left, right) => left.y - right.y)
-  return cards.flatMap(card => {
-    const id = cardKey(card.address)
-    const previous = placed.get(id) ?? null
-    if (previous?.hidden && focus !== id) return []
-    return [{ id, card, previous, placement: previous ?? next() }]
-  })
+  return records.map(item => ({ ...item, placement: item.previous ?? next() }))
 }

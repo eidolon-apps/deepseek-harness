@@ -60,6 +60,8 @@ Within one Host, the primary user session’s `SessionId` determines its Playgro
 - **Manage lifetime.** The service declares a `sessionProjections` dependency, awaits registration, lets DSH prepare history and keeps a private read handle. Recovery is synchronous and deterministic, without network, site or message effects. Check `stateVersion`, checkpoints and suffix replay on format changes. Release registration on plugin disposal. Show loading or unavailability during incomplete recovery. Clients must never scan the full log on a miss.
 - **Read evidence.** The [existing Remote](../../../packages/infra/src/train/remote.ts) rechecks [owner, session, workspace and project](../../../packages/infra/src/train/project-access.ts) per request. Read authorized summaries from published versions and receipts. Chat and canvas subscribe to the same [resource snapshot](../../../packages/infra/src/client/resource.ts). Display historical findings and current state separately. Apply [personal layout](../persistence/README.md#layout) and fetch details for visible items on demand.
 
+A fork uses DSH’s `inheritedEventCount` to identify inherited events. Parent events do not populate the new canvas. An inherited message can open only an authorized publication in the original workspace. A missing source or version stops navigation. Project links, execution approvals and manual layout remain with the original session.
+
 **Forks and revocation.** Use `inheritedEventCount` from `init` to identify the inherited prefix. A fork gets a new canvas. Recheck inherited cards for read-only access and avoid automatic placement, job duplication, relinking or inherited approval. Cross-session references pin the original version. Check the receiving session, Artifact and originating session separately. A reader may have access to a report alone. On revocation, close previews, invalidate caches and block restricted draft references immediately. Text already in the session falls under DSH session visibility. Minimize disclosure at creation.
 
 <a id="canvas"></a>
@@ -96,6 +98,8 @@ DSH versions without exact focus can offer a clearly labeled trajectory action o
 
 **From a sample to chat.** A [self-test reference](../../../packages/infra/src/client/ErrorReference.ts) identifies the project, brief version, run and source record. Only completed training runs expose self-test records. Independent evaluation provides aggregates. Record numbers are the default. A separate choice includes previewed input excerpts, references and predictions. The [native composer](../../../packages/infra/src/client/draft.ts) keeps existing text. Adding and sending both check session, access, run and records. The sent reference opens the original record and its return action locates the question.
 
+**Restoring and sending.** The [native composer context](../../../packages/infra/src/client/defaults.ts) distinguishes new input from a restored draft. A pending directory lookup cannot establish absence of project links. [Asynchronous checks](../../../packages/infra/src/client/binding.ts) bind the session, connection generation and original editor. Submission rechecks the project and references. A late reply cannot redirect or clear input.
+
 <a id="progress"></a>
 ## Background progress and interruptions
 
@@ -103,6 +107,8 @@ The [demo at 00:17 through 00:47](../../references/monostate/demo/README.md#time
 
 1. **Start.** [Publish the run intent](../persistence/README.md#runtime) after native approval. Show a progress card when the launch tool returns a run reference. Keep the native execution state until then. Verify site acceptance separately.
 2. **Updates.** Job and project changes trigger a read of the same run into its original card. The training program reports steps, total steps and batch cross-entropy. The [worker](../../../packages/infra/train/job.py) checkpoints progress at 15-second intervals with up to 64 samples. The UI shows known stages without interpolating missing measurements, estimating percentages or sending per-step messages. Acceptance is independent of training loss.
+
+   A [task report](../../../packages/infra/src/client/BoardPanel.tsx) can resolve a completion from the linked project’s published history. It needs a unique match for the task, version and run. The launch message retains its return path without a fabricated conversation event. Training details keep the selected loss sample by optimizer step until the user resumes following the latest value.
 3. **Finish.** Published reports and models become independent Artifacts available from the run on its originating canvas. Only that session gets them automatically. When completion has no message of its own, label the actual destination as the launch or status query. Only actual tool results or sent references add conversation positions. Plain background text creates no card. If project publication survives a missing session result, retain the project record and use an authorized status query for a new entry. Never fabricate the original message or resubmit training.
 4. **Disconnect.** Discard old subscriptions and late responses by connection generation and session. Reconcile receipts on reconnect. Show unknown acceptance or termination as pending verification. Replay, switching, closing and restoring a canvas cannot submit, stop or deploy anything.
 

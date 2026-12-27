@@ -1,12 +1,14 @@
 /** The visible draft owns a single-project default. The Host still receives an exact project revision. */
 import type { Context } from '@deepseek-ai/cordis'
+import type { ConnectionGenerationState } from '@deepseek-ai/dsh-client-connection/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { createSnapshotStore, type ObservableSnapshot } from '@deepseek-ai/dsh-client-store'
+import type { ResourceProtocolMap, ResourceSnapshot } from '@deepseek-ai/dsh-client-resources/client'
 import type { InputState, SessionInput } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import { artifactMention, proposalMention } from '../shared/artifacts.ts'
 import { projectReference } from '../shared/project-target.ts'
-import { currentBinding } from './binding.ts'
-import { currentDirectory } from './projects.ts'
+import { currentBinding, draftSubmission } from './binding.ts'
+import { currentDirectory, directoryAddress } from './projects.ts'
 import { draftTarget, singleLinkedProject } from './draft.ts'
 import { NS } from './locales.ts'
 
@@ -20,7 +22,7 @@ interface ContextHost {
 }
 
 /** Only an untouched composer follows a changing directory. A typed draft holds one revision or stays unbound. */
-type Choice = 'empty' | 'discussion' | 'unbound' | { readonly reference: string }
+type Choice = 'empty' | 'discussion' | 'unbound' | 'restored' | { readonly reference: string }
 interface DraftChoice extends ObservableSnapshot<Choice> {
   /** Exclude implicit project context until this message is accepted. */
   discuss(): void
@@ -35,10 +37,23 @@ function empty(input: Draft): boolean {
   return !input.draft && !input.attachmentIds.length
 }
 
+/**
+ * @param sessionId - owner of the restored composer.
+ * @param directory - the Session's project resource. A pending read cannot establish that the Session has no projects.
+ * @returns whether the user must choose a destination or explicitly continue without one.
+ */
+export function restoredNeedsChoice(sessionId: SessionId, directory: ResourceSnapshot<unknown>): boolean {
+  if (directory.status !== 'live') return true
+  const value = directory.value as ResourceProtocolMap['eidolon-projects'] | undefined
+  if (value?.state !== 'ready') return value?.state !== 'unassigned'
+  return value.projects.some(row => !row.archived && row.linkedSessionIds.includes(sessionId))
+}
+
 function choiceFor(editor: SessionInput, reference: () => string | undefined): DraftChoice {
   const state = editor.state
   let previous = state.getSnapshot()
-  const store = createSnapshotStore<Choice>(empty(previous) ? 'empty' : 'unbound')
+  const initial = ordinaryDraft(previous) ? 'restored' : 'unbound'
+  const store = createSnapshotStore<Choice>(empty(previous) ? 'empty' : initial)
   let subscriptions = 0
   let unsubscribe: (() => void) | undefined
   const update = () => {
@@ -81,7 +96,7 @@ export class ProjectDefaults {
   private readonly providers: ContextHost['messageContext']
   private readonly disabled = createSnapshotStore<Choice>('discussion')
 
-  constructor(private readonly ctx: Context) {
+  constructor(private readonly ctx: Context, private readonly connection: ConnectionGenerationState) {
     this.providers = (ctx.uiConversation as ContextHost).messageContext
   }
 
@@ -122,7 +137,7 @@ export class ProjectDefaults {
     const editor = binding?.ctx.get('conversation')?.input.for(binding.ctx)
     if (!editor || !ordinaryDraft(editor.state.getSnapshot())) return
     const choice = this.choices.get(editor)?.getSnapshot()
-    if (!choice || choice === 'discussion' || choice === 'unbound') return
+    if (!choice || choice === 'discussion' || choice === 'unbound' || choice === 'restored') return
     const project = this.single(sessionId)
     if (project && (choice === 'empty' || choice.reference === projectReference(project))) return project
   }
@@ -133,14 +148,17 @@ export class ProjectDefaults {
     const editor = binding?.ctx.get('conversation')?.input.for(binding.ctx)
     if (!editor || !ordinaryDraft(editor.state.getSnapshot())) return
     const choice = this.choices.get(editor)?.getSnapshot()
+    if (choice === 'restored' && restoredNeedsChoice(sessionId, this.ctx.resources.source(directoryAddress(sessionId)).getSnapshot())) {
+      throw new Error(this.ctx.locale.bind(NS)('restoredChoice'))
+    }
     if (typeof choice !== 'object') return
     const t = this.ctx.locale.bind(NS)
     const expired = () => new Error(t('targetExpired'))
     const context = t('projectContext')
-    if (!this.target(sessionId)) throw expired()
+    const attempt = draftSubmission(this.ctx, this.connection, signal)
+    if (attempt?.sessionId !== sessionId || !this.target(sessionId)) throw expired()
     return this.ctx.remote.eidolonTraining.projects({ sessionId }, signal).then(result => {
-      if (signal.aborted || !result.ok || result.value.state !== 'ready'
-        || binding !== currentBinding(this.ctx, sessionId) || !this.target(sessionId)) throw expired()
+      if (!attempt.current() || !result.ok || result.value.state !== 'ready' || !this.target(sessionId)) throw expired()
       const project = singleLinkedProject(result.value.projects, sessionId)
       if (!project || projectReference(project) !== choice.reference) throw expired()
       return context + '\n' + choice.reference

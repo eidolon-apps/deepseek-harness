@@ -1,4 +1,4 @@
-/** Compare two students of the same teacher against a separately sealed set of cross-domain reviews. */
+/** Compare two students of the same teacher against separately sealed reviews. */
 import assert from 'node:assert/strict'
 import { createHash, randomUUID } from 'node:crypto'
 import { copyFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs'
@@ -12,11 +12,12 @@ const files = ['train.py', 'predict.py', 'learner.py', 'requirements.txt']
 
 /**
  * @param env - the connected SDK profile, installed plugin and precomputed public review sample.
- * @returns two brief amendments for the same project. The original answers remain in the reference column.
+ * @returns verified input count for the approval card and two brief amendments for the same project.
  */
 export function prepare({ root, project, plugin, eidolon, folder, recovering }) {
   const script = join(import.meta.dirname, 'prepare.py')
   const proof = JSON.parse(eidolon(['python', script, '--check', plugin, folder]))
+  const large = proof.dataset === 'amazon_polarity'
   const table = join(project, 'tickets.csv')
   if (!recovering) copyFileSync(join(folder, 'proposals.csv'), table)
   assert.equal(digest(table), proof.outputDigest)
@@ -35,19 +36,20 @@ export function prepare({ root, project, plugin, eidolon, folder, recovering }) 
   }
   const teacher = {
     model: proof.model, instruction: proof.instruction, sourceDigest: proof.sourceDigest, callDigest: proof.callDigest,
-    inputSource: 'UCI Sentiment Labelled Sentences · Amazon · Kotzias (2015) · CC BY 4.0 · doi:10.24432/C57604',
+    inputSource: proof.inputSource,
     gate, holdoutDigest, artifact: 'student.safetensors',
   }
-  const shared = { model, revision, instruction: proof.instruction, epochs: 1, batch: 8, length: 512, seed: 42 }
+  const shared = { model, revision, instruction: proof.instruction, epochs: 1, batch: large ? 16 : 8, length: 512, seed: 42 }
   const methods = [
     { summary: 'Last decoder block', params: { method: 'last_layer', lr: 0.00001 } },
     { summary: 'LoRA rank 8', params: { method: 'lora', lr: 0.0003, rank: 8 } },
   ]
-  return methods.map(({ summary, params }) => ({
-    goal: 'Classify public product reviews and check transfer to restaurant reviews',
-    teacher, current: 'current', minutes: 15,
+  const proposals = methods.map(({ summary, params }) => ({
+    goal: large ? 'Classify public product reviews and check generalization to the test split' : 'Classify public product reviews and check transfer to restaurant reviews',
+    teacher, current: 'current', minutes: large ? 30 : 15,
     method: { summary: model + ' · ' + summary, code: 'student', gpus: 1, memory_gib: 16, params: { ...shared, ...params } },
   }))
+  return { rows: proof.rows, proposals }
 }
 
 /**
@@ -104,8 +106,9 @@ export function verify({ root, order, plugin, eidolon }) {
   const proof = JSON.parse(eidolon(['python', script, order, plugin, holdout, digest(order), digest(holdout), randomUUID()]))
   assert.equal(proof.state, 'STOPPED')
   assert.equal(proof.tasks, 0)
-  assert.equal(proof.metrics.candidate.inputs, 100)
-  assert.equal(proof.metrics.candidate.eligible, 50)
+  const { expected, gate } = JSON.parse(readFileSync(holdout, 'utf8'))
+  assert.equal(proof.metrics.candidate.inputs, expected.length)
+  assert.equal(proof.metrics.candidate.eligible, expected.filter(([label]) => label !== gate.falsePositive).length)
   console.log('Independent model verification', proof)
   return proof.metrics
 }

@@ -71,7 +71,11 @@ export class EidolonBoard extends TypertRemoteService {
         const citation = citations.get(version.versionId)
         return citation ? { ...version, citation } : version
       })
-      return { ...board, versions, ...artifactSeq === undefined ? {} : { artifactSeq } }
+      return {
+        ...board, versions,
+        ...session.inheritedEventCount > 0 && { inheritedEventCount: session.inheritedEventCount },
+        ...artifactSeq === undefined ? {} : { artifactSeq },
+      }
     } catch (error) { return failure(error) }
   }
 
