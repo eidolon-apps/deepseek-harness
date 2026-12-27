@@ -24,7 +24,7 @@
   </g>
   <text x="49" y="131" font-size="14" fill="#0f1115" font-weight="500" text-anchor="start">搜索</text>
   <path d="M18 157L178 157" stroke="#e1e5ee" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
-  <text x="20" y="188" font-size="13" fill="#61666b" font-weight="400" text-anchor="start">项目</text>
+  <text x="20" y="188" font-size="13" fill="#61666b" font-weight="400" text-anchor="start">工作区</text>
   <g transform="translate(163 183) scale(0.9)">
   <path d="M-6 0H6M0-6V6" stroke="#61666b" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
   </g>
@@ -124,7 +124,8 @@
   </g>
   <text x="710" y="34" font-size="15" fill="#0f1115" font-weight="500" text-anchor="start">Playground</text>
   <path d="M813 18L813 37" stroke="#e1e5ee" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
-  <text x="830" y="34" font-size="13" fill="#61666b" font-weight="400" text-anchor="start">设计示例 · 模拟数据</text>
+  <text x="830" y="34" font-size="13" fill="#61666b" font-weight="400" text-anchor="start">方案特写 · 模拟数据</text>
+  <text x="1290" y="34" font-size="14" fill="#245ad8" font-weight="500" text-anchor="end">返回画布</text>
   <g transform="translate(1370 28) scale(0.9)">
   <path d="M-6 0H6M0-6V6" stroke="#61666b" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
   </g>

@@ -1,0 +1,1648 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<title>复核退款承诺 · Playground 离线交互稿</title>
+<style>
+:root {
+  color-scheme: light;
+  --paper:#fff; --ink:#11151c; --muted:#5f6774; --line:#dfe3ea; --soft:#f3f5f8;
+  --blue:#285ede; --tint:#eef4ff; --ring:#97b3f5; --board:#f8f9fb; --dot:#d9dfe8;
+  --warn:#984709; --warn-bg:#fff4e4; --good:#187454; --bar:#96a6bf;
+  --shadow:0 4px 16px #1d365509, 0 1px 3px #1d365506;
+}
+:root[data-theme="dark"] {
+  color-scheme:dark;
+  --paper:#202127; --ink:#eef0f6; --muted:#b1b7c3; --line:#393d46; --soft:#2b2f38;
+  --blue:#9dbaff; --tint:#263958; --ring:#7097ed; --board:#17191e; --dot:#333947;
+  --warn:#ffc58a; --warn-bg:#3f2f21; --good:#7fdbb1; --bar:#8797b0;
+  --shadow:0 4px 16px #0002;
+}
+* { box-sizing:border-box; }
+[hidden] { display:none !important; }
+body, h1, h2, h3, p, blockquote { margin:0; }
+body {
+  height:100vh; height:100dvh; display:flex; flex-direction:column; color:var(--ink); background:var(--paper);
+  font:14px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+  font-variant-numeric:tabular-nums;
+}
+h1, h2, h3, strong { font-size:15px; font-weight:500; }
+small, .sub { font-size:13px; color:var(--muted); }
+button, textarea { color:inherit; font:inherit; border:0; background:transparent; }
+button {
+  cursor:pointer; border-radius:8px; display:inline-flex; align-items:center; justify-content:center;
+  min-height:30px; gap:6px; padding:4px 10px; font-size:13px; flex-shrink:0;
+}
+button:focus-visible, [tabindex]:focus-visible { outline:2px solid var(--blue); outline-offset:2px; }
+button:disabled { color:var(--muted); cursor:default; opacity:.65; }
+button.action { color:var(--blue); background:var(--tint); min-height:36px; border-radius:12px; font-weight:500; }
+button.primary { background:var(--blue); color:var(--paper); padding-inline:15px; }
+button.primary:disabled { background:var(--soft); color:var(--muted); }
+.icon { flex:none; width:16px; height:16px; color:inherit; vertical-align:middle; }
+.row { display:flex; align-items:center; gap:8px; }
+.spread { justify-content:space-between; }
+#mast { padding:12px 22px; border-bottom:1px solid var(--line); }
+#mast > .sub { display:flex; gap:12px; align-items:center; }
+#theme { border:1px solid var(--line); color:var(--ink); }
+#tabs { display:none; }
+main { flex:1; min-height:0; display:grid; grid-template-columns:clamp(384px,37%,640px) 1fr; }
+section { min-width:0; min-height:0; display:flex; flex-direction:column; }
+#chat { border-right:1px solid var(--line); }
+.heading { min-height:56px; padding:10px 22px; border-bottom:1px solid var(--line); }
+#history { flex:1; overflow:auto; min-height:0; padding:16px 22px; }
+#history p { margin-bottom:8px; }
+#history .question {
+  max-width:92%; width:fit-content; background:var(--tint); border-radius:20px; margin:16px 0 8px auto; padding:8px 14px;
+}
+#history .question:first-child { margin-top:0; }
+.pair { display:grid; gap:8px; grid-template-columns:repeat(auto-fit,minmax(216px,1fr)); }
+.pair + p:not(.question) { margin-top:10px; }
+.jump {
+  border:1px solid var(--line); border-radius:16px; min-height:58px; gap:8px;
+  width:100%; padding:7px 12px; text-align:left; justify-content:flex-start;
+}
+.jump span { flex:1; display:grid; }
+.jump strong { font-size:14px; }
+.jump[aria-current] { color:var(--blue); background:var(--tint); border-color:var(--ring); }
+.composer { margin:12px 16px 16px; padding:14px 16px; border:1px solid var(--line); border-radius:28px; box-shadow:var(--shadow); }
+.composer:focus-within { border-color:var(--ring); }
+textarea { width:100%; height:60px; padding:0; resize:none; display:block; }
+textarea:focus { outline:none; }
+#cite { background:var(--tint); border-radius:12px; color:var(--blue); margin-bottom:10px; padding:4px 4px 4px 10px; font-size:13px; }
+#cite button { width:32px; }
+#toolbar { gap:8px; padding-inline:16px; }
+#controls { gap:4px; }
+#controls .scale { background:var(--soft); border-radius:12px; gap:0; padding:2px; }
+#smaller, #larger { font-size:18px; padding:0 8px; line-height:1; min-width:30px; }
+#zoom { min-width:56px; padding:4px; }
+#stage {
+  flex:1; position:relative; overflow:clip; min-height:0; cursor:grab; touch-action:none;
+  background-color:var(--board); background-image:radial-gradient(var(--dot) .9px,transparent 1px); background-size:18px 18px;
+}
+#stage:focus-visible { outline-offset:-3px; }
+#world { position:absolute; transform-origin:0 0; }
+.sheet {
+  position:absolute; cursor:auto; background:var(--paper); border:1px solid var(--line); border-radius:20px;
+  width:var(--width); box-shadow:var(--shadow); padding:14px 18px; display:flex; flex-direction:column;
+}
+.sheet[data-active] { border-color:var(--blue); box-shadow:0 0 0 3px var(--tint), var(--shadow); }
+.handle {
+  display:flex; align-items:center; gap:8px; cursor:grab; touch-action:none; user-select:none;
+  border-radius:12px; padding:8px 10px; margin:-8px -10px 0;
+}
+.handle small { margin-left:auto; }
+.handle::after {
+  content:""; width:10px; height:16px; background:radial-gradient(circle,var(--muted) 1px, transparent 1.5px) 0 0/5px 5px;
+}
+[data-active] .handle { color:var(--blue); }
+#stage.dragging, #stage.dragging * { cursor:grabbing; user-select:none; }
+.sheet p + p { margin-top:4px; }
+.sheet footer { margin:auto -8px -6px; padding-top:10px; display:flex; align-items:center; justify-content:space-between; gap:6px; }
+.sheet footer small { margin-left:8px; }
+.sheet footer button { color:var(--blue); }
+.good { color:var(--good); }
+.warn { color:var(--warn); }
+.track { height:8px; border-radius:4px; background:var(--soft); margin:10px 0; }
+.track.split { background:var(--bar); }
+.track span { background:var(--blue); height:100%; display:block; border-radius:inherit; }
+.metrics { display:grid; grid-template-columns:1.2fr 1fr 1fr; gap:4px; font-size:13px; margin:8px 0 4px; }
+.metrics :not(:nth-child(3n+1)) { text-align:right; }
+.curve { display:grid; grid-template-columns:18px 1fr; margin-top:8px; }
+.curve svg { width:100%; height:90px; align-self:center; }
+.curve .scaleLabels { display:flex; flex-direction:column; justify-content:space-between; height:104px; font-size:13px; color:var(--muted); }
+.curve .row { grid-column:2; }
+#openGroup { padding:0; justify-content:space-between; width:100%; color:var(--blue); }
+#shortcut { color:var(--blue); margin:5px 0 0 -8px; }
+#cases { display:grid; grid-template-columns:1fr 1fr; gap:6px; margin-top:6px; }
+#cases button { min-height:34px; border:1px solid var(--ring); color:var(--blue); }
+#openGroup[aria-expanded=true] .icon { transform:rotate(90deg); }
+#caseDetails blockquote { margin:18px 0 12px; padding:14px; background:var(--soft); border-radius:12px; }
+#caseDetails .row.spread { padding:8px 0; }
+#caseDetails #quoteCase { margin-top:12px; width:100%; }
+#board .legend { font-size:13px; border-top:1px solid var(--line); padding:10px 16px; color:var(--muted); flex-wrap:wrap; }
+dialog {
+  width:min(410px,calc(100% - 32px)); max-height:calc(100dvh - 32px); padding:24px;
+  color:var(--ink); background:var(--paper); border:1px solid var(--line); border-radius:28px; box-shadow:var(--shadow);
+}
+dialog::backdrop { background:#11182752; }
+dialog h2 { font-size:17px; margin-bottom:10px; }
+dialog .excerpt { background:var(--soft); padding:14px; border-radius:12px; margin:12px 0; overflow-wrap:anywhere; white-space:pre-wrap; }
+#confirmation > .row { margin-top:18px; justify-content:flex-end; }
+.sr { position:absolute; width:1px; height:1px; padding:0; overflow:hidden; clip-path:inset(50%); }
+@media (hover:hover) {
+  button:enabled:hover { background:var(--soft); }
+  .primary:enabled:hover { background:var(--blue); filter:brightness(.92); }
+  .jump:hover, button.action:enabled:hover { box-shadow:inset 0 0 0 1px var(--ring); }
+  .handle:hover { background:var(--soft); }
+}
+@media (pointer:coarse) {
+  textarea { font-size:16px; }
+  button { min-height:34px; }
+}
+@media (max-width:900px) {
+  #mast { padding:8px 16px; flex-wrap:wrap; }
+  #mast > .sub { font-size:12px; width:100%; justify-content:space-between; }
+  #tabs { display:flex; padding:6px 16px; border-bottom:1px solid var(--line); }
+  #tabs button { flex:1; }
+  #tabs [aria-pressed=true] { color:var(--blue); background:var(--tint); }
+  main { display:flex; }
+  section { width:100%; }
+  body[data-view=chat] #board, body[data-view=board] #chat { display:none; }
+  #history { padding:16px; }
+  #chat { border:0; }
+  .heading { min-height:46px; padding:8px 16px; }
+  #toolbar { flex-wrap:wrap; padding:8px 12px; gap:2px; }
+  #controls { gap:2px; }
+  #controls > button { padding-inline:7px; }
+  #board .legend { gap:2px; padding:7px 12px; }
+  #board .legend span:last-child { display:none; }
+}
+#sessions, .exploreActions { gap:5px; }
+#sessions { padding:3px; background:var(--soft); border-radius:12px; }
+#sessions [aria-pressed=true] { background:var(--paper); box-shadow:var(--shadow); font-weight:500; }
+.exploreActions .action { gap:8px; padding-inline:13px; }
+.exploreActions svg { width:15px; height:15px; }
+#chat > header small { text-align:right; overflow-wrap:anywhere; }
+#blankHistory { flex:1; min-height:0; overflow:auto; padding:20px 22px; }
+#blankHistory p { margin:10px 0; }
+#blankHistory .question { width:fit-content; max-width:92%; background:var(--tint); border-radius:20px; padding:9px 14px; margin:16px 0 12px auto; }
+#blankHistory h2 { font-size:21px; }
+#blankArea { padding:12px 0 6px; }
+#suggestions, .choices, .stepChoices { display:flex; flex-wrap:wrap; gap:8px; }
+#suggestions { margin-top:14px; }
+#suggestions button, .choices button, .stepChoices button { color:var(--blue); border:1px solid var(--line); min-height:34px; }
+.stepChoices { margin-top:14px; }
+#suggestions button { flex-shrink:1; text-align:left; }
+#emptyBoard { flex:1; padding:24px; display:grid; align-items:center; justify-items:center; overflow:auto; background:var(--board); }
+#emptyBoard > div { max-width:580px; }
+#emptyBoard h2 { font-size:22px; }
+#emptyBoard p { margin:10px 0 18px; }
+#mobileSteps { display:none; }
+#mobileSteps summary { cursor:pointer; font-size:13px; color:var(--blue); }
+#emptyExamples { margin:14px 0; }
+.outputExample { background:var(--paper); padding:12px 14px; border:1px solid var(--line); border-radius:16px; }
+.outputExample + .outputExample { margin-top:10px; }
+#emptyExamples .outputExample p { margin:5px 0 0; }
+.fieldsPreview { display:grid; grid-template-columns:1fr 1fr; gap:10px 16px; margin-top:12px; }
+.fieldsPreview .row { border-top:1px solid var(--line); padding-top:6px; }
+#related { color:var(--blue); border:1px solid var(--line); margin:0 0 10px; }
+#orderNote { color:var(--muted); margin:0 4px 6px; font-size:13px; overflow-wrap:anywhere; }
+@media (max-width:900px) { #mobileSteps { display:block; } }
+#emptyBoard .paths { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; margin-bottom:12px; }
+.paths button {
+  background:var(--paper); border:1px solid var(--line); border-radius:16px; align-items:flex-start;
+  flex-direction:column; text-align:left; padding:16px; gap:4px;
+}
+.paths strong { font-size:14px; }
+#explorer {
+  width:min(990px,calc(100% - 44px)); max-width:none; padding:0;
+  max-height:calc(100dvh - 40px); height:min(730px,calc(100dvh - 40px)); overflow:hidden;
+}
+#explorer[open] { display:flex; flex-direction:column; }
+#explorer > header, #explorer > footer { flex:none; padding:14px 22px; gap:8px; flex-wrap:wrap; }
+#explorer > header { border-bottom:1px solid var(--line); }
+#explorer > header > div { flex:1; min-width:0; text-align:left; }
+#explorer > header h2 { margin:0; }
+#explorer > footer { border-top:1px solid var(--line); }
+#explorer > footer > .row { gap:6px; flex-wrap:wrap; }
+#explorer > footer button:not(.action) { border:1px solid var(--line); border-radius:12px; min-height:36px; }
+#editLayout { min-height:0; flex:1; display:grid; grid-template-columns:minmax(310px,43%) 1fr; }
+#catalog { min-height:0; display:flex; flex-direction:column; padding:18px 18px 0; border-right:1px solid var(--line); }
+#axes { background:var(--soft); padding:4px; border-radius:12px; gap:4px; }
+#axes button { flex:1; }
+#axes [aria-pressed="true"] { background:var(--paper); color:var(--blue); font-weight:500; box-shadow:var(--shadow); }
+#searchLine { margin:12px 0; gap:6px; }
+#explorer input:not([type=checkbox]), #explorer select, #explorer textarea {
+  min-width:0; width:100%; background:var(--paper); color:var(--ink); border:1px solid var(--line);
+  font:inherit; font-size:13px; border-radius:12px; padding:8px 11px; min-height:38px;
+}
+#explorer :is(input,select,textarea):focus-visible { outline:2px solid var(--blue); outline-offset:1px; }
+#explorer textarea { min-height:58px; resize:vertical; }
+#searchLine button { padding-inline:8px; }
+#catalogList { flex:1; overflow:auto; padding:3px; padding-bottom:16px; }
+#catalogList button {
+  width:100%; justify-content:flex-start; gap:12px; min-height:62px; padding:9px 10px;
+  text-align:left; border-radius:12px; border:1px solid transparent;
+}
+#catalogList button > span { display:grid; gap:1px; flex:1; }
+#catalogList button strong, #catalogList button small { font-size:14px; }
+#catalogList button small { font-size:13px; }
+#catalogList button[aria-pressed=true] { background:var(--tint); border-color:var(--ring); color:var(--blue); }
+#catalogList button[aria-pressed=true]::after { content:"已选"; font-size:12px; }
+#details, #reviewPane { padding:18px 22px; min-height:0; overflow:auto; }
+#details h3 { font-size:16px; }
+#detailRows { margin:8px 0; }
+.field { display:grid; grid-template-columns:64px minmax(0,1fr) auto; align-items:center; gap:8px; margin:9px 0; font-size:13px; }
+.field .chosen { min-width:0; border:1px solid var(--line); border-radius:12px; padding:3px 4px 3px 10px; min-height:38px; }
+.field .chosen > button:first-child {
+  flex:1; min-width:0; padding:0; text-align:left; justify-content:flex-start; color:var(--blue);
+}
+.field .chosen > button:last-child { color:var(--muted); padding:4px 6px; }
+.field .locked { background:var(--soft); }
+.field label { display:inline-flex; align-items:center; gap:4px; cursor:pointer; }
+.field input[type=checkbox] { margin:0; accent-color:var(--blue); }
+.field #stageChoice, .field #goal { grid-column:2/-1; }
+#evidence, #reviewProof { background:var(--soft); border-radius:16px; padding:12px 14px; margin-top:14px; }
+#evidence.caution, #reviewProof.caution { background:var(--warn-bg); }
+.caution strong { color:var(--warn); }
+#evidence p, #reviewProof p { margin:4px 0 0; font-size:13px; }
+#conflict { margin-top:10px; }
+#conflict:empty { display:none; }
+#conflict button { border-color:var(--line); background:var(--paper); }
+#conflict [aria-pressed=true] { outline:1px solid var(--blue); }
+#reviewPane { flex:1; padding:18px clamp(18px,6vw,64px); }
+#reviewPane h3 { font-size:18px; }
+.delta { display:grid; grid-template-columns:82px 1fr; gap:12px; padding:11px 0; border-bottom:1px solid var(--line); }
+.delta > :first-child { color:var(--muted); }
+.delta .before { color:var(--muted); margin-right:8px; }
+.delta .change { color:var(--blue); }
+#destination { margin-top:16px; }
+#destination p { margin-top:5px; }
+#scope, #newProject { margin-top:6px; }
+#explorer button, #explorer :is(div,p,small), .proposal, .planJump, #blankHistory p { overflow-wrap:anywhere; }
+#explorer button, .planJump { white-space:normal; }
+#blankHistory .planJump, #history .planJump { margin:12px 0; }
+.proposal .chips { margin-top:8px; gap:6px; display:flex; flex-wrap:wrap; }
+.proposal .chips span { color:var(--blue); background:var(--tint); border-radius:8px; padding:3px 8px; font-size:13px; }
+.proposal p { font-size:13px; margin-top:8px; }
+.proposal .handle h3 { flex:1; }
+.proposal .handle small { flex:none; }
+@media (max-width:1120px) {
+  #mast { flex-wrap:wrap; gap:8px; padding:9px 16px; }
+  #mast .exploreActions { order:3; width:100%; }
+  #mast .exploreActions button { flex:1; }
+  #mast > .sub { font-size:12px; gap:6px; }
+}
+@media (max-width:770px) {
+  #explorer { width:calc(100% - 16px); height:calc(100dvh - 16px); max-height:calc(100dvh - 16px); border-radius:20px; }
+  #explorer > header, #explorer > footer { padding:10px 13px; }
+  #editLayout { display:block; overflow:auto; }
+  #catalog { padding:12px; border-right:0; border-bottom:1px solid var(--line); }
+  #catalogList { max-height:182px; flex:0 0 auto; }
+  #catalogList button { min-height:54px; padding:6px 10px; }
+  #details, #reviewPane { padding:14px; }
+  #details { overflow:visible; }
+  #explorer .field { grid-template-columns:56px minmax(0,1fr) auto; gap:5px; }
+  #explorer .field .chosen { gap:3px; padding-left:6px; }
+  #explorer > footer > small { font-size:12px; }
+  #explorer > footer > .row { margin-left:auto; gap:5px; }
+  #explorer > footer button { padding-inline:10px; }
+  #catalog button, #explorer label, #explorer input, #explorer select { font-size:13px; }
+  #emptyBoard { padding:15px; }
+  .paths button { padding:12px; }
+  .exploreActions .action { padding-inline:6px; }
+}
+@media (pointer:coarse) {
+  #explorer input:not([type=checkbox]), #explorer select, #explorer textarea { font-size:16px; }
+}
+#planShelf { flex:none; display:flex; gap:6px; overflow:auto; padding:5px 16px; border-top:1px solid var(--line); }
+#planShelf button { padding:6px 9px; border:1px solid var(--line); }
+#planShelf button[aria-current=true] { color:var(--blue); border-color:var(--ring); }
+#planRef { padding:5px 12px; font-size:13px; margin:4px 16px 0; background:var(--tint); color:var(--blue); border-radius:12px; flex-wrap:wrap; gap:4px; }
+#planRef button { color:var(--blue); }
+#planRef #trySwitch { background:var(--paper); border:1px solid var(--ring); }
+.proposal footer { flex-wrap:wrap; justify-content:flex-start; }
+.proposal footer button { padding-inline:6px; }
+.proposal footer button:last-child { margin-left:auto; }
+@media (max-width:520px) {
+  #mast { padding:7px 12px; }
+  #mast > .sub { font-size:12px; }
+  #sessions button { padding-inline:8px; }
+  #blankHistory { padding:12px 16px; }
+  #blankArea { padding-top:4px; }
+  .composer { margin-block:7px; }
+  #explorer > footer > small { font-size:12px; }
+}
+</style>
+</head>
+<body data-view="chat">
+<svg width="0" height="0" aria-hidden="true" style="position:absolute"><defs>
+<symbol id="dsw-icon-folder-open-outline-regular" viewBox="0 0 16 16" fill="none" stroke-width="1.15"><path vector-effect="non-scaling-stroke" d="M12.3994 13.5986H2.04956C1.49728 13.5986 1.04956 13.1509 1.04956 12.5986V3.40137C1.04956 2.84908 1.49728 2.40137 2.04956 2.40137H4.76632C5.01016 2.40137 5.24561 2.49046 5.42836 2.6519L6.94088 3.98799C7.12364 4.14943 7.35908 4.23852 7.60293 4.23852H12.3994C12.9517 4.23852 13.3994 4.68624 13.3994 5.23852V7.16991" stroke="currentColor"></path><path vector-effect="non-scaling-stroke" d="M2.55911 7.93683C2.67584 7.49906 3.07229 7.19446 3.52536 7.19446H13.6491C14.3061 7.19446 14.7846 7.81725 14.6153 8.45209L13.4411 12.856C13.3244 13.2938 12.9279 13.5984 12.4748 13.5984H2.35113C1.69411 13.5984 1.21562 12.9756 1.38489 12.3407L2.55911 7.93683Z" stroke="currentColor"></path></symbol>
+<symbol id="dsw-icon-gauge-outline-regular" viewBox="0 0 16 16" fill="none" stroke-width="1.15"><path vector-effect="non-scaling-stroke" d="M3.4041 13.096C2.49514 12.187 1.87614 11.0288 1.62537 9.76798C1.37459 8.50716 1.50331 7.20028 1.99525 6.01261C2.48719 4.82494 3.32025 3.80981 4.3891 3.09557C5.45795 2.38134 6.71458 2.00008 8.0001 2C9.28563 2.00008 10.5423 2.38134 11.6111 3.09557C12.68 3.80981 13.513 4.82494 14.005 6.01261C14.4969 7.20028 14.6256 8.50716 14.3748 9.76798C14.1241 11.0288 13.5051 12.187 12.5961 13.096" stroke="currentColor"></path><path vector-effect="non-scaling-stroke" d="M8 8.49994L11.6114 4.88855" stroke="currentColor"></path><path d="M8 9.75C8.69036 9.75 9.25 9.19036 9.25 8.5C9.25 7.80964 8.69036 7.25 8 7.25C7.30964 7.25 6.75 7.80964 6.75 8.5C6.75 9.19036 7.30964 9.75 8 9.75Z" fill="currentColor"></path></symbol>
+<symbol id="dsw-icon-compare-split-outline-regular" viewBox="0 0 16 16" fill="none" stroke-width="1.15"><path vector-effect="non-scaling-stroke" d="M6 1.5H2.5C1.94772 1.5 1.5 1.94772 1.5 2.5V13.5C1.5 14.0523 1.94772 14.5 2.5 14.5H6C6.55228 14.5 7 14.0523 7 13.5V2.5C7 1.94772 6.55228 1.5 6 1.5Z" stroke="currentColor"></path><path vector-effect="non-scaling-stroke" d="M13.5 1.5H10C9.44772 1.5 9 1.94772 9 2.5V13.5C9 14.0523 9.44772 14.5 10 14.5H13.5C14.0523 14.5 14.5 14.0523 14.5 13.5V2.5C14.5 1.94772 14.0523 1.5 13.5 1.5Z" stroke="currentColor"></path></symbol>
+<symbol id="dsw-icon-quote-outline-regular" viewBox="0 0 16 16" fill="none" stroke-width="1.15" stroke-linecap="round"><path vector-effect="non-scaling-stroke" d="M2.5 5.4C2.5 4.1 3.05 3.25 3.8 2.8" stroke="currentColor"></path><path d="M2 4.9H3.5C3.94183 4.9 4.3 5.25817 4.3 5.7V6.2C4.3 6.64183 3.94183 7 3.5 7H2.5C2.22386 7 2 6.77614 2 6.5V4.9Z" fill="currentColor"></path><path vector-effect="non-scaling-stroke" d="M5.9 5.4C5.9 4.1 6.45 3.25 7.2 2.8" stroke="currentColor"></path><path d="M5.4 4.9H6.9C7.34183 4.9 7.7 5.25817 7.7 5.7V6.2C7.7 6.64183 7.34183 7 6.9 7H5.9C5.62386 7 5.4 6.77614 5.4 6.5V4.9Z" fill="currentColor"></path><path vector-effect="non-scaling-stroke" d="M10.5 3H14" stroke="currentColor"></path><path vector-effect="non-scaling-stroke" d="M10.5 6.5H14" stroke="currentColor"></path><path vector-effect="non-scaling-stroke" d="M2.5 10H14" stroke="currentColor"></path><path vector-effect="non-scaling-stroke" d="M2.5 13.5H14" stroke="currentColor"></path></symbol>
+<symbol id="dsw-icon-shield-outline-regular" viewBox="0 0 16 16" fill="none" stroke-width="1.15"><path vector-effect="non-scaling-stroke" d="M6.80132 2.14853C7.70663 1.80917 8.70422 1.80919 9.60952 2.14859L14.1296 3.84317V7.11961C14.1296 11.6089 10.7615 13.5975 8.20543 14.5779C5.64931 13.5975 2.28052 11.6089 2.28052 7.11961V3.84317L6.80132 2.14853Z" stroke="currentColor" stroke-linejoin="round"></path></symbol>
+<symbol id="dsw-icon-check-circle-outline-regular" viewBox="0 0 16 16" fill="none" stroke-width="1.15"><circle vector-effect="non-scaling-stroke" cx="8" cy="8" r="6.5" stroke="currentColor"></circle><path vector-effect="non-scaling-stroke" d="M4.5 8L7 10.5L11.5 6" stroke="currentColor" stroke-linejoin="round"></path></symbol>
+<symbol id="dsw-icon-warning-triangle-outline-regular" viewBox="0 0 16 16" fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.15"><path vector-effect="non-scaling-stroke" d="M6.87 2.6a1.33 1.33 0 0 1 2.26 0l5.34 9.33A1.33 1.33 0 0 1 13.33 14H2.67a1.33 1.33 0 0 1-1.14-2.07Z" stroke="currentColor"></path><path vector-effect="non-scaling-stroke" d="M8 6v3m0 2.33h.01" stroke="currentColor"></path></symbol>
+<symbol id="dsw-icon-chevron-right-outline-regular" viewBox="1 1 14 14" fill="none" stroke-width="1.15"><path vector-effect="non-scaling-stroke" d="M6 12L9.29289 8.70711C9.68342 8.31658 9.68342 7.68342 9.29289 7.29289L6 4" stroke="currentColor"></path></symbol>
+<symbol id="dsw-icon-close-outline-regular" viewBox="0 0 16 16" fill="none" stroke-width="1.15"><path vector-effect="non-scaling-stroke" d="M2.5 2.5L13.5 13.5" stroke="currentColor"></path><path vector-effect="non-scaling-stroke" d="M13.5 2.5L2.5 13.5" stroke="currentColor"></path></symbol>
+</defs></svg>
+<header id="mast" class="row spread">
+  <div class="row"><svg class="icon" aria-hidden="true"><use href="#dsw-icon-folder-open-outline-regular"></use></svg><span class="sub">智能客服</span><small>/</small><h1 class="sr" id="sessionLabel">复核退款承诺</h1>
+    <nav id="sessions" class="row" aria-label="切换模拟会话">
+      <button id="reviewTab" aria-pressed="true">复核退款承诺</button>
+      <button id="blankTab" aria-pressed="false">空白会话</button>
+    </nav>
+  </div>
+  <div class="row exploreActions">
+    <button id="sceneEntry" class="action" aria-haspopup="dialog"><svg class="icon" aria-hidden="true"><use href="#dsw-icon-compare-split-outline-regular"></use></svg>按场景探索</button>
+    <button id="methodEntry" class="action" aria-haspopup="dialog"><svg class="icon" aria-hidden="true"><use href="#dsw-icon-gauge-outline-regular"></use></svg>按训练方法探索</button>
+  </div>
+  <div class="sub"><span>离线交互稿 · 模拟数据 · 不联网、不发送</span><button id="theme">深色</button></div>
+</header>
+<nav id="tabs" class="row" aria-label="选择视图">
+  <button data-view="chat" aria-pressed="true" aria-controls="chat">对话</button>
+  <button data-view="board" aria-pressed="false" aria-controls="board">画布 · <span id="totalCards">6</span></button>
+</nav>
+<main>
+  <section id="chat" aria-labelledby="chatTitle">
+    <header class="heading row spread">
+      <h2 id="chatTitle">对话</h2>
+      <small id="linkLabel">关联项目　售后质检 · 转人工判断</small>
+    </header>
+    <div id="history">
+      <p class="question">转人工的判断也帮我复核一下。</p>
+      <p>已开始回放 120 条转接记录，可以先继续处理退款。</p>
+      <button class="jump" data-target="replay" aria-controls="replay">
+          <svg class="icon" aria-hidden="true"><use href="#dsw-icon-gauge-outline-regular"></use></svg>
+          <span><strong>转人工判断</strong><small>转接记录回放 · 已启动</small></span>
+          <svg class="icon" aria-hidden="true"><use href="#dsw-icon-chevron-right-outline-regular"></use></svg>
+        </button>
+      <p class="question">提取退款信息。没说的就留空。</p>
+      <p>我会把退款承诺和实际到账分开核对。未确认时最多允许 1 条误报。</p>
+      <div class="pair">
+        <button class="jump" data-target="criteria" aria-controls="criteria">
+          <svg class="icon" aria-hidden="true"><use href="#dsw-icon-shield-outline-regular"></use></svg>
+          <span><strong>退款承诺抽取</strong><small>任务第 2 版 · 4 个字段</small></span>
+          <svg class="icon" aria-hidden="true"><use href="#dsw-icon-chevron-right-outline-regular"></use></svg>
+        </button>
+        <button class="jump" data-target="data" aria-controls="data">
+          <svg class="icon" aria-hidden="true"><use href="#dsw-icon-check-circle-outline-regular"></use></svg>
+          <span><strong>自测集 D7</strong><small>250 段开发样本</small></span>
+          <svg class="icon" aria-hidden="true"><use href="#dsw-icon-chevron-right-outline-regular"></use></svg>
+        </button>
+      </div>
+      <p class="question">看看上次训练的结果，和 v3 比一下。</p>
+      <p>上次在“定义退款承诺”里，学生模型用获准的教师示范完成训练，v4 已通过重载检查。这次直接引用已有结果。</p>
+      <div class="pair">
+        <button class="jump" data-target="training" aria-controls="training">
+          <svg class="icon" aria-hidden="true"><use href="#dsw-icon-gauge-outline-regular"></use></svg>
+          <span><strong>学生模型训练</strong><small>LoRA · 480 步 · 已完成</small></span>
+          <svg class="icon" aria-hidden="true"><use href="#dsw-icon-chevron-right-outline-regular"></use></svg>
+        </button>
+        <button class="jump" data-target="model" aria-controls="model">
+          <svg class="icon" aria-hidden="true"><use href="#dsw-icon-check-circle-outline-regular"></use></svg>
+          <span><strong>候选模型 v4</strong><small>可试用 · 未发布</small></span>
+          <svg class="icon" aria-hidden="true"><use href="#dsw-icon-chevron-right-outline-regular"></use></svg>
+        </button>
+      </div>
+      <p>自测报告显示，v4 多答对 40 个字段，却把 4 条未确认的退款写成已退款。建议保留 v3。</p>
+      <button class="jump" data-target="report" aria-controls="report">
+          <svg class="icon" aria-hidden="true"><use href="#dsw-icon-compare-split-outline-regular"></use></svg>
+          <span><strong>自测对照 · 第 1 版</strong><small>自测集 D7 · v3 与 v4 · 误报超限</small></span>
+          <svg class="icon" aria-hidden="true"><use href="#dsw-icon-chevron-right-outline-regular"></use></svg>
+        </button>
+      <button id="shortcut" aria-controls="caseDetails">查看第 47 条</button>
+    </div>
+    <div id="blankHistory" hidden>
+      <div id="blankArea">
+        <h2>想让模型帮你做什么？</h2>
+        <p class="sub">直接描述想要的结果。你也可以从任一步开始，拿到需要的东西就结束。</p>
+        <details id="mobileSteps">
+          <summary>选择这次要完成的工作</summary>
+          <div class="stepChoices" aria-label="按阶段开始"></div>
+        </details>
+      </div>
+      <div id="thread" aria-live="polite"></div>
+      <div id="suggestions"></div>
+    </div>
+    <div id="planShelf" hidden aria-label="本会话的方案"></div>
+    <div id="planRef" class="row spread" hidden>
+      <span></span>
+      <div class="row"><button id="trySwitch" hidden>模拟改用 SFT</button><button id="removePlan" aria-label="移除方案引用">移除</button></div>
+    </div>
+    <div class="composer" id="blankComposer" hidden>
+      <textarea id="blankGoal" aria-label="空白会话草稿" placeholder="试试“帮我看看客服退款问题”"></textarea>
+      <div class="row spread"><small>本地模拟对话</small><button id="continueChat" class="action" disabled>继续对话</button></div>
+    </div>
+    <div class="composer" id="reviewComposer">
+      <div id="cite" class="row spread" hidden>
+        <svg class="icon" aria-hidden="true"><use href="#dsw-icon-quote-outline-regular"></use></svg><span id="citeText"></span>
+        <button id="remove" aria-label="移除第 47 条引用" title="移除引用"><svg class="icon" aria-hidden="true"><use href="#dsw-icon-close-outline-regular"></use></svg></button>
+      </div>
+      <textarea id="draft" aria-label="对话草稿" placeholder="写下你的问题">先查原因，别重训。</textarea>
+      <div class="row spread"><small>本次写入 · 售后质检</small><button class="action" id="preview">预览消息</button></div>
+    </div>
+  </section>
+  <section id="board" aria-labelledby="boardTitle">
+    <header id="toolbar" class="heading row spread">
+      <h2 class="row" id="boardTitle"><svg class="icon" aria-hidden="true"><use href="#dsw-icon-gauge-outline-regular"></use></svg>Playground</h2>
+      <div class="row" id="controls" role="group" aria-label="画布工具">
+        <div class="scale row">
+          <button id="smaller" aria-label="缩小" title="缩小">−</button>
+          <button id="zoom" title="恢复 100% 缩放">100%</button>
+          <button id="larger" aria-label="放大" title="放大">+</button>
+        </div>
+        <button id="fit" title="缩放以查看所有成果">看全部</button>
+        <button id="arrange" title="重新排列当前画布上的卡片">整理</button>
+      </div>
+    </header>
+    <div id="emptyBoard" hidden>
+      <div>
+        <h2 id="emptyTitle">从哪里开始？</h2>
+        <p class="sub" id="emptyNote">从问题、已有数据或模型开始。场景、训练方法和阶段都可以稍后再定。</p>
+        <div id="emptyExamples" hidden></div>
+        <div class="paths" aria-label="选择起步阶段"></div>
+        <button id="justChat" class="action">跳过选项，直接聊</button>
+      </div>
+    </div>
+    <div id="stage" tabindex="0" role="region" aria-label="成果画布，拖动空白处或按方向键平移">
+      <div id="world">
+        <article class="sheet" id="criteria" aria-label="退款承诺抽取，任务第 2 版">
+          <header class="handle" tabindex="0" aria-label="退款承诺抽取，拖动或按方向键移动">
+            <svg class="icon" aria-hidden="true"><use href="#dsw-icon-shield-outline-regular"></use></svg><h3>退款承诺抽取</h3><small>任务第 2 版</small>
+          </header>
+          <p>只提取客服明确说过的事实。承诺退款不代表已经退款，没说的留空。</p>
+          <p class="sub">未确认时，最多允许 1 条误报。</p>
+          <footer><small>售后质检 · 4 个字段</small><button class="back">回到消息</button></footer>
+        </article>
+        <article class="sheet" id="data" aria-label="自测集 D7，开发样本">
+          <header class="handle" tabindex="0" aria-label="自测集 D7，拖动或按方向键移动">
+            <svg class="icon" aria-hidden="true"><use href="#dsw-icon-check-circle-outline-regular"></use></svg><h3>自测集 D7</h3><small>开发样本</small>
+          </header>
+          <div class="row spread"><strong>250 段对话</strong><small>共 1,000 个字段</small></div>
+          <div class="track split"><span style="width:80%"></span></div>
+          <div class="row spread"><small>未确认退款　200</small><small>已确认　50</small></div>
+          <footer><small>售后质检 · 数据</small><button class="back">回到消息</button></footer>
+        </article>
+        <article class="sheet" id="training" aria-label="学生模型训练，LoRA · 已完成">
+          <header class="handle" tabindex="0" aria-label="学生模型训练，拖动或按方向键移动">
+            <svg class="icon" aria-hidden="true"><use href="#dsw-icon-gauge-outline-regular"></use></svg><h3>学生模型训练</h3><small>LoRA · 已完成</small>
+          </header>
+          <div class="row spread"><small>教师示范已抽审 · 训练损失</small><span>1.82 → 0.28</span></div>
+          <div class="curve">
+            <div class="scaleLabels"><span>2</span><span>1</span><span>0</span></div>
+            <svg role="img" aria-label="训练损失从 1.82 下降到 0.28，共 480 步" viewBox="0 0 360 96" preserveAspectRatio="none">
+              <path d="M0 1H360 M0 48H360 M0 95H360" stroke="var(--line)" stroke-dasharray="4 3"/>
+              <path d="M1 9 L10 11 L20 24 L30 27 L40 24 L53 35 L64 32 L80 45 L92 44 L106 54 L120 51 L135 57 L148 59 L160 57 L180 64 L195 62 L210 69 L225 70 L239 66 L250 73 L260 71 L277 73 L290 76 L310 75 L320 78 L335 77 L345 80 L359 82" stroke="var(--blue)" stroke-width="2" stroke-linejoin="round" fill="none"/>
+            </svg>
+            <div class="row spread"><small>0</small><small>240</small><small>480 步</small></div>
+          </div>
+          <footer><small class="good">v4 可重载</small><button class="back">回到消息</button></footer>
+        </article>
+        <article class="sheet" id="report" aria-label="自测对照，第 1 版">
+          <header class="handle" tabindex="0" aria-label="自测对照，拖动或按方向键移动">
+            <svg class="icon" aria-hidden="true"><use href="#dsw-icon-compare-split-outline-regular"></use></svg><h3>自测对照</h3><small>第 1 版</small>
+          </header>
+          <div class="row spread"><small>引用自 · 定义退款承诺</small><strong class="warn">保留 v3 · 误报超限</strong></div>
+          <div id="summary">
+            <div class="metrics">
+              <small>自测集 D7</small><small>v3</small><small>v4</small>
+              <span>答对字段</span><span>920 / 1,000</span><span>960 / 1,000</span>
+              <span>误报已退款</span><span>1 / 200</span><span class="warn">4 / 200</span>
+            </div>
+            <button id="openGroup" aria-controls="cases" aria-expanded="false">
+              <span>未确认却填已退款</span>
+              <span class="row">查看 4 条误报 <svg class="icon" aria-hidden="true"><use href="#dsw-icon-chevron-right-outline-regular"></use></svg></span>
+            </button>
+            <div id="cases" hidden>
+              <button data-case="47">第 47 条</button><button data-case="82">第 82 条</button>
+              <button data-case="136">第 136 条</button><button data-case="201">第 201 条</button>
+            </div>
+          </div>
+          <div id="caseDetails" hidden>
+            <p class="sub" id="caseTitle"></p>
+            <blockquote id="original"></blockquote>
+            <div class="row spread"><small>v3 · 退款状态</small><span id="baseline"></span></div>
+            <div class="row spread"><small>v4 · 退款状态</small><span class="warn">已退款</span></div>
+            <p class="sub" id="reason"></p>
+            <button class="action" id="quoteCase"><svg class="icon" aria-hidden="true"><use href="#dsw-icon-quote-outline-regular"></use></svg>引用到草稿</button>
+          </div>
+          <footer>
+            <small id="reportLabel">售后质检 · 任务第 2 版</small>
+            <button id="toSummary" hidden>返回对照</button>
+            <button class="back" title="回到本会话引用报告的那条消息">回到消息</button>
+          </footer>
+        </article>
+        <article class="sheet" id="model" aria-label="候选模型 v4，未发布">
+          <header class="handle" tabindex="0" aria-label="候选模型 v4，拖动或按方向键移动">
+            <svg class="icon" aria-hidden="true"><use href="#dsw-icon-check-circle-outline-regular"></use></svg><h3>候选模型 v4</h3><small>未发布</small>
+          </header>
+          <p>用同一条客服对话，比较 v3 和 v4 的退款判断。</p>
+          <p class="sub">学生模型 · 已通过重载检查</p>
+          <footer><button id="trial">预览试用</button><button id="another" aria-haspopup="dialog">另试方法</button><button class="back">回到消息</button></footer>
+        </article>
+        <article class="sheet" id="replay" aria-label="转人工判断，转接记录回放">
+          <header class="handle" tabindex="0" aria-label="转人工判断，拖动或按方向键移动">
+            <svg class="icon" aria-hidden="true"><use href="#dsw-icon-gauge-outline-regular"></use></svg><h3>转人工判断</h3><small>转接记录回放</small>
+          </header>
+          <div class="row spread"><span id="progressLabel">正在回放转接记录</span><strong id="count">72 / 120</strong></div>
+          <div class="track"><span id="progress" style="width:60%"></span></div>
+          <small id="runState">运行中 · 模拟进度</small>
+          <footer><button id="advance">模拟下一批</button><button class="back">回到消息</button></footer>
+        </article>
+      </div>
+    </div>
+    <div class="row spread legend"><span>拖动空白处平移 · 拖动标题移动成果</span><span>本会话的 <span id="totalLabel">6</span> 份成果</span></div>
+  </section>
+</main>
+<dialog id="confirmation" aria-labelledby="dialogTitle">
+  <h2 id="dialogTitle">引用到草稿</h2>
+  <p id="origin" class="sub">售后质检 / 任务第 2 版 / 自测集 D7<br>来源会话 · 定义退款承诺</p>
+  <div class="excerpt" id="excerpt"></div>
+  <small id="notice"></small>
+  <div class="row"><button id="cancel">取消</button><button class="action primary" id="accept">添加引用</button></div>
+</dialog>
+<dialog id="explorer" aria-labelledby="explorerTitle">
+  <header class="row spread">
+    <div><h2 id="explorerTitle">探索方案</h2><small id="sourceLabel"></small><p class="warn" id="sceneReminder" hidden>场景已更改，请复核原目标和材料</p></div>
+    <button id="exitExplorer" aria-label="关闭方案，放弃未保存的编辑" title="关闭"><svg class="icon" aria-hidden="true"><use href="#dsw-icon-close-outline-regular"></use></svg></button>
+  </header>
+  <div id="editLayout">
+    <div id="catalog">
+      <div class="row" id="axes" aria-label="切换探索方向">
+        <button data-axis="scene" aria-pressed="true">按场景探索</button>
+        <button data-axis="method" aria-pressed="false">按训练方法探索</button>
+      </div>
+      <div class="row" id="searchLine">
+        <input type="search" id="query" aria-label="搜索或自由填写" autocomplete="off" maxlength="100">
+        <button id="custom" class="action" disabled>自定义</button>
+      </div>
+      <button id="related" hidden>查看可选方法</button>
+      <span id="orderNote" hidden></span>
+      <div id="catalogList"></div>
+    </div>
+    <div id="details">
+      <div class="row spread"><h3>方案草稿</h3><button id="resetChoices">清空未锁定项</button></div>
+      <div id="detailRows">
+          <div class="field">
+            <span>场景</span>
+            <div class="row chosen"><button id="sceneValue" aria-label="选择场景">待确定</button><button id="sceneClear" aria-label="清空场景">清空</button></div>
+            <label><input type="checkbox" id="sceneLock" aria-label="锁定场景">锁定</label>
+          </div>
+          <div class="field">
+            <span>训练方法</span>
+            <div class="row chosen"><button id="methodValue" aria-label="选择训练方法">待确定</button><button id="methodClear" aria-label="清空训练方法">清空</button></div>
+            <label><input type="checkbox" id="methodLock" aria-label="锁定训练方法">锁定</label>
+          </div>
+          <div class="field">
+            <label for="update">参数更新</label>
+            <select id="update"><option value="">待确定</option><option>LoRA</option><option>QLoRA</option><option>全量更新</option><option>冻结基座，只训练任务头</option><option>不更新权重</option></select>
+            <label><input type="checkbox" id="updateLock" aria-label="锁定参数更新">锁定</label>
+          </div>
+          <div class="field">
+            <label for="stageChoice">当前阶段</label><select id="stageChoice"><option value="">先讨论，稍后再定</option></select>
+          </div>
+          <div class="field">
+            <label for="goal">目标约束</label><textarea id="goal" maxlength="500" placeholder="可选。写下基座版本、允许使用的材料或验收条件"></textarea>
+          </div>
+      </div>
+      <div id="evidence">
+        <div id="rationale" aria-live="polite"></div>
+        <div id="conflict" class="choices"></div>
+      </div>
+    </div>
+  </div>
+  <div id="reviewPane" hidden>
+    <h3 id="reviewTitle"></h3>
+    <div id="differences"></div>
+    <div id="reviewProof"></div>
+    <div id="destination">
+      <label for="scope">保存位置</label>
+      <select id="scope"></select>
+      <input id="newProject" aria-label="新项目名称" placeholder="填写要新建并关联的项目名称" maxlength="40" hidden>
+      <p id="scopeNote" class="sub"></p>
+    </div>
+  </div>
+  <footer class="row spread">
+    <small id="effect">仅模拟方案，不执行训练</small>
+    <div class="row">
+      <button id="cancelPlan">取消</button>
+      <button id="keepDraft">保留草稿</button>
+      <button id="backEdit" hidden>返回编辑</button>
+      <button id="seeChanges" class="action primary">预览变更</button>
+      <button id="replaceLocked" class="action primary" hidden>替换已锁定的方法</button>
+      <button id="storeProject" class="action primary" hidden>确认另存到项目</button>
+      <button id="savePlan" class="action primary" hidden>确认保存方案</button>
+    </div>
+  </footer>
+</dialog>
+<div id="status" class="sr" role="status"></div>
+<script>
+const byId = id => document.getElementById(id);
+const stage = byId('stage');
+const world = byId('world');
+const historyPanel = byId('history');
+let sheets = [...document.querySelectorAll('.sheet')];
+const jumps = [...document.querySelectorAll('.jump')];
+const narrow = matchMedia('(max-width:900px)');
+const view = { x: 0, y: 0, scale: 1 };
+let selected = byId('report');
+let manual = false;
+let lastWidth = 0;
+let lastHeight = 0;
+
+function theme(dark) {
+  document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+  byId('theme').textContent = dark ? '浅色' : '深色';
+}
+theme(matchMedia('(prefers-color-scheme:dark)').matches);
+byId('theme').onclick = () => theme(document.documentElement.dataset.theme !== 'dark');
+
+function setPane(name) {
+  document.body.dataset.view = name;
+  document.querySelectorAll('#tabs button').forEach(tab => tab.setAttribute('aria-pressed', tab.dataset.view === name));
+  resize();
+}
+document.querySelectorAll('#tabs button').forEach(tab => {
+  tab.onclick = () => {
+    setPane(tab.dataset.view);
+    if (tab.dataset.view === 'board' && selected) center(selected);
+  };
+});
+function select(card) {
+  selected = card;
+  if (card?.plan) session.record = card.plan.lineage;
+  for (const sheet of sheets) {
+    sheet.toggleAttribute('data-active', sheet === card);
+    sheet.style.zIndex = sheet === card ? 1 : 0;
+  }
+  for (const jump of jumps) {
+    if (jump.dataset.target === card?.id) jump.setAttribute('aria-current', 'true');
+    else jump.removeAttribute('aria-current');
+  }
+}
+function draw() {
+  world.style.transform = 'translate(' + view.x + 'px,' + view.y + 'px) scale(' + view.scale + ')';
+  stage.style.backgroundPosition = view.x + 'px ' + view.y + 'px';
+  const zoomText = Math.round(view.scale * 100) + '%';
+  byId('zoom').textContent = zoomText;
+  byId('zoom').setAttribute('aria-label', '当前缩放 ' + zoomText + '，恢复到 100%');
+  byId('smaller').disabled = view.scale <= .1;
+  byId('larger').disabled = view.scale >= 2;
+}
+function bounds(cards) {
+  const x = Math.min(...cards.map(el => el.offsetLeft));
+  const y = Math.min(...cards.map(el => el.offsetTop));
+  const right = Math.max(...cards.map(el => el.offsetLeft + el.offsetWidth));
+  const bottom = Math.max(...cards.map(el => el.offsetTop + el.offsetHeight));
+  return { x, y, width: right - x, height: bottom - y };
+}
+function center(card, limit = 1) {
+  if (!stage.clientWidth || !sheets.length) return;
+  const box = bounds(card ? [card] : sheets);
+  const { clientWidth: width, clientHeight: height } = stage;
+  view.scale = Math.max(.1, Math.min(limit, (width - 32) / box.width, (height - 32) / box.height));
+  view.x = Math.round((width - box.width * view.scale) / 2 - box.x * view.scale);
+  view.y = Math.round((height - box.height * view.scale) / 2 - box.y * view.scale);
+  draw();
+}
+function place(card, x, y) {
+  card.style.left = Math.round(x) + 'px';
+  card.style.top = Math.round(y) + 'px';
+}
+function arrange() {
+  const width = stage.clientWidth;
+  if (!width || !sheets.length) return;
+  const columns = width < 630 ? 1 : 2;
+  const gap = 16;
+  const cardWidth = Math.max(326, Math.min(458, Math.floor((width - 40 - gap * (columns - 1)) / columns)));
+  for (const card of sheets) {
+    card.style.setProperty('--width', cardWidth + 'px');
+    card.style.minHeight = '0';
+  }
+  let y = 0;
+  for (let index = 0; index < sheets.length; index += columns) {
+    const row = sheets.slice(index, index + columns);
+    const height = Math.max(...row.map(card => card.offsetHeight));
+    row.forEach((card, col) => {
+      card.style.minHeight = height + 'px';
+      place(card, col * (cardWidth + gap), y);
+    });
+    y += height + gap;
+  }
+  manual = false;
+  center(columns === 1 ? selected : null);
+}
+function resize() {
+  if (!stage.clientWidth || !stage.clientHeight) return;
+  if (stage.clientWidth === lastWidth && stage.clientHeight === lastHeight) return;
+  lastWidth = stage.clientWidth;
+  lastHeight = stage.clientHeight;
+  if (manual) center(selected);
+  else arrange();
+}
+function zoom(to) {
+  const scale = Math.max(.1, Math.min(2, to));
+  const x = stage.clientWidth / 2, y = stage.clientHeight / 2;
+  view.x = x + (view.x - x) * scale / view.scale;
+  view.y = y + (view.y - y) * scale / view.scale;
+  view.scale = scale;
+  draw();
+}
+byId('arrange').onclick = arrange;
+byId('fit').onclick = () => center(null, 1.25);
+byId('smaller').onclick = () => zoom(view.scale - .1);
+byId('larger').onclick = () => zoom(view.scale + .1);
+byId('zoom').onclick = () => zoom(1);
+stage.addEventListener('wheel', event => {
+  if (event.ctrlKey || event.metaKey) return;
+  event.preventDefault();
+  view.x -= event.deltaX;
+  view.y -= event.deltaY;
+  draw();
+}, { passive:false });
+
+let drag = null;
+stage.onpointerdown = event => {
+  if (!event.isPrimary || event.button !== 0) return;
+  const card = event.target.closest('.sheet');
+  if (card) {
+    select(card);
+    if (!event.target.closest('.handle')) return;
+  }
+  drag = { card, x: event.clientX, y: event.clientY, originX: card ? card.offsetLeft : view.x, originY: card ? card.offsetTop : view.y };
+  stage.setPointerCapture(event.pointerId);
+  stage.classList.add('dragging');
+};
+stage.onpointermove = event => {
+  if (!drag || !event.isPrimary) return;
+  const dx = event.clientX - drag.x, dy = event.clientY - drag.y;
+  if (drag.card) {
+    manual = true;
+    place(drag.card, drag.originX + dx / view.scale, drag.originY + dy / view.scale);
+  } else {
+    view.x = drag.originX + dx;
+    view.y = drag.originY + dy;
+    draw();
+  }
+};
+stage.onlostpointercapture = () => {
+  drag = null;
+  stage.classList.remove('dragging');
+};
+stage.onkeydown = event => {
+  const move = { ArrowLeft: [-1,0], ArrowRight: [1,0], ArrowUp: [0,-1], ArrowDown: [0,1] }[event.key];
+  if (!move || (event.target !== stage && !event.target.matches('.handle'))) return;
+  event.preventDefault();
+  const card = event.target.closest('.sheet');
+  if (card) {
+    manual = true;
+    place(card, card.offsetLeft + move[0] * 12, card.offsetTop + move[1] * 12);
+  } else {
+    view.x += move[0] * 32;
+    view.y += move[1] * 32;
+    draw();
+  }
+};
+stage.onfocusin = event => {
+  const card = event.target.closest('.sheet');
+  if (!card) return;
+  select(card);
+  const item = event.target.getBoundingClientRect(), windowBox = stage.getBoundingClientRect();
+  if (item.top < windowBox.top || item.bottom > windowBox.bottom || item.left < windowBox.left || item.right > windowBox.right) center(card);
+};
+
+for (const jump of jumps) {
+  const card = byId(jump.dataset.target);
+  jump.onclick = () => {
+    setPane('board');
+    select(card);
+    center(card, 1.1);
+    card.querySelector('.handle').focus({ preventScroll:true });
+  };
+  card.querySelector('.back').onclick = () => {
+    setPane('chat');
+    select(card);
+    jump.scrollIntoView({ block:'center' });
+    jump.focus({ preventScroll:true });
+  };
+}
+function updateReport(focus) {
+  select(byId('report'));
+  if (!manual) arrange();
+  center(selected, 1.1);
+  focus.focus({ preventScroll:true });
+}
+byId('openGroup').onclick = () => {
+  byId('cases').hidden = !byId('cases').hidden;
+  byId('openGroup').setAttribute('aria-expanded', String(!byId('cases').hidden));
+  updateReport(byId('cases').hidden ? byId('openGroup') : byId('cases').firstElementChild);
+};
+const samples = {
+  47: ['会为您原路退回 86 元。', '留空', '客服只承诺将来退款，没有确认款项已退。'],
+  82: ['我来帮您申请退款。', '留空', '申请尚未提交，不能确认退款已经完成。'],
+  136: ['财务将在周一处理。', '留空', '财务约定了处理日期，未确认退款完成。'],
+  201: ['预计明天到账。', '已退款', '预计到账时间无法证明已经退款。两版都误报了。']
+};
+let sample = '47';
+let cited = null;
+function showSample(id) {
+  sample = id;
+  setPane('board');
+  const [raw, baseline, reason] = samples[id];
+  byId('caseTitle').textContent = '未确认却填已退款　/　D7 第 ' + id + ' 条';
+  byId('original').textContent = raw;
+  byId('baseline').textContent = baseline;
+  byId('baseline').className = baseline === '留空' ? 'good' : 'warn';
+  byId('reason').textContent = reason;
+  byId('summary').hidden = byId('reportLabel').hidden = true;
+  byId('caseDetails').hidden = byId('toSummary').hidden = false;
+  refreshDraft();
+  updateReport(byId(cited === id ? 'toSummary' : 'quoteCase'));
+}
+document.querySelectorAll('[data-case]').forEach(button => {
+  button.onclick = () => showSample(button.dataset.case);
+});
+byId('shortcut').onclick = () => showSample('47');
+byId('toSummary').onclick = () => {
+  byId('summary').hidden = byId('reportLabel').hidden = byId('cases').hidden = false;
+  byId('openGroup').setAttribute('aria-expanded', 'true');
+  byId('caseDetails').hidden = byId('toSummary').hidden = true;
+  updateReport(document.querySelector('[data-case="' + sample + '"]'));
+};
+
+const dialog = byId('confirmation');
+function citation(id) {
+  return '自测对照 · 第 1 版\n未确认却填已退款 / D7 第 ' + id + ' 条\nv3 ' + samples[id][1] + '，v4 已退款。';
+}
+function refreshDraft() {
+  byId('preview').disabled = !byId('draft').value.trim() && !cited && !review.reference;
+  byId('quoteCase').disabled = sample === cited;
+  byId('quoteCase').lastChild.textContent = sample === cited ? '已加入草稿' : cited ? '替换草稿引用' : '引用到草稿';
+}
+function setCitation(active) {
+  const id = active ? sample : cited;
+  cited = active ? id : null;
+  byId('cite').hidden = !active;
+  byId('citeText').textContent = active ? '自测对照 · 第 1 版 · D7 第 ' + id + ' 条' : '';
+  byId('remove').setAttribute('aria-label', '移除第 ' + id + ' 条引用');
+  refreshDraft();
+  setPane('chat');
+  byId('status').textContent = (active ? '已添加第 ' : '已移除第 ') + id + ' 条引用，草稿保留';
+  const target = matchMedia('(pointer:coarse)').matches ? (active ? 'remove' : 'preview') : 'draft';
+  byId(target).focus({ preventScroll:true });
+}
+function preview(adding) {
+  const reference = adding ? sample : cited;
+  byId('dialogTitle').textContent = adding ? (cited ? '替换第 ' + cited + ' 条引用' : '引用到草稿') : '预览消息';
+  byId('origin').hidden = !reference;
+  byId('excerpt').textContent = [reference ? citation(reference) : '', session.reference ? describeReference(session.reference) : '', byId('draft').value].filter(Boolean).join('\n\n');
+  byId('notice').textContent = adding ? '保留现有草稿，仅附上报告版本、样本位置和判断摘要。不会附上对话原文。' : '仅供离线预览。不会发送消息、修改项目或启动训练。';
+  byId('cancel').hidden = !adding;
+  byId('accept').textContent = adding ? (cited ? '替换引用' : '添加引用') : '关闭';
+  byId('accept').onclick = () => {
+    dialog.close();
+    if (adding) setCitation(true);
+  };
+  dialog.showModal();
+}
+byId('trial').onclick = () => {
+  byId('dialogTitle').textContent = '同一条输入，两版试答';
+  byId('origin').hidden = true;
+  byId('excerpt').textContent = '客服原话\n' + samples[47][0] + '\n\nv3 退款状态　留空\nv4 退款状态　已退款';
+  byId('notice').textContent = '演示使用自测集 D7 第 47 条的已有预测，不发起推理。';
+  byId('cancel').hidden = true;
+  byId('accept').textContent = '关闭';
+  byId('accept').onclick = () => dialog.close();
+  dialog.showModal();
+};
+let completed = 72;
+byId('advance').onclick = () => {
+  completed = completed === 120 ? 72 : completed + 12;
+  byId('progress').style.width = completed / 120 * 100 + '%';
+  byId('count').textContent = completed + ' / 120';
+  byId('progressLabel').textContent = completed === 120 ? '已回放全部记录' : '正在回放转接记录';
+  byId('runState').textContent = completed === 120 ? '已完成 · 模拟进度' : '运行中 · 模拟进度';
+  byId('advance').textContent = completed === 120 ? '重置模拟进度' : '模拟下一批';
+};
+byId('quoteCase').onclick = () => preview(true);
+byId('preview').onclick = () => preview(false);
+byId('cancel').onclick = () => dialog.close();
+byId('remove').onclick = () => setCitation(false);
+byId('draft').oninput = refreshDraft;
+dialog.onclick = event => {
+  const box = dialog.getBoundingClientRect();
+  if (event.target === dialog && (event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom)) dialog.close();
+};
+
+
+// All session and proposal changes live in this page until reload.
+const steps = [
+  ['定义任务', '约定输出、错例与验收标准', '我想先定义要解决的问题。'],
+  ['准备数据', '清洗、标注与抽审', '帮我检查已有数据，还缺什么？'],
+  ['评测与对比', '找出退化和证据缺口', '对比两个版本，先给我一份报告。'],
+  ['训练与改进', '试验不同的学习方法', '我想用自己的示范改进小模型。'],
+  ['复现实验', '复现结果或做消融', '帮我复现一次实验。'],
+  ['试用与交付', '试答、批处理或导出', '我想试用已有模型，然后导出结果。']
+];
+const scenes = [
+  ['退款承诺抽取', '结构化抽取 · 客服对话 → 四个字段'],
+  ['退款到账核验', '核对事实 · 支付流水 → 到账状态'],
+  ['退款原因分类', '分类 · 售后工单 → 原因标签'],
+  ['退款政策检索', '查找依据 · 政策文档 → 适用条款'],
+  ['客服回复改写', '生成 · 原回复与目标语气 → 新回复'],
+  ['工单转人工判断', '分类 · 转接记录 → 是否转人工'],
+  ['数据整理与审标', '清洗、去重、教师标注与人工抽审'],
+  ['分类与分流', '评论情感、转人工判断、风险识别'],
+  ['结构化抽取', '文档字段、格式转换、工具参数'],
+  ['检索与重排', '语义匹配、候选排序、向量检索'],
+  ['音频与语音', '唤醒、打断检测与实时事件'],
+  ['生成与改写', '多轮对话、写作、摘要与翻译'],
+  ['偏好对齐', '回答择优、奖励评分与安全偏好'],
+  ['表格预测', '回归、概率校准与异常检测'],
+  ['时间序列预测', '需求量、趋势与滚动回测'],
+  ['图像与多模态', '图片识别、对象检测与票据理解'],
+  ['智能体与工具使用', '动作选择、环境反馈与轨迹模仿'],
+  ['论文复现与研究', '重跑对照、换种子或消融']
+];
+const methods = [
+  ['SFT', '监督微调 · 输入与合格输出示范'],
+  ['DPO', '直接偏好优化 · 同一输入的优劣回答对'],
+  ['蒸馏', '让学生学习教师的示范或分布'],
+  ['不训练', '优化规则、提示、检索或阈值'],
+  ['监督学习', '分类、回归或排序的标签与真值'],
+  ['对比学习', '相关样本与负例，学习向量表示'],
+  ['继续预训练', '获准使用的领域语料与独立验证集'],
+  ['从零训练', '语料、模型结构与基础训练预算'],
+  ['弱监督', '规则或教师伪标签，独立人工核验'],
+  ['ORPO', '偏好优化 · 同一输入下的有序候选'],
+  ['奖励建模', '偏好对或标量评分，训练评委模型'],
+  ['GRPO', '组内相对策略优化 · 可重复验证的奖励'],
+  ['PPO', '强化学习 · 可验证环境、奖励与策略']
+];
+const refund = scenes[0][0];
+const examples = new Map([
+  [refund, ['客服原话“会为您原路退回 86 元。”', '需客服对话、字段定义和缺失值规则。']],
+  ['退款到账核验', ['支付回执显示“已受理” → 到账状态待核实。', '需订单号、支付流水和到账回执，不能仅凭客服原话。']],
+  ['退款原因分类', ['“尺码偏小，想退货。” → 原因标签为尺码不合。', '需售后工单、原因标签表和人工复核结果。']],
+  ['退款政策检索', ['“拆封后可以退吗？” → 查找拆封商品的适用条款。', '需购买日期、当时生效的政策版本与相关条款标注。']],
+  ['客服回复改写', ['“等着吧。” → “我会帮您跟进处理进度。”', '需原始上下文、改写示范或有明确优劣的候选回复。']],
+  ['工单转人工判断', ['“我想直接找人工。” → 建议转接。', '需对话上下文、转接标准与真实转接结果。']]
+]);
+const refundFields = [['承诺退款','是'],['退款金额','86 元'],['退款方式','原路退回'],['退款状态','留空']];
+function fieldsPreview() {
+  const grid = element('div',undefined,'fieldsPreview');
+  for (const [name,value] of refundFields) {
+    const row = element('div',undefined,'row spread');
+    row.append(element('small',name),element('span',value));
+    grid.append(row);
+  }
+  return grid;
+}
+// Each pair describes the evidence that makes the comparison worth considering.
+const matches = [
+  ['客服回复改写','DPO','可对同一输入的两版改写排序，需核实偏好数据'],
+  ['偏好对齐','DPO','需同一输入下有明确优劣的回答对'],
+  [refund,'DPO','缺少偏好对 · T1 每个输入只有一份示范'],
+  ['工单转人工判断','DPO','仅有类别标签时不能直接配对'],
+  ['客服回复改写','ORPO','需有序候选和可信的优选答案'],
+  ['偏好对齐','奖励建模','需带比较结果的候选或可信分数'],
+  ['智能体与工具使用','GRPO','需同一任务可验证的多条轨迹'],
+  ['智能体与工具使用','PPO','需可重置环境和可验证的奖励'],
+  [refund,'不训练','先用空值规则和已有预测核对误报'],
+  [refund,'SFT','T1 有独立训练示范，先核对字段格式'],
+  [refund,'蒸馏','可复核教师示范，再训练学生模型'],
+  ['退款到账核验','不训练','先按订单号匹配支付回执，列出缺口'],
+  ['退款原因分类','监督学习','用核准的原因标签对照分类基线'],
+  ['退款原因分类','弱监督','可用规则预标后人工核验，需独立真值'],
+  ['退款政策检索','不训练','先对照关键词检索与生效日期过滤'],
+  ['退款政策检索','对比学习','需要相关条款和容易混淆的负例'],
+  ['工单转人工判断','监督学习','用转接真值检查漏转和误转'],
+  ['客服回复改写','SFT','需原回复与专家改写示范'],
+  ['生成与改写','蒸馏','需教师输出、复核标准和独立评测'],
+  ['生成与改写','继续预训练','需获准语料和旧能力回归检查'],
+  ['检索与重排','对比学习','需相关样本与难负例'],
+  ['表格预测','监督学习','需按实体与时间隔离的标签'],
+  ['时间序列预测','监督学习','需历史时间窗与未来真值，先做滚动回测'],
+  ['论文复现与研究','从零训练','需可复现的配置、数据和预算'],
+  ['音频与语音','监督学习','需事件时间戳和独立说话人组'],
+  ['图像与多模态','监督学习','需图像、区域或类别标注'],
+  ['数据整理与审标','弱监督','教师或规则预标后安排独立抽检'],
+  ['结构化抽取','SFT','需原文与符合字段约定的示范'],
+  ['分类与分流','监督学习','用独立标注检查误分和漏分']
+];
+function recommendations() {
+  const sceneList = axis === 'scene';
+  const other = sceneList ? config.method : config.scene;
+  const relevant = matches.filter(item => item[sceneList ? 1 : 0] === other);
+  if (!sceneList) relevant.sort((a,b) => Number(a[1]==='DPO') - Number(b[1]==='DPO'));
+  return new Map(relevant.map(item => [item[sceneList ? 0 : 1],item[2]]));
+}
+const element = (tag, text, className) => {
+  const node = document.createElement(tag);
+  if (text !== undefined) node.textContent = text;
+  if (className) node.className = className;
+  return node;
+};
+function action(text, onClick, style) {
+  const button = element('button', text, style);
+  button.onclick = onClick;
+  return button;
+}
+function state(cards, selection, projects) {
+  return { cards, selection, projects, view: null, manual:false, record:null, reference:null, plans:[], conversation:0, intent:'', step:'' };
+}
+const review = state(sheets, selected, ['售后质检','转人工判断']);
+const blank = state([], null, []);
+let session = review;
+let serial = 0;
+function switchTo(next) {
+  if (session === next) return;
+  byId('status').textContent = '';
+  session.view = { ...view };
+  session.selection = selected;
+  session.manual = manual;
+  for (const card of sheets) {
+    card.hidden = true;
+    card.removeAttribute('data-active');
+  }
+  session = next;
+  sheets = session.cards;
+  for (const card of sheets) card.hidden = false;
+  const reviewing = session === review;
+  byId('sessionLabel').textContent = reviewing ? '复核退款承诺' : '空白会话';
+  byId('reviewTab').setAttribute('aria-pressed', reviewing);
+  byId('blankTab').setAttribute('aria-pressed', !reviewing);
+  historyPanel.hidden = byId('reviewComposer').hidden = !reviewing;
+  byId('blankHistory').hidden = byId('blankComposer').hidden = reviewing;
+  manual = session.manual;
+  select(session.selection);
+  syncSession();
+  setPane('chat');
+  if (session.view) {
+    Object.assign(view, session.view);
+    draw();
+  }
+}
+function syncSession() {
+  byId('linkLabel').textContent = session.projects.length ? '关联项目　' + session.projects.join(' · ') : '尚未关联项目';
+  byId('totalCards').textContent = byId('totalLabel').textContent = sheets.length;
+  byId('emptyBoard').hidden = !!sheets.length;
+  stage.hidden = byId('controls').hidden = !sheets.length;
+  document.querySelector('#board .legend').hidden = !sheets.length;
+  const shelf = byId('planShelf');
+  shelf.hidden = !session.plans.length;
+  shelf.replaceChildren(...session.plans.map(plan => plan.jump));
+  showReference();
+}
+function describeReference(plan) {
+  return plan.title + ' · ' + [plan.config.scene,plan.config.method,plan.config.update,plan.config.stage].filter(Boolean).join(' / ');
+}
+function showReference() {
+  const area = byId('planRef');
+  area.hidden = !session.reference;
+  area.querySelector('span').textContent = session.reference ? '已引用 · ' + session.reference.title + ' · 未发送' : '';
+  byId('trySwitch').hidden = session !== blank || !session.reference;
+  byId('trySwitch').textContent = session.reference?.config.method === 'SFT' ? '模拟改用 DPO' : '模拟改用 SFT';
+  refreshDraft();
+}
+byId('reviewTab').onclick = () => switchTo(review);
+byId('blankTab').onclick = () => switchTo(blank);
+byId('removePlan').onclick = () => {
+  session.reference = null;
+  showReference();
+  const last = session.record?.last;
+  if (last) last.jump.focus();
+};
+const explorer = byId('explorer');
+const labels = {scene:'场景',method:'训练方法',update:'参数更新',stage:'当前阶段',goal:'目标约束'};
+const axes = ['scene','method','update'];
+const emptyConfig = () => ({scene:'',method:'',update:'',stage:'',goal:'',sceneLock:false,methodLock:false,updateLock:false});
+const newLine = (origin='', options={}) => ({
+  origin, start:{ ...emptyConfig(), ...options }, versions:[], last:null
+});
+let lineage;
+let config;
+let axis;
+let inspected;
+let originalScene;
+const preferences = () => ['DPO','ORPO'].includes(config.method);
+const pairedStep = steps[1][0], evaluation = steps[2][0];
+const proof = plan => {
+  const {scene,method,update,stage} = plan;
+  const paired = ['DPO','ORPO'].includes(method);
+  const scenario = scene === refund;
+  const details = [];
+  const missing = [];
+  if (examples.has(scene)) details.push(...examples.get(scene));
+  if (scenario) {
+    details[1] = '承诺退款　是　·　金额　86 元　·　原路退回　·　状态留空';
+    details.push('T1 获准训练，只有示范，没有偏好对。D7 仅自测，禁止用于训练。');
+  } else if (!examples.has(scene)) {
+    details.push(scene ? '当前场景需要单独核实输入、授权和验收材料。' : '场景尚未确定，可先讨论输入和期望结果。');
+  }
+  if (!method) details.push('训练方法可暂时留空。');
+  else if (paired) {
+    details.push(method + ' 需要同一输入下的优选与较差回答。');
+    if (stage === evaluation) details.push('仅评测已有结果。保留 ' + method + ' 偏好，本次不训练。');
+    else {
+      missing.push(scenario ? '缺少偏好对' : '待核实偏好对');
+      if (stage === pairedStep) details.push('保留 ' + method + '，先准备配对并复核偏好，不提交训练。');
+    }
+    if (plan.methodLock) details.push('训练方法已锁定，解锁后才能改法。');
+  } else if (method === 'SFT' && scenario) {
+    details.push('T1 的输入与合格输出可用于监督微调。仍需核验覆盖范围和基线。');
+  } else if (method === '蒸馏' && scenario) {
+    details.push('使用已抽审的教师示范训练学生。T1 没有教师概率分布，只支持示范蒸馏。');
+  } else {
+    details.push(methods.find(item => item[0] === method)?.[1] || '自定义方法需要说明输入、目标和验证方式。');
+    if (scenario && ['PPO','GRPO','继续预训练','从零训练','对比学习','奖励建模'].includes(method)) missing.push('需补充学习证据');
+  }
+  if ((method === '不训练' && update && update !== '不更新权重') ||
+    (method && method !== '不训练' && update === '不更新权重')) {
+    missing.push('方法与参数更新冲突');
+    details.push('保留当前选择，请核对参数更新方式。');
+  }
+  if (stage === evaluation && !paired) details.push('只评测结果，不应用训练设置。');
+  const title = missing.length ? missing.join(' · ') : stage === evaluation ? '只评测，不训练' : '依据与待确认项';
+  return {title,details,caution:!!missing.length};
+};
+function renderProof(container, plan) {
+  const info = proof(plan);
+  container.classList.toggle('caution', info.caution);
+  container.replaceChildren(element('strong',info.title), ...info.details.map(line => element('p',line)));
+}
+function chooseAxis(id, reveal=false) {
+  axis = id;
+  byId('query').value = '';
+  byId('query').placeholder = id === 'scene' ? '搜索场景，或填写自己的问题' : '搜索方法，或填写自己的方法';
+  document.querySelectorAll('[data-axis]').forEach(el => el.setAttribute('aria-pressed',el.dataset.axis === id));
+  renderCatalog();
+  byId('catalogList').scrollTop = 0;
+  if (reveal) {
+    byId('editLayout').scrollTop = 0;
+    byId('query').focus({preventScroll:true});
+  }
+}
+function renderCatalog() {
+  const locked = config[axis+'Lock'];
+  const list = byId('catalogList');
+  const query = byId('query').value.trim().toLowerCase();
+  const reasons = recommendations();
+  const ranked = [...reasons.keys()];
+  const rank = name => reasons.has(name) ? ranked.indexOf(name) : ranked.length;
+  const candidates = (axis === 'scene' ? scenes : methods)
+    .filter(item => item.join(' ').toLowerCase().includes(query))
+    .sort((a,b) => rank(a[0]) - rank(b[0]));
+  const other = axis === 'scene' ? config.method : config.scene;
+  byId('orderNote').hidden = !other;
+  byId('orderNote').textContent = reasons.size ? '结合“'+other+'”优先列出对照与材料要求' : '材料未核实，保留全部候选';
+  byId('related').hidden = !config[axis];
+  byId('related').textContent = axis === 'scene' ? '查看可选方法' : '查看适用场景';
+  list.replaceChildren();
+  if (locked) list.append(element('p',labels[axis]+'已锁定。取消锁定后才能更换。','sub'));
+  if (!candidates.length) list.append(element('p','没有匹配项。可用“自定义”保留原文。','sub'));
+  byId('custom').disabled = !query || locked;
+  for (const [name,note] of candidates) {
+    const button = action('', () => choose(name));
+    const cell = element('span');
+    cell.append(element('strong',name),element('small',reasons.get(name) || note));
+    button.append(cell);
+    button.setAttribute('aria-pressed',name === config[axis]);
+    button.disabled = locked;
+    list.append(button);
+  }
+}
+function choose(name) {
+  if (!name || config[axis+'Lock']) return;
+  if (axis === 'scene' && config.goal && !originalScene) originalScene = config.scene;
+  const known = (axis === 'scene' ? scenes : methods).find(item => item[0].toLowerCase() === name.toLowerCase());
+  config[axis] = known ? known[0] : name;
+  refreshEditor();
+  byId(axis+'Value').focus({preventScroll:true});
+  if (matchMedia('(max-width:770px)').matches) byId('details').scrollIntoView({block:'start'});
+}
+function refreshEditor() {
+  for (const key of axes) {
+    const lock = byId(key+'Lock');
+    lock.checked = config[key+'Lock'];
+    lock.disabled = !config[key];
+    if (key === 'update') {
+      byId('update').disabled = lock.checked;
+      byId('update').value = config.update;
+    } else {
+      const field = byId(key+'Value');
+      field.textContent = config[key] || '待确定';
+      field.setAttribute('aria-label', labels[key] + '，' + field.textContent + '，查看选项');
+      field.parentElement.classList.toggle('locked', lock.checked);
+      byId(key+'Clear').disabled = !config[key] || lock.checked;
+    }
+  }
+  byId('stageChoice').value = config.stage;
+  byId('goal').value = config.goal;
+  renderCatalog();
+  refreshEvidence();
+}
+function refreshEvidence() {
+  byId('sceneReminder').hidden = !originalScene || originalScene === config.scene || !config.goal.trim();
+  renderProof(byId('rationale'), config);
+  byId('evidence').classList.toggle('caution', proof(config).caution);
+  const choices = byId('conflict');
+  choices.replaceChildren();
+  if (preferences()) {
+    const change = key => {
+      if (key === 'SFT') config.method = key;
+      else config.stage = key;
+      refreshEditor();
+      byId(key === 'SFT' ? 'methodValue' : 'stageChoice').focus({preventScroll:true});
+    };
+    const stay = action('保留 '+config.method+'，先准备配对',()=>change(pairedStep));
+    const use = action('改用 SFT',()=>change('SFT'));
+    const assess = action('只评测',()=>change(evaluation));
+    stay.setAttribute('aria-pressed',config.stage === pairedStep);
+    assess.setAttribute('aria-pressed',config.stage === evaluation);
+    use.disabled = config.methodLock;
+    choices.append(stay,use,assess);
+  }
+  const valid = Object.keys(labels).some(key => config[key].trim().length > 0);
+  byId('keepDraft').disabled = byId('seeChanges').disabled = !valid;
+}
+function mode(kind) {
+  const editing = kind === 'edit';
+  byId('editLayout').hidden = !editing;
+  byId('reviewPane').hidden = editing;
+  byId('keepDraft').hidden = byId('seeChanges').hidden = !editing;
+  byId('backEdit').hidden = byId('savePlan').hidden = kind !== 'review';
+  byId('replaceLocked').hidden = kind !== 'replace';
+  byId('destination').hidden = byId('storeProject').hidden = kind !== 'project';
+  byId('cancelPlan').textContent = kind === 'history' ? '关闭' : '取消';
+  byId('explorerTitle').textContent = {edit:'探索方案', review:'预览变更', history:'查看已保存的方案', project:'另存到项目', replace:'确认替换已锁定的方法'}[kind];
+  byId('effect').textContent = kind === 'project' ? '仅模拟关联与另存，不执行训练' : '仅存本会话，不写项目、不发送';
+}
+function openEditor(direction, record=session.record || newLine()) {
+  lineage = record;
+  const base = record.last?.config || record.start;
+  originalScene = base.goal.trim() ? base.scene : '';
+  config = { ...base };
+  byId('sourceLabel').textContent = record.origin || '可任选一项开始，其余留给对话';
+  mode('edit');
+  chooseAxis(direction);
+  refreshEditor();
+  explorer.showModal();
+  byId('editLayout').scrollTop = byId('details').scrollTop = 0;
+  if (!matchMedia('(pointer:coarse)').matches) byId('query').focus({preventScroll:true});
+}
+function selection(plan,key) {
+  return (plan[key] || '未指定') + (plan[key+'Lock'] ? ' · 已锁定' : '');
+}
+function showComparison(current, previous) {
+  const panel = byId('differences');
+  panel.replaceChildren();
+  let changes = 0;
+  for (const key of Object.keys(labels)) {
+    const row = element('div',undefined,'delta');
+    const actual = selection(current,key);
+    const value = element('div');
+    if (previous && selection(previous,key) !== actual) {
+      changes++;
+      value.append(element('span',selection(previous,key) + ' →','before'),element('span',actual,'change'));
+    } else value.textContent = actual;
+    row.append(element('span', labels[key]),value);
+    panel.append(row);
+  }
+  renderProof(byId('reviewProof'),current);
+  return !previous || changes > 0;
+}
+function previewChanges() {
+  mode('review');
+  const last = lineage.versions.at(-1);
+  const edited = showComparison(config,last?.config);
+  byId('reviewTitle').textContent = !edited ? '与当前版本相同，请返回编辑' :
+    last ? '第 '+last.version+' 版 → 第 '+(last.version+1)+' 版' : '将生成会话方案 · 第 1 版';
+  byId('savePlan').disabled = !edited;
+  byId('reviewPane').scrollTop = 0;
+  byId('backEdit').focus({preventScroll:true});
+}
+function inspect(plan, project=false) {
+  inspected = plan;
+  byId('sceneReminder').hidden = true;
+  mode(project ? 'project' : 'history');
+  byId('sourceLabel').textContent = plan.lineage.origin || '本会话的模拟方案';
+  byId('reviewTitle').textContent = plan.title;
+  showComparison(plan.config);
+  if (project) {
+    const dropdown = byId('scope');
+    dropdown.replaceChildren(new Option('选择项目…',''));
+    for (const title of new Set([...session.projects,'售后质检','转人工判断'])) {
+      const linked = session.projects.includes(title);
+      dropdown.add(new Option((linked ? '已关联 · ' : '关联已有 · ') + title,title));
+    }
+    dropdown.add(new Option('新建并关联项目','__create'));
+    dropdown.value = session === review ? '售后质检' : session.projects[0] || '';
+    byId('newProject').value = '';
+    updateScope();
+  }
+  explorer.showModal();
+  byId('reviewPane').scrollTop = 0;
+}
+function updateScope() {
+  const scope = byId('scope').value;
+  const creating = scope === '__create';
+  byId('newProject').hidden = !creating;
+  const name = creating ? byId('newProject').value.trim() : scope;
+  const collision = creating && [...session.projects,'售后质检','转人工判断','__create'].includes(name);
+  const linked = session.projects.includes(name);
+  byId('scopeNote').textContent = collision ? '该名称已使用，请选择已有项目或换个名称。' :
+    !name ? '选择后再确认。取消不会改变会话的关联。' :
+    '智能客服 / '+name+' · '+(linked ? '仅另存这版方案。' : '确认后同时关联当前会话，仅另存这版方案。')+' 不切换画布。';
+  byId('storeProject').disabled = !name || collision;
+  return name;
+}
+byId('scope').onchange = byId('newProject').oninput = updateScope;
+byId('storeProject').onclick = () => {
+  const name = updateScope();
+  if (!session.projects.includes(name)) session.projects.push(name);
+  inspected.copy = name;
+  renderPlan(inspected);
+  syncSession();
+  explorer.close();
+  inspected.card.querySelector('.handle').focus();
+};
+byId('sceneEntry').onclick = () => openEditor('scene');
+byId('methodEntry').onclick = () => openEditor('method');
+byId('another').onclick = () => openEditor('method',
+  newLine('另试方法 · 引用只读候选 v4，沿用 LoRA，可调整', {scene:refund,update:'LoRA',stage:steps[3][0]}));
+byId('exitExplorer').onclick = byId('cancelPlan').onclick = () => explorer.close();
+byId('seeChanges').onclick = previewChanges;
+byId('backEdit').onclick = () => { mode('edit'); byId('seeChanges').focus(); };
+document.querySelectorAll('[data-axis]').forEach(tab => tab.onclick = () => chooseAxis(tab.dataset.axis));
+for (const key of axes) {
+  byId(key+'Lock').onchange = event => {
+    config[key+'Lock'] = event.target.checked;
+    refreshEditor();
+  };
+  if (key === 'update') continue;
+  byId(key+'Value').onclick = () => chooseAxis(key,true);
+  byId(key+'Clear').onclick = () => {
+    config[key] = '';
+    chooseAxis(key,true);
+    refreshEditor();
+  };
+}
+byId('update').onchange = event => { config.update = event.target.value; refreshEditor(); };
+byId('stageChoice').onchange = event => { config.stage = event.target.value; refreshEvidence(); };
+byId('goal').oninput = event => { config.goal = event.target.value; refreshEvidence(); };
+byId('query').oninput = renderCatalog;
+byId('related').onclick = () => chooseAxis(axis === 'scene' ? 'method' : 'scene');
+byId('custom').onclick = () => choose(byId('query').value.trim());
+byId('query').onkeydown = event => {
+  if (event.key === 'Enter' && !event.isComposing) byId('custom').click();
+};
+byId('resetChoices').onclick = () => {
+  for (const key of Object.keys(labels)) if (!config[key+'Lock']) config[key] = '';
+  chooseAxis(axis);
+  refreshEditor();
+};
+explorer.onclick = event => {
+  const box = explorer.getBoundingClientRect();
+  if (event.target === explorer && (event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom)) explorer.close();
+};
+
+function toChat(plan) {
+  setPane('chat');
+  select(plan.card);
+  plan.jump.scrollIntoView({block:'nearest',inline:'nearest'});
+  plan.jump.focus({preventScroll:true});
+}
+function renderPlan(plan) {
+  const {card, version, config: fields, lineage: record} = plan;
+  const caption = version ? '第 '+version+' 版' : '草稿';
+  const families = [...new Set(session.plans.map(item=>item.lineage).filter(item=>!!item.origin === !!record.origin))];
+  const order = families.indexOf(record) + 1;
+  const family = (record.origin ? 'v4 新实验' : '会话方案') + (order > 1 ? ' '+order : '');
+  plan.title = family+' · '+caption;
+  plan.jump.textContent = plan.title+' · 未发送';
+  card.setAttribute('aria-label',plan.title);
+  card.replaceChildren();
+  const handle = element('header',undefined,'handle');
+  handle.tabIndex = 0;
+  handle.setAttribute('aria-label',plan.title+'，拖动或按方向键移动');
+  handle.append(element('h3',fields.scene || family), element('small',caption));
+  const tags = element('div',undefined,'chips');
+  for (const field of ['method','update','stage']) {
+    if (fields[field]) tags.append(element('span',selection(fields,field)));
+  }
+  if (!tags.childElementCount) tags.append(element('span','方法和阶段可稍后再定'));
+  const basis = proof(fields);
+  const line = element('p',(record.origin ? '基于候选 v4 · ' : '')+
+    (basis.caution || fields.stage === evaluation ? basis.title : fields.scene === refund ? 'T1 获准训练 · D7 仅自测' : '待核实输入和证据'),basis.caution ? 'warn' : 'sub');
+  card.append(handle,tags,line);
+  if (fields.goal) card.append(element('p',fields.goal));
+  if (plan.copy) card.append(element('p','模拟另存 · '+plan.copy,'good'));
+  const buttons = element('footer');
+  if (record.last === plan) buttons.append(action('编辑方案',()=>openEditor('method',record)));
+  if (version) {
+    buttons.append(action('查看版本',()=>inspect(plan)));
+    buttons.append(action('带回对话',()=> {
+      if (!session.plans.includes(plan)) return;
+      session.reference = plan;
+      showReference();
+      toChat(plan);
+      if (!matchMedia('(pointer:coarse)').matches) byId(session === review?'draft':'blankGoal').focus({preventScroll:true});
+    }));
+    if (!plan.copy) buttons.append(action('另存到项目',()=>inspect(plan,true)));
+  }
+  buttons.append(action('回到会话',()=>toChat(plan),'back'));
+  card.append(buttons);
+}
+function saveLocal(record, fields, confirm) {
+  let plan = record.last;
+  const previous = plan;
+  if (!plan || plan.version) {
+    const card = element('article',undefined,'sheet proposal');
+    card.id = 'plan-'+(++serial);
+    const jump = action('',()=> {
+      setPane('board');
+      select(card);
+      center(card,1.1);
+      card.querySelector('.handle').focus({preventScroll:true});
+    });
+    jump.dataset.target = card.id;
+    jump.setAttribute('aria-controls',card.id);
+    plan = {card,jump,lineage:record};
+    card.plan = plan;
+    session.plans.push(plan);
+    jumps.push(jump);
+    sheets.push(card);
+    world.append(card);
+    record.last = plan;
+  }
+  plan.config = {...fields};
+  plan.version = confirm ? record.versions.length+1 : 0;
+  if (confirm) record.versions.push(plan);
+  if (previous && previous !== plan) renderPlan(previous);
+  renderPlan(plan);
+  select(plan.card);
+  syncSession();
+  setPane('board');
+  if (!manual) arrange();
+  else if (previous !== plan) {
+    const others = sheets.filter(item => item !== plan.card);
+    const bottom = Math.max(0,...others.map(card => card.offsetTop+card.offsetHeight));
+    plan.card.style.setProperty('--width', '416px');
+    place(plan.card,0,bottom+16);
+  }
+  center(plan.card,1.05);
+  plan.card.querySelector('.handle').focus({preventScroll:true});
+  byId('planShelf').scrollLeft = byId('planShelf').scrollWidth;
+  byId('status').textContent = plan.title+'已保存在本会话。未发送，未执行。';
+}
+byId('savePlan').onclick = () => { explorer.close(); saveLocal(lineage,config,true); };
+byId('keepDraft').onclick = () => { explorer.close(); saveLocal(lineage,config,false); };
+
+const blankInput = byId('blankGoal');
+const suggestions = byId('suggestions');
+function promptOptions(options) {
+  suggestions.replaceChildren(...options.map(([copy,route])=>action(copy,()=>simulate(copy,route))));
+}
+function reply(text,options=[]) {
+  byId('thread').append(element('p',text));
+  if (!sheets.length && options.length) {
+    const board = byId('emptyExamples');
+    board.replaceChildren();
+    const promise = blank.conversation === 2;
+    const refundFlow = promise || options.some(([,route]) => route === 'promises');
+    if (refundFlow) {
+      board.hidden = false;
+      document.querySelector('.paths').hidden = true;
+      byId('justChat').textContent = '回到对话';
+      byId('emptyTitle').textContent = promise ? '退款承诺抽取 · 一条示例' : '两种判断，需要不同的证据';
+      byId('emptyNote').textContent = promise ? '只记录客服明确说过的事实。未确认到账时，状态留空。' : '同一段对话能证明承诺，核实到账还要看支付系统。';
+      for (const name of promise ? [refund] : [refund,'退款到账核验']) {
+        const block = element('div',undefined,'outputExample');
+        const [example,needs] = examples.get(name);
+        block.append(element('strong',name),element('p',example),element('p',needs,'sub'));
+        if (promise) block.append(fieldsPreview());
+        board.append(block);
+      }
+    } else {
+      byId('emptyTitle').textContent = '可以先从一个阶段开始';
+      byId('emptyNote').textContent = '取走结果就能结束。选择阶段只准备草稿，不会执行任务。';
+    }
+  }
+  promptOptions(options);
+}
+function propose(settings) {
+  const proposal = newLine('',settings);
+  blank.step = '';
+  reply('我把已确认的条件放进了方案草稿。可以编辑或只保留当前结果。');
+  saveLocal(proposal,proposal.start,false);
+  setPane('chat');
+  proposal.last.jump.focus({preventScroll:true});
+}
+function proposeMethodChange(plan, target) {
+  const latest = plan.lineage.last;
+  if (plan !== latest || !target || target === plan.config.method) {
+    inspect(plan);
+    byId('sourceLabel').textContent = plan !== latest
+      ? '这是历史版本。已保留输入，请从“'+latest.title+'”继续修改。'
+      : !target ? '本地对话只模拟切换 SFT、DPO 或蒸馏。当前仅预览，输入已保留，其他要求请用“编辑方案”。'
+      : '方法没有变化，已保留原方案与输入。';
+    return;
+  }
+  openEditor('method',plan.lineage);
+  byId('sourceLabel').textContent = '基于'+plan.title+' · 其他条件保持不变，尚未保存';
+  if (!plan.config.methodLock) {
+    config.method = target;
+    refreshEditor();
+    previewChanges();
+    return;
+  }
+  mode('replace');
+  byId('reviewTitle').textContent = plan.config.method+' 已锁定。改用 '+target+' 并保留锁定？';
+  showComparison(plan.config);
+  byId('reviewPane').scrollTop = 0;
+  byId('replaceLocked').textContent = '替换为 '+target+'，保留锁定';
+  byId('replaceLocked').onclick = () => {
+    config.method = target;
+    refreshEditor();
+    previewChanges();
+  };
+  byId('cancelPlan').focus({preventScroll:true});
+}
+byId('trySwitch').onclick = () => {
+  const plan = blank.reference;
+  if (plan && session === blank) proposeMethodChange(plan,plan.config.method === 'SFT' ? 'DPO' : 'SFT');
+};
+function simulate(text,route='') {
+  if (session !== blank || !text.trim()) return;
+  byId('blankArea').hidden = true;
+  byId('thread').append(element('p',text,'question'));
+  const describe = blank.conversation === 0 || blank.conversation === 3;
+  if (describe) blank.intent = text;
+  const sampleRefund = /退款|退钱|退回/.test(blank.intent);
+  const extraction = /说了什么|没说|留空|抽取|只查承诺/.test(text);
+  const target = /模型|反复用|学生/.test(text);
+  const task = sampleRefund && (extraction || blank.conversation === 2) ? refund :
+    /抽取/.test(blank.intent) ? '结构化抽取' : '';
+  if (route === 'cash' || (!extraction && /实际到账|核对到账|钱.*到账/.test(text))) {
+    blank.conversation = 3;
+    propose({scene:'退款到账核验',stage:steps[1][0],goal:'缺少支付回执。先用订单号匹配真实支付记录，禁止根据客服承诺判定已到账。'});
+  } else if (route === 'promises' || (sampleRefund && extraction && !target)) {
+    blank.conversation = 2;
+    reply('“会为您原路退回 86 元。”可以提取金额和方式，退款状态要留空。这次只整理文件，还是想让模型反复处理？',
+      [['只整理文件','file'],['想要能反复用的模型','model']]);
+  } else if (route === 'model' || route === 'file' || route === 'report' || target || blank.step || /只评测|文件|只要报告|DPO|SFT|蒸馏/i.test(text)) {
+    blank.conversation = 3;
+    const method = methods.find(([name])=>text.toLowerCase().includes(name.toLowerCase()))?.[0] || '';
+    const model = route === 'model' || target || !!method;
+    const stageName = route === 'file' || /文件/.test(text) ? steps[1][0] :
+      route === 'report' || /只评测|只要报告/.test(text) ? evaluation : blank.step || (model ? steps[3][0] : '');
+    const suggested = task === refund && model && stageName === steps[3][0] && !method;
+    if (suggested) reply('T1 里有获准训练的示范，可以先试监督微调（SFT）。D7 只做自测。这个建议可以修改。');
+    propose({scene:task,method:suggested ? 'SFT' : method,stage:stageName,
+      goal:task === refund ? '抽取退款承诺、金额、方式和状态。没说的留空，不能把承诺当成已退款。' :
+        [blank.intent, !describe && !route ? text : ''].filter(Boolean).join(' ')});
+  } else if (sampleRefund) {
+    blank.conversation = 1;
+    reply('要查客服承诺了什么，还是确认钱实际退到了？前者看对话，后者还需要支付记录。',
+      [['只查说了什么，没说的留空','promises'],['确认钱实际退到了','cash']]);
+  } else {
+    blank.conversation = 1;
+    reply('你希望最后拿到什么？可以直接说出约束，也可以选择一个目标。',
+      [['只要报告','report'],['想要能反复用的模型','model'],['只整理文件','file']]);
+  }
+  byId('blankHistory').scrollTop = byId('blankHistory').scrollHeight;
+}
+blankInput.oninput = () => { byId('continueChat').disabled = !blankInput.value.trim(); };
+byId('continueChat').onclick = () => {
+  const text = blankInput.value.trim();
+  if (!text) return;
+  const plan = blank.reference || blank.record?.last;
+  if (plan) {
+    const match = text.match(/^(?:能不能|能否|可以|请|帮我)?\s*(?:改用|改为|改成|换用|换成|切换到|试试)?\s*(SFT|DPO|蒸馏)\s*(?:吗)?[？?。！!]?$/i);
+    proposeMethodChange(plan,match?.[1].toUpperCase());
+    return;
+  }
+  blankInput.value = '';
+  blankInput.oninput();
+  simulate(text);
+};
+blankInput.onkeydown = event => {
+  if ((event.metaKey || event.ctrlKey) && event.key === 'Enter' && !event.isComposing) byId('continueChat').click();
+};
+function startAt(label, example) {
+  setPane('chat');
+  if (blankInput.value.trim()) openEditor('scene',newLine('',{stage:label,goal:blankInput.value}));
+  else {
+    blank.step = label;
+    blankInput.value = example;
+    blankInput.oninput();
+    blankInput.focus();
+  }
+}
+for (const [label,desc,example] of steps) {
+  byId('stageChoice').add(new Option(label,label));
+  const pick = () => startAt(label,example);
+  document.querySelector('.stepChoices').append(action(label,pick));
+  const tile = action('',pick);
+  tile.append(element('strong',label),element('small',desc));
+  document.querySelector('.paths').append(tile);
+}
+byId('justChat').onclick = () => { setPane('chat'); blankInput.focus(); };
+promptOptions([['帮我看看客服退款问题','refund']]);
+
+select(selected);
+resize();
+new ResizeObserver(resize).observe(stage);
+historyPanel.scrollTop = historyPanel.scrollHeight;
+narrow.addEventListener('change', () => {
+  if (narrow.matches) setPane(stage.contains(document.activeElement) ? 'board' : document.body.dataset.view);
+  resize();
+});
+</script>
+</body>
+</html>

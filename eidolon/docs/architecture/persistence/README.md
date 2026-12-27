@@ -2,17 +2,19 @@
 
 English | [中文](README.zh.md)
 
-[Training architecture](../README.md) · [Link example](../../project/README.md#links) · [Side pane](../../playground/README.md#views)
+[Training architecture](../README.md) · [Link example](../../project/README.md#links) · [Artifacts and messages](../artifacts/README.md#identity)
 
 ## Summary
 
-In a workspace, Playground uses DSH Storage Domain and native SQLite for projects, session links, tasks, experiments, runs and versions. DSH manages workspaces, session logs and Jobs. Infra runs work and keeps large artifacts. Compare decisions, reference standards or reports and import decisions from legacy directories. Restoring a past configuration and transferring execution identities remain separate work.
+In a workspace, Playground uses DSH Storage Domain and native SQLite for projects, session links, tasks, experiments, runs and versions. DSH manages workspaces, session logs and Jobs. Infra runs work and keeps large artifacts. Compare decisions, reference standards or reports and import decisions from legacy directories. Restoring a past configuration and transferring execution identities remain separate work. The proposed [canvas layout](#layout) is independent. Opening Playground requires no project row.
 
 ## Table of contents
 
 - [Identities and authoritative records](#identity)
 - [Connecting native DSH SQLite](#store)
 - [Business objects and versions](#versions)
+- [Manually saved session proposals](#proposals)
+- [Separating layout and business data](#layout)
 - [Publishing one decision](#publish)
 - [Run recovery and storage size](#runtime)
 - [Concurrency and interruption](#concurrency)
@@ -27,7 +29,7 @@ In a workspace, Playground uses DSH Storage Domain and native SQLite for project
 
 **Implementation location.** Keep the training plugin’s Host and client entry points. Centralize project resolution, links and revisions in `eidolon/packages/infra/src/train/` on the Host. Reuse client resource subscriptions and result navigation. Separate read-only queries from explicit management operations over Cordis Remote. Queries never write. Windows share storage through the Host.
 
-**Naming and dependencies.** In the DSH [workspace guide](../../../../packages/workspace/workspace/README.md), project means a session group. Keep `WorkspaceId`, `SessionId` and `PlaygroundProjectId` distinct. Eidolon rows reference the first two. Keep project IDs out of native `sessionIds` and avoid adding fields to sessions. `findByMainDirectory` can return multiple workspaces. The first result from `resolveByPath` cannot establish ownership.
+**Naming and dependencies.** In the DSH [workspace guide](../../../../packages/workspace/workspace/README.md), project means a session group. Keep `WorkspaceId`, `SessionId` and `PlaygroundProjectId` distinct. An Eidolon project row records its workspace and session links. The primary session identifies the canvas even after closing the tab or adding a project. Keep project IDs out of native `sessionIds` and avoid adding fields to sessions. `findByMainDirectory` can return multiple workspaces. The first result from `resolveByPath` cannot establish ownership.
 
 | Question | Authority | Decision |
 | --- | --- | --- |
@@ -35,8 +37,11 @@ In a workspace, Playground uses DSH Storage Domain and native SQLite for project
 | Who owns A | Eidolon project row | Look up `workspaceId` by a stable `PlaygroundProjectId` scoped to Host storage. Generate a separately branded ID. Titles, directories, C1 `viewId` and site workspaces cannot serve as keys |
 | Which material S2 can read | [Working directory projection](../../../../packages/session/working-directory/src/index.ts) and the [existing read-only Remote](../../../packages/infra/src/train/remote.ts) | Use a live or complete current projection. Verify `workingDirectoryHost`, `workingDirectory` and local permissions. Recheck material by digest on directory change. Keep historical references when files are unavailable |
 | What S2 said | DSH session log | Keep native messages, visible tool output, approvals and result references. The link covers the session. Locate a specific decision through its recorded call and project revision |
+| Which Artifacts S2 displays | [Session projection](../artifacts/README.md#projection) for message positions, [local saves](#proposals) for manual versions, published versions and site receipts for evidence | Show authorized results, quotes and manual proposals in S2. Linking a project leaves its other results outside the canvas. Layout grants no access |
 | Who is doing what | DSH [Goal](../../../../packages/goal/README.md), [Todo](../../../../packages/todo/README.md), [Plan](../../../../packages/plan/README.md) and [Jobs](../../../../packages/jobs/jobs/README.md) | Leave session goals, to-dos, plan mode and jobs on their native lifecycles. Project tasks have versioned acceptance criteria and can span sessions and jobs |
 | Whether training finished | Project run reference, [Host order](../../../packages/infra/src/train/runs.ts) and site receipt | Projects retain decisions and ownership. The Host retains tracking evidence. Site receipts establish acceptance, completion and resource use. Closing a view, leaving a session or losing a Job does not establish release |
+
+**The table describes the business design.** The [v1 schema](../../../packages/infra/src/train/projects/schema.ts) defines these tables and determines the actual fields. For example, task keys identify versions, run rows require an experiment version and receipts cover submission, completion or report completion. Resolve Artifacts from existing references first. Follow the [compatibility rules](#runtime) for missing stable identities and publication evidence. Use the schema for released field definitions.
 
 <a id="store"></a>
 ## Connecting native DSH SQLite
@@ -74,6 +79,35 @@ In a workspace, Playground uses DSH Storage Domain and native SQLite for project
 **Version semantics.** `projects.revision` detects competing writes. `headCommitId` selects visible history. Human-readable task and experiment numbers advance within each stable identity. Every child row carries its owning `projectId`. Address a specific version by a unique Host-issued key. Cross-project references name the source and purpose. A label such as “v2” is insufficient. Domain and SQLite file formats are versioned independently by the domain declaration and DSH backend.
 
 **Recheck a failure.** In A, task T v2 allows one false positive in 200 unconfirmed cases. Experiment E v1 pins T v2 and dataset D7. Run R1 produces a report for candidate model v4. Changing the limit to zero in S1 creates T v3. Returning to R1 from case 47 in S2 still shows a limit of one. Rescoring uses a new experiment version referencing T v3 and a new evaluation run. Reusing results or restoring earlier settings preserves the old records and confers no execution approval.
+
+<a id="proposals"></a>
+## Manually saved session proposals
+
+**Proposed addition.** The [native draft](../../../../packages/client/ui-conversation/src/client/contract/views.ts) changes as the user edits. The [session projection](../artifacts/README.md#projection) can recover only results and references actually in the log. Users can save an [exploration proposal](../exploration/README.md#editing) on the canvas and decide later whether to send it to the model. Open a separate session proposal domain under the isolated SQLite backend and the [project service](../../../packages/infra/src/train/projects/index.ts) writer lock. Reuse native validation, logical tables and shutdown. Saving requires no new workspace, synthetic message, layout change or project creation.
+
+| Proposed logical record | Contents and responsibility |
+| --- | --- |
+| Proposal head | Address by primary session and proposal ID within the Host. Keep the current revision and published version key. Check session access and share with authorized windows for this session. Store window state and personal layout separately |
+| Proposal version | Append a unique key, session, proposal ID, parent version key, operation ID, request digest, confirmed constraints and locks, source versions and optional actual message address. For existing tool outputs, site assets and published decisions, keep pinned references and user edits only. Exclude logs, samples and grants |
+
+**Saving and recovery.** Inside the shared write queue, verify the owner, current primary session, expected proposal revision, source access and operation digest. Reuse [single-row publication](#publish). Save an immutable version before publishing the head. Expose only reachable versions. Return an existing version for a repeated operation with the same request. Reject reuse with a different request. Preserve edits and show differences on conflict. On an unknown outcome, inspect the operation and head before retrying. Invalidate authorized views only on publication. A manual save leaves project revisions and model context unchanged.
+
+**Lifecycle.** Existing installations without this domain start with no manual proposals. Report read failures and preserve available message and project sources. Apply the [interruption rules](#concurrency) for an unknown shared backend state. Forks do not copy local versions. Preserve history on archive. Before deleting a session, list its local-only proposals and dependencies. Saving to a project publishes the required confirmed business constraints and source references there. Keep the original proposal version readable and support independent project recovery. Deleting the source session preserves published project versions and confers no permissions over source materials.
+
+<a id="layout"></a>
+## Separating layout and business data
+
+**Proposed personal layout.** Native [sidebar persistence](../../../../packages/client/ui-sidebar-right/src/client/persistence.ts) owns tabs and panes. Save manual placement as a preference for one local owner and primary session within the Host. Keep the initial owner-only restriction and resolve identity on the Host. Use automatic layout without writing another user's preferences when unbound, read-only or unable to verify ownership.
+
+| State | Storage and updates |
+| --- | --- |
+| Canvas identity and initial arrangement | Derive from the session and [authorized Artifacts](../artifacts/README.md#projection). Arrange by first appearance and respect existing placements when adding items. An empty canvas and automatic placement require no writes |
+| Manual adjustments | Open a separate layout domain in the [project service](../../../packages/infra/src/train/projects/index.ts) under its existing isolation group, SQLite backend and writer lock. Use a native table with one row per owner and session. Save a layout revision and only adjusted coordinates, sizes and visibility keyed by Artifact and version. Exclude samples, titles, credentials and business state |
+| Window state | Zoom, viewport, selection, follow mode, return positions and temporary previews stay in the window. Clear previews on session switch and recheck sources and access when reopening. A message can reveal a hidden item temporarily. Users choose whether to restore it |
+
+**Concurrency.** Preview a drag locally. Submit affected entries and the expected layout revision on release. Serialize first creation inside the service and check before using `put`. Compare revisions in `update` on existing rows. Notify the same owner's windows to reread after commit. Reapply disjoint edits after refreshing. For competing edits to one item, preserve the preview and offer the other window's arrangement or a retry. A layout save preserves project revisions and confirmed task inputs.
+
+**Failure and cleanup.** Installations without layout rows use automatic placement. Report invalid layout records separately and preserve them while allowing the default view. An unknown shared backend outcome requires [suspending reads and writes](#concurrency). Keep layout across archive and disconnect. A fork uses a new session key. Remove restricted content immediately on revocation. Residual IDs grant no access. After confirmed permanent session deletion, clear its layout and unlink separately under the [session lifecycle](../../project/README.md#lifecycle). Retain projects, assets and jobs.
 
 <a id="publish"></a>
 ## Publishing one decision

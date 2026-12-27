@@ -1,0 +1,164 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1580" height="930" viewBox="0 0 1580 930" role="img" lang="zh-CN" aria-labelledby="title desc">
+<title id="title">从空白会话探索场景和训练方法</title>
+<desc id="desc">模拟数据。空白会话可以直接对话、按场景探索或按训练方法探索。用户查找退款问题，预览退款承诺抽取的输入和输出。</desc>
+<defs>
+<symbol id="dsw-icon-panel-left-outline-regular" viewBox="0 0 16 16" fill="none" stroke-width="1.15"><path vector-effect="non-scaling-stroke" d="M13.5 1.5H2.5C1.94772 1.5 1.5 1.94772 1.5 2.5V13.5C1.5 14.0523 1.94772 14.5 2.5 14.5H13.5C14.0523 14.5 14.5 14.0523 14.5 13.5V2.5C14.5 1.94772 14.0523 1.5 13.5 1.5Z" stroke="currentColor"></path><path vector-effect="non-scaling-stroke" d="M5.5 1.5V14.5" stroke="currentColor"></path></symbol>
+<symbol id="dsw-icon-new-chat-outline-regular" viewBox="0 0 16 16" fill="none" stroke-width="1.15"><path vector-effect="non-scaling-stroke" d="M2.37091 11.2501C1.58745 9.89288 1.32067 8.29835 1.61969 6.76006C1.91872 5.22177 2.76342 3.8433 3.99826 2.87846C5.2331 1.91362 6.77494 1.42737 8.33988 1.50925C9.90482 1.59113 11.3875 2.23562 12.5149 3.32406C13.6425 4.41269 14.3387 5.87206 14.4754 7.4334C14.612 8.99474 14.18 10.5529 13.2587 11.8209C12.3375 13.0888 10.9891 13.9813 9.46194 14.3337C8.18691 14.628 6.85895 14.5294 5.64989 14.0605C5.1712 13.8748 4.76962 13.4932 4.26534 13.3967C3.67413 13.2835 2.95257 13.5598 2.03794 14.3337" stroke="currentColor"></path><path vector-effect="non-scaling-stroke" d="M8 5V11" stroke="currentColor"></path><path vector-effect="non-scaling-stroke" d="M5 8H11" stroke="currentColor"></path></symbol>
+<symbol id="dsw-icon-plugin-pinwheel-outline-regular" viewBox="0 0 16 16" fill="none" stroke-width="1.15"><path vector-effect="non-scaling-stroke" d="M7.84457 5.06199C11.6605 4.93876 14.7962 6.14848 14.8484 7.76397C14.8875 8.97461 13.1838 10.0696 10.7215 10.5942" stroke="currentColor"></path><path vector-effect="non-scaling-stroke" d="M5.12742 8.07731C5.00419 4.26138 6.21391 1.12568 7.8294 1.07351C9.04004 1.03441 10.135 2.73808 10.6596 5.20037" stroke="currentColor"></path><path vector-effect="non-scaling-stroke" d="M8.02457 10.6802C4.20865 10.8034 1.07294 9.5937 1.02077 7.97821C0.981678 6.76758 2.68535 5.67262 5.14763 5.14798" stroke="currentColor"></path><path vector-effect="non-scaling-stroke" d="M10.7476 7.89535C10.8708 11.7113 9.66109 14.847 8.0456 14.8991C6.83496 14.9382 5.74 13.2346 5.21536 10.7723" stroke="currentColor"></path></symbol>
+<symbol id="dsw-icon-ellipsis-outline-regular" viewBox="0 0 16 16" fill="none" stroke-width="1.15"><path d="M3 9C3.55228 9 4 8.55228 4 8C4 7.44772 3.55228 7 3 7C2.44772 7 2 7.44772 2 8C2 8.55228 2.44772 9 3 9Z" fill="currentColor"></path><path d="M8 9C8.55228 9 9 8.55228 9 8C9 7.44772 8.55228 7 8 7C7.44772 7 7 7.44772 7 8C7 8.55228 7.44772 9 8 9Z" fill="currentColor"></path><path d="M13 9C13.5523 9 14 8.55228 14 8C14 7.44772 13.5523 7 13 7C12.4477 7 12 7.44772 12 8C12 8.55228 12.4477 9 13 9Z" fill="currentColor"></path></symbol>
+<symbol id="dsw-icon-search-outline-regular" viewBox="0 0 16 16" fill="none" stroke-width="1.15"><path vector-effect="non-scaling-stroke" d="M6.58727 11.8586C9.55061 11.8586 11.9529 9.45637 11.9529 6.49304C11.9529 3.5297 9.55061 1.12744 6.58727 1.12744C3.62394 1.12744 1.22168 3.5297 1.22168 6.49304C1.22168 9.45637 3.62394 11.8586 6.58727 11.8586Z" stroke="currentColor"></path><path vector-effect="non-scaling-stroke" d="M10.2991 10.3933L14.7783 14.8725" stroke="currentColor"></path></symbol>
+<symbol id="dsw-icon-sliders-two-outline-regular" viewBox="0 0 16 16" fill="none" stroke-width="1.15"><path vector-effect="non-scaling-stroke" d="M1.5 5H8.5M11.5 5H14.5M1.5 11H4.5M7.5 11H14.5" stroke="currentColor"></path><circle vector-effect="non-scaling-stroke" cx="10" cy="5" r="1.5" stroke="currentColor"></circle><circle vector-effect="non-scaling-stroke" cx="6" cy="11" r="1.5" stroke="currentColor"></circle></symbol>
+<symbol id="dsw-icon-project-add-outline-regular" viewBox="0 0 16 16" fill="none" stroke-width="1.15"><path d="M5.54492 2.06738C5.91034 2.06754 6.26318 2.20149 6.53711 2.44336L7.94043 3.68164V4.7998C7.71462 4.74105 7.50367 4.63139 7.32617 4.47461L5.87598 3.19238C5.78477 3.11185 5.66658 3.06754 5.54492 3.06738H2.94922C2.67322 3.06738 2.44946 3.29145 2.44922 3.56738V12.4326C2.44927 12.7087 2.67311 12.9326 2.94922 12.9326H12.9326C13.2086 12.9325 13.4326 12.7086 13.4326 12.4326V8.53613H14.4326V12.4326C14.4326 13.2609 13.7609 13.9325 12.9326 13.9326H2.94922C2.12083 13.9326 1.44927 13.261 1.44922 12.4326V3.56738C1.44946 2.73916 2.12094 2.06738 2.94922 2.06738H5.54492Z" fill="currentColor"></path><path vector-effect="non-scaling-stroke" d="M9.75977 4.50208H14.5509" stroke="currentColor"></path><path vector-effect="non-scaling-stroke" d="M12.1492 6.89758L12.1492 2.10642" stroke="currentColor"></path></symbol>
+<symbol id="dsw-icon-folder-open-outline-regular" viewBox="0 0 16 16" fill="none" stroke-width="1.15"><path vector-effect="non-scaling-stroke" d="M12.3994 13.5986H2.04956C1.49728 13.5986 1.04956 13.1509 1.04956 12.5986V3.40137C1.04956 2.84908 1.49728 2.40137 2.04956 2.40137H4.76632C5.01016 2.40137 5.24561 2.49046 5.42836 2.6519L6.94088 3.98799C7.12364 4.14943 7.35908 4.23852 7.60293 4.23852H12.3994C12.9517 4.23852 13.3994 4.68624 13.3994 5.23852V7.16991" stroke="currentColor"></path><path vector-effect="non-scaling-stroke" d="M2.55911 7.93683C2.67584 7.49906 3.07229 7.19446 3.52536 7.19446H13.6491C14.3061 7.19446 14.7846 7.81725 14.6153 8.45209L13.4411 12.856C13.3244 13.2938 12.9279 13.5984 12.4748 13.5984H2.35113C1.69411 13.5984 1.21562 12.9756 1.38489 12.3407L2.55911 7.93683Z" stroke="currentColor"></path></symbol>
+<symbol id="dsw-icon-check-circle-outline-regular" viewBox="0 0 16 16" fill="none" stroke-width="1.15"><circle vector-effect="non-scaling-stroke" cx="8" cy="8" r="6.5" stroke="currentColor"></circle><path vector-effect="non-scaling-stroke" d="M4.5 8L7 10.5L11.5 6" stroke="currentColor" stroke-linejoin="round"></path></symbol>
+<symbol id="dsw-icon-chevron-right-outline-regular" viewBox="1 1 14 14" fill="none" stroke-width="1.15"><path vector-effect="non-scaling-stroke" d="M6 12L9.29289 8.70711C9.68342 8.31658 9.68342 7.68342 9.29289 7.29289L6 4" stroke="currentColor"></path></symbol>
+<symbol id="dsw-icon-chevron-down-outline-regular" viewBox="1 1 14 14" fill="none" stroke-width="1.15"><path vector-effect="non-scaling-stroke" d="M4 6L7.29289 9.29289C7.68342 9.68342 8.31658 9.68342 8.70711 9.29289L12 6" stroke="currentColor"></path></symbol>
+<symbol id="dsw-icon-plus-outline-regular" viewBox="0 0 16 16" fill="none" stroke-width="1.15"><path vector-effect="non-scaling-stroke" d="M8 2V14" stroke="currentColor"></path><path vector-effect="non-scaling-stroke" d="M2 8H14" stroke="currentColor"></path></symbol>
+<symbol id="dsw-icon-shield-outline-regular" viewBox="0 0 16 16" fill="none" stroke-width="1.15"><path vector-effect="non-scaling-stroke" d="M6.80132 2.14853C7.70663 1.80917 8.70422 1.80919 9.60952 2.14859L14.1296 3.84317V7.11961C14.1296 11.6089 10.7615 13.5975 8.20543 14.5779C5.64931 13.5975 2.28052 11.6089 2.28052 7.11961V3.84317L6.80132 2.14853Z" stroke="currentColor" stroke-linejoin="round"></path></symbol>
+<symbol id="dsw-icon-send-outline-regular" viewBox="0 0 16 16" fill="none" stroke-width="1.15"><path d="M6.97211 1.94476C7.55785 1.35914 8.50767 1.35919 9.09343 1.94476L13.921 6.77228L13.2138 7.47939L8.38632 2.65187C8.19108 2.45682 7.87443 2.45677 7.67922 2.65187L2.74397 7.58711L2.03687 6.88L6.97211 1.94476Z" fill="currentColor"></path><path vector-effect="non-scaling-stroke" d="M7.97571 14.5732L8.02421 2.34139" stroke="currentColor"></path></symbol>
+<symbol id="dsw-icon-gauge-outline-regular" viewBox="0 0 16 16" fill="none" stroke-width="1.15"><path vector-effect="non-scaling-stroke" d="M3.4041 13.096C2.49514 12.187 1.87614 11.0288 1.62537 9.76798C1.37459 8.50716 1.50331 7.20028 1.99525 6.01261C2.48719 4.82494 3.32025 3.80981 4.3891 3.09557C5.45795 2.38134 6.71458 2.00008 8.0001 2C9.28563 2.00008 10.5423 2.38134 11.6111 3.09557C12.68 3.80981 13.513 4.82494 14.005 6.01261C14.4969 7.20028 14.6256 8.50716 14.3748 9.76798C14.1241 11.0288 13.5051 12.187 12.5961 13.096" stroke="currentColor"></path><path vector-effect="non-scaling-stroke" d="M8 8.49994L11.6114 4.88855" stroke="currentColor"></path><path d="M8 9.75C8.69036 9.75 9.25 9.19036 9.25 8.5C9.25 7.80964 8.69036 7.25 8 7.25C7.30964 7.25 6.75 7.80964 6.75 8.5C6.75 9.19036 7.30964 9.75 8 9.75Z" fill="currentColor"></path></symbol>
+<symbol id="dsw-icon-close-outline-regular" viewBox="0 0 16 16" fill="none" stroke-width="1.15"><path vector-effect="non-scaling-stroke" d="M2.5 2.5L13.5 13.5" stroke="currentColor"></path><path vector-effect="non-scaling-stroke" d="M13.5 2.5L2.5 13.5" stroke="currentColor"></path></symbol>
+<symbol id="dsw-icon-fullscreen-outline-regular" viewBox="0 0 16 16" fill="none" stroke-width="1.15"><path d="M2.33154 9.40576V13.1685C2.3318 13.4444 2.55556 13.6685 2.83154 13.6685H6.49463V14.6685H2.83154C2.00328 14.6685 1.3318 13.9967 1.33154 13.1685V9.40576H2.33154ZM13.1685 1.33154C13.9964 1.33199 14.6683 2.00352 14.6685 2.83154V6.40576H13.6685V2.83154C13.6683 2.5558 13.4441 2.33199 13.1685 2.33154H9.49463V1.33154H13.1685Z" fill="currentColor"></path><path vector-effect="non-scaling-stroke" d="M9.4292 6.57077L13.914 2.08594" stroke="currentColor"></path><path vector-effect="non-scaling-stroke" d="M6.57077 9.4292L2.08594 13.914" stroke="currentColor"></path></symbol>
+<pattern id="dots" patternUnits="userSpaceOnUse" width="19" height="19"><circle cx="9.5" cy="9.5" r="0.95" fill="#d9dfeb"/></pattern>
+</defs>
+<g font-family="Arial, PingFang SC, Hiragino Sans GB, Microsoft YaHei, Noto Sans CJK SC, sans-serif">
+<rect x="0" y="0" width="1580" height="930" rx="0" fill="#fff" stroke="none" stroke-width="1"/>
+<g id="workspace">
+<rect x="0" y="0" width="220" height="930" rx="0" fill="#f8f9fb" stroke="none" stroke-width="1"/>
+<path d="M220 0L220 930" stroke="#dee4ed" stroke-width="1" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="20" y="35" font-size="19" fill="#141921" font-weight="500" text-anchor="start">DSH</text>
+<use href="#dsw-icon-panel-left-outline-regular" x="184" y="21" width="16" height="16" color="#586376"/>
+<rect x="14" y="68" width="192" height="38" rx="10" fill="#fff" stroke="#dee4ed" stroke-width="1"/>
+<use href="#dsw-icon-new-chat-outline-regular" x="72" y="79" width="16" height="16" color="#141921"/>
+<text x="96" y="92" font-size="14" fill="#141921" font-weight="500" text-anchor="start">新会话</text>
+<use href="#dsw-icon-search-outline-regular" x="20" y="133" width="16" height="16" color="#141921"/>
+<text x="44" y="146" font-size="14" fill="#141921" font-weight="500" text-anchor="start">搜索</text>
+<use href="#dsw-icon-plugin-pinwheel-outline-regular" x="20" y="171" width="16" height="16" color="#141921"/>
+<text x="44" y="184" font-size="14" fill="#141921" font-weight="500" text-anchor="start">插件</text>
+<use href="#dsw-icon-ellipsis-outline-regular" x="20" y="209" width="16" height="16" color="#141921"/>
+<text x="44" y="222" font-size="14" fill="#141921" font-weight="500" text-anchor="start">更多</text>
+<text x="20" y="277" font-size="13" fill="#586376" font-weight="500" text-anchor="start">工作区</text>
+<use href="#dsw-icon-sliders-two-outline-regular" x="150" y="264" width="16" height="16" color="#586376"/>
+<use href="#dsw-icon-project-add-outline-regular" x="183" y="264" width="16" height="16" color="#586376"/>
+<use href="#dsw-icon-folder-open-outline-regular" x="20" y="304" width="16" height="16" color="#141921"/>
+<text x="44" y="317" font-size="14" fill="#141921" font-weight="500" text-anchor="start">智能客服</text>
+<use href="#dsw-icon-chevron-down-outline-regular" x="183" y="304" width="16" height="16" color="#586376"/>
+<rect x="11" y="368" width="198" height="36" rx="8" fill="#e8eefb" stroke="none" stroke-width="1"/>
+<text x="41" y="353" font-size="14" fill="#586376" font-weight="400" text-anchor="start">售后咨询</text>
+<circle cx="28" cy="386" r="3.5" fill="#245ad8" stroke="none" stroke-width="1"/>
+<text x="41" y="391" font-size="14" fill="#245ad8" font-weight="500" text-anchor="start">空白会话</text>
+<text x="41" y="429" font-size="14" fill="#586376" font-weight="400" text-anchor="start">核对转人工规则</text>
+<use href="#dsw-icon-folder-open-outline-regular" x="20" y="464" width="16" height="16" color="#141921"/>
+<text x="44" y="477" font-size="14" fill="#141921" font-weight="500" text-anchor="start">智能音箱</text>
+<use href="#dsw-icon-folder-open-outline-regular" x="20" y="504" width="16" height="16" color="#141921"/>
+<text x="44" y="517" font-size="14" fill="#141921" font-weight="500" text-anchor="start">默认工作区</text>
+<path d="M16 857L204 857" stroke="#dee4ed" stroke-width="1" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="32" cy="893" r="15" fill="#e5eaf2" stroke="none" stroke-width="1"/>
+<text x="32" y="898" font-size="13" fill="#586376" font-weight="500" text-anchor="middle">M</text>
+<text x="58" y="898" font-size="14" fill="#141921" font-weight="500" text-anchor="start">我的工作区</text>
+<use href="#dsw-icon-ellipsis-outline-regular" x="182" y="885" width="16" height="16" color="#586376"/>
+</g>
+<g id="conversation">
+<text x="244" y="36" font-size="17" fill="#141921" font-weight="500" text-anchor="start">空白会话</text>
+<use href="#dsw-icon-ellipsis-outline-regular" x="652" y="23" width="16" height="16" color="#586376"/>
+<text x="244" y="77" font-size="14" fill="#245ad8" font-weight="500" text-anchor="start">对话</text>
+<text x="317" y="77" font-size="14" fill="#586376" font-weight="500" text-anchor="start">轨迹</text>
+<path d="M220 91L688 91" stroke="#dee4ed" stroke-width="1" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M244 90L272 90" stroke="#436fe9" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<g id="welcome">
+<use href="#dsw-icon-gauge-outline-regular" x="436" y="202" width="36" height="36" color="#245ad8"/>
+<text x="454" y="282" font-size="23" fill="#141921" font-weight="500" text-anchor="middle">想让模型学会什么？</text>
+<text x="454" y="320" font-size="15" fill="#586376" font-weight="400" text-anchor="middle">直接说出想要的结果，或从下面选一个方向。</text>
+<rect x="244" y="358" width="420" height="142" rx="18" fill="#fff" stroke="#b9c9e4" stroke-width="1.3"/>
+<text x="262" y="395" font-size="15" fill="#586376" font-weight="400" text-anchor="start">例如，检查客服有没有承诺退款…</text>
+<use href="#dsw-icon-plus-outline-regular" x="262" y="461" width="18" height="18" color="#141921"/>
+<use href="#dsw-icon-shield-outline-regular" x="298" y="462" width="16" height="16" color="#586376"/>
+<text x="322" y="475" font-size="14" fill="#586376" font-weight="500" text-anchor="start">标准模式</text>
+<text x="579" y="475" font-size="13" fill="#586376" font-weight="500" text-anchor="end">DeepSeek</text>
+<use href="#dsw-icon-chevron-down-outline-regular" x="587" y="462" width="16" height="16" color="#586376"/>
+<circle cx="635" cy="470" r="17" fill="#aec4fb" stroke="none" stroke-width="1"/>
+<use href="#dsw-icon-send-outline-regular" x="626.5" y="461.5" width="17" height="17" color="#fff"/>
+<rect x="244" y="523" width="188" height="44" rx="11" fill="#eff4ff" stroke="none" stroke-width="1"/>
+<use href="#dsw-icon-search-outline-regular" x="256" y="537" width="16" height="16" color="#245ad8"/>
+<text x="284" y="550" font-size="14" fill="#245ad8" font-weight="500" text-anchor="start">按场景探索</text>
+<rect x="442" y="523" width="222" height="44" rx="11" fill="#fff" stroke="#dee4ed" stroke-width="1"/>
+<use href="#dsw-icon-sliders-two-outline-regular" x="453" y="537" width="16" height="16" color="#586376"/>
+<text x="478" y="550" font-size="14" fill="#141921" font-weight="500" text-anchor="start">按训练方法探索</text>
+<use href="#dsw-icon-gauge-outline-regular" x="248" y="602" width="16" height="16" color="#586376"/>
+<text x="272" y="615" font-size="14" fill="#586376" font-weight="500" text-anchor="start">选择这次要完成的工作</text>
+<use href="#dsw-icon-chevron-down-outline-regular" x="631" y="602" width="16" height="16" color="#586376"/>
+</g>
+</g>
+<g id="playground-tab">
+<rect x="701" y="11" width="158" height="37" rx="10" fill="#f1f4f8" stroke="none" stroke-width="1"/>
+<use href="#dsw-icon-gauge-outline-regular" x="713" y="22" width="16" height="16" color="#141921"/>
+<text x="737" y="35" font-size="14" fill="#141921" font-weight="500" text-anchor="start">Playground</text>
+<use href="#dsw-icon-close-outline-regular" x="829" y="22" width="16" height="16" color="#586376"/>
+<use href="#dsw-icon-plus-outline-regular" x="874" y="22" width="16" height="16" color="#586376"/>
+<text x="914" y="35" font-size="13" fill="#586376" font-weight="400" text-anchor="start">设计稿 · 模拟数据</text>
+<use href="#dsw-icon-fullscreen-outline-regular" x="1502" y="22" width="16" height="16" color="#586376"/>
+<use href="#dsw-icon-panel-left-outline-regular" x="1540" y="22" width="16" height="16" color="#586376"/>
+<path d="M688 59L1580 59" stroke="#dee4ed" stroke-width="1" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<g id="explorer">
+<text x="728" y="107" font-size="22" fill="#141921" font-weight="500" text-anchor="start">探索方案</text>
+<text x="1540" y="106" font-size="14" fill="#245ad8" font-weight="500" text-anchor="end">返回画布</text>
+<use href="#dsw-icon-search-outline-regular" x="728.5" y="144.5" width="17" height="17" color="#245ad8"/>
+<text x="757" y="158" font-size="15" fill="#245ad8" font-weight="500" text-anchor="start">按场景探索</text>
+<use href="#dsw-icon-sliders-two-outline-regular" x="938.5" y="144.5" width="17" height="17" color="#586376"/>
+<text x="967" y="158" font-size="15" fill="#586376" font-weight="500" text-anchor="start">按训练方法探索</text>
+<path d="M728 174L1540 174" stroke="#dee4ed" stroke-width="1" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M728 173L836 173" stroke="#436fe9" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="728" y="198" width="812" height="44" rx="10" fill="#fff" stroke="#b6c6e6" stroke-width="1.2"/>
+<use href="#dsw-icon-search-outline-regular" x="743" y="212" width="16" height="16" color="#586376"/>
+<text x="773" y="225" font-size="15" fill="#141921" font-weight="400" text-anchor="start">退款</text>
+<use href="#dsw-icon-close-outline-regular" x="1509" y="212" width="16" height="16" color="#586376"/>
+<g id="scenario-results">
+<text x="728" y="282" font-size="14" fill="#586376" font-weight="500" text-anchor="start">相关场景</text>
+<text x="1540" y="282" font-size="14" fill="#245ad8" font-weight="500" text-anchor="end">自填场景</text>
+<rect x="728" y="305" width="250" height="77" rx="10" fill="#eff4ff" stroke="#9cb6fa" stroke-width="1"/>
+<text x="744" y="334" font-size="16" fill="#245ad8" font-weight="500" text-anchor="start">退款承诺抽取</text>
+<text x="744" y="360" font-size="14" fill="#586376" font-weight="400" text-anchor="start">提取字段 · 客服对话</text>
+<use href="#dsw-icon-check-circle-outline-regular" x="946" y="335" width="16" height="16" color="#245ad8"/>
+<path d="M738 475L953 475" stroke="#dee4ed" stroke-width="1" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="744" y="425" font-size="16" fill="#141921" font-weight="500" text-anchor="start">退款到账核验</text>
+<text x="744" y="451" font-size="14" fill="#586376" font-weight="400" text-anchor="start">核对事实 · 支付流水</text>
+<use href="#dsw-icon-chevron-right-outline-regular" x="946" y="426" width="16" height="16" color="#586376"/>
+<path d="M738 566L953 566" stroke="#dee4ed" stroke-width="1" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="744" y="516" font-size="16" fill="#141921" font-weight="500" text-anchor="start">退款原因分类</text>
+<text x="744" y="542" font-size="14" fill="#586376" font-weight="400" text-anchor="start">分类 · 售后工单</text>
+<use href="#dsw-icon-chevron-right-outline-regular" x="946" y="517" width="16" height="16" color="#586376"/>
+<path d="M738 657L953 657" stroke="#dee4ed" stroke-width="1" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="744" y="607" font-size="16" fill="#141921" font-weight="500" text-anchor="start">退款政策检索</text>
+<text x="744" y="633" font-size="14" fill="#586376" font-weight="400" text-anchor="start">查找依据 · 政策文档</text>
+<use href="#dsw-icon-chevron-right-outline-regular" x="946" y="608" width="16" height="16" color="#586376"/>
+<path d="M1000 306L1000 748" stroke="#dee4ed" stroke-width="1" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="1027" y="330" font-size="20" fill="#141921" font-weight="500" text-anchor="start">退款承诺抽取</text>
+<text x="1027" y="364" font-size="15" fill="#586376" font-weight="400" text-anchor="start">从客服对话整理承诺、金额、方式和状态。</text>
+<rect x="1026" y="393" width="514" height="132" rx="12" fill="#f5f7fa" stroke="none" stroke-width="1"/>
+<text x="1044" y="423" font-size="14" fill="#586376" font-weight="500" text-anchor="start">客服原话</text>
+<text x="1044" y="466" font-size="20" fill="#141921" font-weight="500" text-anchor="start">“会为您原路退回 86 元。”</text>
+<text x="1044" y="499" font-size="14" fill="#586376" font-weight="400" text-anchor="start">已承诺退款，尚未确认到账。</text>
+<text x="1038" y="566" font-size="15" fill="#586376" font-weight="400" text-anchor="start">承诺退款</text>
+<text x="1525" y="566" font-size="15" fill="#141921" font-weight="500" text-anchor="end">是</text>
+<path d="M1038 582L1525 582" stroke="#dee4ed" stroke-width="1" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="1038" y="611" font-size="15" fill="#586376" font-weight="400" text-anchor="start">退款金额</text>
+<text x="1525" y="611" font-size="15" fill="#141921" font-weight="500" text-anchor="end">¥86.00</text>
+<path d="M1038 627L1525 627" stroke="#dee4ed" stroke-width="1" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="1038" y="656" font-size="15" fill="#586376" font-weight="400" text-anchor="start">退款方式</text>
+<text x="1525" y="656" font-size="15" fill="#141921" font-weight="500" text-anchor="end">原路退回</text>
+<path d="M1038 672L1525 672" stroke="#dee4ed" stroke-width="1" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="1038" y="701" font-size="15" fill="#586376" font-weight="400" text-anchor="start">退款状态</text>
+<text x="1525" y="701" font-size="15" fill="#245ad8" font-weight="500" text-anchor="end">留空</text>
+<text x="1027" y="754" font-size="14" fill="#245ad8" font-weight="500" text-anchor="start">查看可选方法</text>
+<use href="#dsw-icon-chevron-right-outline-regular" x="1117" y="741" width="16" height="16" color="#245ad8"/>
+<path d="M728 794L1540 794" stroke="#dee4ed" stroke-width="1" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="728" y="843" font-size="15" fill="#141921" font-weight="500" text-anchor="start">可以只要一份表格，也可以训练模型。</text>
+<text x="728" y="874" font-size="14" fill="#586376" font-weight="400" text-anchor="start">预览后再添加到草稿。</text>
+<rect x="1340" y="835" width="200" height="34" rx="8" fill="#436fe9" stroke="#436fe9" stroke-width="1"/>
+<text x="1440" y="857" font-size="14" fill="#fff" font-weight="500" text-anchor="middle">预览草稿</text>
+</g>
+</g>
+<path d="M688 0L688 930" stroke="#dee4ed" stroke-width="1" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+</svg>

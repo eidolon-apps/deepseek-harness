@@ -6,17 +6,20 @@
   en: ca719658462967e5
   zh: c52bd353d92c9d6c
 /eidolon-training-architecture-in-dsh/summary:
-  en: 8a05f9ae53ac9eb0
-  zh: 3f053bf18de20171
+  en: d967422fc1b64158
+  zh: 2024e9ce66d1897a
 /eidolon-training-architecture-in-dsh/table-of-contents:
-  en: 1bc97c964ba1c091
-  zh: 51ed0b11f64e16ed
+  en: 4a0620d0af8aef0d
+  zh: 4af7fbdb46d0fc55
 /eidolon-training-architecture-in-dsh/tasks-and-runs:
-  en: 5450e860d01e8900
-  zh: 35ff92d803c7f387
+  en: cf6e74e72210e43b
+  zh: f57c3c1f04ac9a5d
 /eidolon-training-architecture-in-dsh/tasks-and-runs/multiple-tasks-from-one-request:
-  en: edbde00431117f09
-  zh: b35ebb3a6a39305d
+  en: fb226dbbcc78fe03
+  zh: a1579378dde0c186
+/eidolon-training-architecture-in-dsh/explore-by-scenario-or-training-method:
+  en: 3f787d952771bffd
+  zh: b2bec9daf9a6d32b
 /eidolon-training-architecture-in-dsh/choosing-the-next-step:
   en: 1347f8f6169e4011
   zh: 4e280757cb1822a6
@@ -27,14 +30,14 @@
   en: 78af537aba4010eb
   zh: e37fe989c628b8a3
 /eidolon-training-architecture-in-dsh/chat-and-the-playground-side-pane:
-  en: c3916bcfcf2446c2
-  zh: 56c55e2bc289aad9
+  en: 1093e189d5b19c82
+  zh: 1b59b83b72e89a97
 /eidolon-training-architecture-in-dsh/chat-and-the-playground-side-pane/from-view-to-tool:
-  en: 9deedc95c98299d8
-  zh: fc8a8b49dee37fcf
-/eidolon-training-architecture-in-dsh/chat-and-the-playground-side-pane/distinct-results-for-the-same-run:
-  en: a94f9bd98149d09c
-  zh: c0cafc11d93f449c
+  en: 5be6b761e4fd2bdd
+  zh: 94f07632b1d78041
+/eidolon-training-architecture-in-dsh/chat-and-the-playground-side-pane/existing-result-links-and-references:
+  en: fcf715bece65e217
+  zh: 88a2c8a36ac30134
 /eidolon-training-architecture-in-dsh/chat-and-the-playground-side-pane/side-pane-integration-and-checks:
   en: 63bbc7bbd56018dd
   zh: a1a015a486b64c56

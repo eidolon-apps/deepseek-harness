@@ -1,0 +1,95 @@
+# Development plan for Chat and the canvas
+
+English | [中文](README.zh.md)
+
+[Charter](../README.md) · [Chinese prototype](../prototype/index.html) · [Artifact lifetime](../project/README.md#artifacts) · [Engineering design](../architecture/artifacts/README.md)
+
+## Summary
+
+**The first delivery helps people decide what to do next.** Newcomers can turn a request into a proposal they can check. Practitioners can choose a method first, see missing inputs and edit that same proposal. A report may be the end. To continue, start from an artifact, try another method and request training and evaluation.
+
+[Existing P0 through P3 work](../README.md#implementation) provides the foundation. C1 through C4 describe outcomes. A0 through A5 sequence discovery, proposals and integration. The current preferences control appends text to a draft. Both discovery paths, session proposal versions and feasibility checks are design targets needing verification in DSH and on connected Infra.
+
+## Contents
+
+- [Monostate screens and video](#evidence)
+- [Owners and dependencies](#stages)
+- [Acceptance for both entry points](#paths)
+- [One conversation from start to finish](#walkthrough)
+- [Release and rollback](#release)
+
+<a id="evidence"></a>
+## Monostate screens and video
+
+The [Product Hunt notes and original image links](../references/monostate/README.md#gallery) show artifacts together. [Local site screenshots](../references/monostate/training/README.md#scenarios) illustrate task selection. [Six video segments](../references/monostate/demo/README.md#timeline) establish timing. The three sources may show different versions. The one-to-one session canvas, two-way navigation, draft previews and access rules are Eidolon decisions. Public images cannot establish these behaviors in Monostate.
+
+| Visible evidence | Eidolon response | Check |
+| --- | --- | --- |
+| The site shows a [support plan](../references/monostate/training/support-plan.png), [queue](../references/monostate/training/support-queue.png) and [results](../references/monostate/training/support-result.png) for several parts of one goal | Select work from an editable proposal. Each concurrent task has its own status, evidence and deliverable | Choose only policy and escalation checks. Missing transfer logs still allow the policy report. No training submissions |
+| Images 01 and 09 and video 00:00–00:10 show suggestions, an input and dataset candidates | Suggestions enter the native draft. Preview candidates with source and use rights | Editing preserves attachments. Preview imports nothing. Bring an existing model straight to evaluation |
+| At 00:11–00:16 environment preparation precedes search and a training plan | Keep the conversation visible. Show a plan and missing inputs. Distinguish chat model, teacher and student base | Opening an empty canvas creates no project or GPU allocation. Distinguish failed search from zero matches |
+| [00:17–00:32](https://www.youtube.com/watch?v=3jdZdDx0UWw&t=17s) shows two empty searches and synthesis targeting 100 samples on the left while training is idle on the right | Show a data artifact first. Separate generation target, accepted count and training acceptance. Stop at a synthetic sample | Repeat receipts update the same card. Preserve distinct searches. Preparation never claims active training |
+| Images 03 and 10 both show three artifacts while completed preprocessing steps rise from one to two | Update the data card in place. Expand to inspect affected data and rules | Progress preserves focus and version. A confirmed cleaning change supports before and after comparison |
+| [00:33–00:48](https://www.youtube.com/watch?v=3jdZdDx0UWw&t=42s) shows logs, a preview, a job ID and metrics. Image 02 compares curves | Provide separate links for samples, training and development evaluation. Plot reported metrics against observed steps | Keep 100 requested samples distinct from 100 training steps. Retain the last receipt on disconnect and recover without resubmitting |
+| Images 05 and 08 show a confusion matrix and individual cases. [Recomputation](../references/monostate/README.md#comparisons) disagrees with the label | Inspect authorized development cases by error group. Preview a reference before asking | Compute counts, ratios and denominators from the same predictions. Restrict sealed data to authorized aggregates. Preserve filters on return |
+| Image 11 shows 17 artifacts, early curves, zoom, arrangement and overview at delivery | Retain session history. Arrange cards side by side, focus and return to overview | Test 17 mixed cards. Read early results during updates. Reopen with manual placement intact. Dragging never runs work |
+| At 00:49–01:10 file transfer and W&B curves appear. Images 04, 06 and 07 separately show invocation, status and run details | Present training completion, reload, business acceptance and service availability separately | Keep the old model despite better curves when required. Only a verified call establishes endpoint availability |
+
+<a id="stages"></a>
+## Owners and dependencies
+
+Work on `eidolon_dev`, primarily in `eidolon/`. The coordinator owns [product selection rules](../capabilities/README.md#discovery), [version and access decisions](../project/README.md#proposal), shared cases and acceptance records. Assign separate owners by code area, review shared fields and cases first and archive sessions after integration. The development sequence leaves users free to start anywhere.
+
+| Stage and owner | Scope and prerequisites | Evidence to proceed |
+| --- | --- | --- |
+| A0 · Reuse and risks | Probe both paths with native suggestions, preferences, composer, questions and sidebar. Identify [unsupported tool fields](../architecture/README.md#exploration). In parallel test [inline cards](../architecture/artifacts/README.md#chat), [exact return](../architecture/artifacts/README.md#navigation) and [zoom](../architecture/artifacts/README.md#canvas) on traceable results | Prepare replayable scenario-first and method-first cases. Reach original cards after folding and history prepend. A nearby turn or trajectory fails. Isolate missing generic navigation with consumer tests while independent proposal work proceeds |
+| A1 · Proposals and artifacts | After A0 agrees on fields, the host owns discovery, choices, locks, differences and feasibility. Storage owns session proposals, business versions and [layout](../architecture/persistence/README.md#layout). Session integration owns real [event positions and recovery](../architecture/artifacts/README.md#projection) | The same inputs in either order show the same gaps. Reopen a manual save with a version and no invented message. Cold and incremental recovery agree on sent citations. Cancellation and conflicts produce no new commit |
+| A2 · Both entries and a shared proposal | Use A1 reads and previews. Run the streams below in parallel. Integrate one path from a blank session to a reopenable proposal before adding the existing six cards and evidence references | Pass [discovery checks](#paths) and the [case review](#walkthrough). Edit scenario, method and parameter updates independently. Start by chatting without a form, or skip guidance. Browsing, saving and citing start no training |
+| A3 · Ownership, permissions and compatibility | Integrate A2. Test [two projects and three sessions](../project/README.md#links) with empty sessions, defaults, multiple choices, forks, unlinking, revocation, concurrent windows, site changes and old versions | Deriving a proposal from v4 preserves the experiment. Previewing B keeps target A. Site changes invalidate old capability evidence. Cross-session references carry authorized versions only. Reconnection preserves drafts. Original preference text retains its meaning |
+| A4 · Live C1 and C2 acceptance | After A3 use real chat and Connect identity. Deliver a report first, then compare student methods on the verified review classification task. Check extraction, DPO and other combinations independently | Reconcile [live records](#release) for model input, task version, approval, GPU call and reload. With missing pairs, verify zero DPO submissions. Reconnect to the original job. A declined approval leaves existing artifacts available |
+| A5 · C3 and further coverage | Run comparable trials and new scenario adaptation in parallel. Check sample units and scores for extraction, retrieval or temporal tasks. Stage [additional methods](../capabilities/README.md#methods), batch and service delivery | Keep inputs, counterexamples, reload and regression evidence for each combination. Verify batch retry. With separate authorization check private endpoint invocation, rollback and release. Extend C4 coverage per scenario |
+
+### Parallel A2 development and integration
+
+| Owner | Reuse and changes | Demonstrate before integration |
+| --- | --- | --- |
+| Chat and discovery | Extend native empty sessions and existing preferences with shared search, condition explanations and custom input | Clarify a goal conversationally or find scenarios from a method. Preserve attachments, explicit choices and locks across cancellation, entry changes and evaluation only |
+| Proposals and versions | Use one host decision for current proposal, rationale, differences, session saves and project publication scope | Derive version 2 from version 1 and retain old citations. Apply agent suggestions and direct choices to the same proposal. Prevent overwrites on conflict. Saving grants no execution approval |
+| Canvas and citations | Reuse the sidebar and report drafts for artifact lists, focused detail, message cards, sample references, keyboard and narrow views | Distinguish two results in one turn. Try another method on the same canvas with a recorded source. Unsent versions appear locally. Return to the citing message after sending |
+
+<a id="paths"></a>
+## Acceptance for both entry points
+
+Review interactions and copy in the [offline prototype](../prototype/index.html), then repeat in DSH. Conversation, data, saves and site state are simulated. These release criteria include checks that require a real environment.
+
+| Path | Expected result | Release blocker |
+| --- | --- | --- |
+| Newcomer asks to list only the promises agents made | Distinguish a promise from payment with an example. Stop after checking the requested list | Requiring an algorithm, project or training resources before discussion |
+| Explore by scenario → refund promise extraction | Inspect input, output, critical errors and evidence. Compare baselines and learning approaches if a reusable model is wanted | Turning an industry or dataset size into a fixed training recipe |
+| Explore by training method → DPO → refund promise extraction | Identify missing preference pairs for T1 with one demonstration per input. Reverse the selection order and reach the same conclusion. Keep DPO and prepare pairs, or explicitly choose SFT | Silently switching algorithms, training on D7 development data, treating LoRA as a learning objective or assuming a menu item is executable |
+| Existing canvas → candidate v4 → try another method | Preview included versions. Change a choice, lock it, cancel and reopen. Save a new proposal and bring it into the draft. Publish to a selected project only with confirmation | Replacing v4, automatic sends, duplicate project creation or inheriting training approval |
+| Specify an unlisted method or bring code | Preserve the request and locks. List inputs, evaluation and site support to verify. Stop at feasibility if desired | Discarding an unknown request or executing code without approval |
+
+<a id="walkthrough"></a>
+## One conversation from start to finish
+
+The [clickable prototype](../prototype/index.html) illustrates the main interactions in steps 1 through 3 with simulated refund data. Steps 4 and 5 require DSH. At every step check whether the user can identify the version, conclusion and next action.
+
+1. **Start in Chat.** Open development comparison version 1 in the refund review session. This is a [report cited in this session](../project/README.md#journey). Open the training curve and report independently and inspect them side by side. Across four fields in 250 conversations, correct fields rise from 920 to 960. Ask why v3 stays in use.
+2. **Inspect the error group.** Among 200 unconfirmed refunds, false confirmations rose from one to four against a limit of one. Select case 47. A promise to refund 86 yuan through the original payment method lacks evidence of payment. Inspect the other three cases and return with the filter intact.
+3. **Distinguish navigation from a follow-up.** Return to the message to check the source. Preview the version and sample, add a draft reference and undo. Preserve the request to investigate without retraining, attachments and target project. Check for zero automatic sends, training or releases.
+4. **Send a follow-up.** Have the user confirm the reference, send it and ask for a testable explanation. Reopen the same case and version from the new message. Publish version 2 and reopen the version 1 reference. Return to the citing message in S2 or preview the authorized source in S1. Leave S2 only on an explicit switch.
+5. **Interrupt the flow.** Switch sessions while navigating. Late results must leave the new session in place. Revoke access and retry. Block the invalid reference and retain ordinary draft text. Sealed evaluation offers aggregates only, with no case 47 detail.
+
+<a id="release"></a>
+## Release and rollback
+
+**Live evidence.** [Dialogue evaluations](../../evals/dialogue/README.md) and [compute integration](../../README.md) each cover part of the work. A4 requires a single Web flow with user input, a real model, native confirmation and the site selected through Connect. Restore missing connections or model selection before proceeding. Never train on the development host.
+
+- **Report only.** Describe a goal in a blank session or choose a scenario and request evaluation only. Inspect authorized material through Sandbox, open the report and cite it. Check the same criteria across both paths. Verify zero training submissions against jobs and site receipts.
+- **Models train models.** Use approved review data to verify the teacher and disputed examples. Obtain human review of use and separate approval for student training. Record data version, method, actual hardware, steps, model files, independent reload, comparable retest, failures and release. Separate scripted confirmations from human review. Exclude simulated refund numbers from acceptance.
+- **Visual and recovery checks.** Record wide and narrow views, themes, keyboard operation and empty states against [interaction criteria](../playground/README.md#quality). Verify grouping, paging and stable selection on more than 10,000 samples without creating one card per sample. Separately check loading visible artifacts in long histories.
+
+**Merge criteria.** Run focused tests, keyless session replays and UI checks. Track turns to a useful proposal per entry, recommendations needing correction and where people successfully stop. Reconcile redacted choices, source turns, artifact versions, runs and invocations. Mark passes, failures and untested cases. Wrong versions, unauthorized disclosure, lost drafts, changed locks without consent, duplicate submissions and invented progress block release.
+
+**Rollback.** If the view is unavailable, preserve native DSH tool records and verified legacy links. Identify missing navigation. Disabling UI registrations leaves sessions, SQLite versions and remote jobs intact. Reconcile pending invocations on reactivation.

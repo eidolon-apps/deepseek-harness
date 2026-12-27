@@ -6,16 +6,18 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-“The new model stops playback whenever I say ‘uh-huh’.” In this design, the user can start with a replay of that failure and check whether a threshold adjustment would fix it before deciding to train. In another Session, the user can still tell what was compared, which requirements failed and which version is in use. References to existing behavior draw on repository code and tests. The proposed extensions need separate verification. The [plugin guide](../../packages/infra/README.md) describes current capabilities and data destinations.
+Each primary DSH Session opens its own Playground on demand. A Chat card and an Artifact on the canvas lead to the same evidence. A user can open an interruption detection error in turn 3 and quote the same sample version in turn 8 while training continues. Start with [navigation](#navigation) and the [delivery plan](../README.md#next). The [plugin guide](../../packages/infra/README.md) covers current features. This design distinguishes existing entry points from proposed mechanisms.
 
 ## Table of contents
 
 - [Tasks and runs](#records)
+- [Explore by scenario or training method](#exploration)
 - [Choosing the next step](#decisions)
 - [Models training models](#roles)
 - [Reusing DSH](#integration)
 - [SQLite storage and version history](persistence/README.md)
 - [Chat and the Playground side pane](#navigation)
+- [Artifact navigation and session recovery](artifacts/README.md)
 - [Data and acceptance](#evaluation)
 - [Disconnection and cancellation](#recovery)
 - [Acceptance and upstream sync](#verification)
@@ -23,7 +25,7 @@ English | [中文](README.zh.md)
 <a id="records"></a>
 ## Tasks and runs
 
-**In a workspace.** Native Workspace groups sessions. Each Playground project owns tasks and results. Projects can share a directory and link to multiple sessions in either direction. Training tools and the side pane share a [SQLite domain](persistence/README.md#store). [Submission checks](../../packages/infra/src/train/runs.ts) track active training per project. Separate reports have their own runs. A volume and path locate each model on the site.
+**In a workspace.** Native Workspace groups sessions. Optional Eidolon projects organize tasks and results across sessions. [Projects and sessions can share many-to-many links](../project/README.md#links). Training tools and the side pane share a [SQLite domain](persistence/README.md#store). [Submission checks](../../packages/infra/src/train/runs.ts) track active training per project. Separate reports have their own runs. A volume and path locate each model on the site.
 
 **Legacy directories.** Ungrouped sessions access `.eidolon/project.jsonl` through the [existing record API](../../packages/infra/src/train/record.ts). Workspace projects have independent identities. [Explicit import](persistence/README.md#legacy) checks the source before publication and preserves the source file and ownership of the original orders.
 
@@ -33,10 +35,12 @@ The design separates a decision from the executions that supply its evidence. Co
 | --- | --- |
 | Project | Each has a stable project ID, workspace ID, revision and linked sessions. Bind one project before editing briefs, saving baselines or submitting runs. Pin versions of assets from other projects. |
 | Session | DSH stores messages, calls and results. Links allow navigation in both directions. A conversation can reference several projects. Forks inherit no links, compute or pending grants. |
+| Playground | The primary session within its Host determines the canvas. A session can open it with zero or multiple linked projects. Different sessions have their own views of a shared project. |
+| Artifact | A distinct result created, quoted or manually saved in a session has a stable ID, exact version and origin. It can show a data preview, plan, run progress or comparison. Several messages may point to the same version. |
 | Task | A project can contain several tasks. A brief fixes the goal, available inputs, current approach, data uses, criteria and delivery constraints. Changing the allowed miss rate creates a version. Transcribing the recording calls for a separate task. |
 | Experiment | Test one hypothesis against a task version, such as “Changing the threshold reduces false stops without increasing missed interruptions.” Record the baseline, factors allowed to vary, budget and stopping conditions. |
 | Run | Pin the target task, applicable experiment revision, input and code digests, approved scope and remote call. Standalone reports can refer directly to tasks. Keep site attempts and resume tracking under the original run. |
-| Artifact | A run can produce datasets, evaluations, models or inference settings. A content digest verifies the version. Record its source and loading requirements. Other experiments may reuse the artifact with authorization. |
+| Site asset | A run can produce datasets, evaluations, models or inference settings. A content digest verifies the version. Record its source and loading requirements. Other experiments may reuse the asset with authorization. |
 
 **Trace a decision back to its inputs.** For a Service quality evaluation, follow the run ID to the experiment revision, task criteria, dataset version, model digest and report. A later edit from another session preserves the criteria behind that result. A rerun gets a new ID. Sessions retain approvals and model-visible evidence. Site receipts determine execution state.
 
@@ -49,6 +53,15 @@ The [scope design](../playground/README.md#scope) reuses tickets across four che
 - **Authorization stays scoped.** Track selected work through DSH Jobs and execute approved parallel work on Infra. Keep current project-level training exclusion. Parallel checks do not justify weakening that lock or launching an agent loop per step.
 - **Contain failures to dependents.** Locate artifacts by task, version and run. Keep successful results readable and name missing inputs for blocked work. On policy revision, flag only results that depend on it. Retain original inputs and conclusions without treating old reports as fresh acceptance.
 - **Assign one owner per fact.** The brief stores selections and references. Jobs tracks activity. The site confirms calls and resources. The client reads summaries through existing subscriptions. Derive views from these records and avoid a second workflow engine or duplicated logs in sessions.
+
+<a id="exploration"></a>
+## Explore by scenario or training method
+
+Starting from refund promise extraction or direct preference optimization (DPO) leads to the same exploration proposal. Users may leave [scenario and method](../capabilities/README.md#discovery) open, combine them, lock them independently or describe custom choices. Parameter updates such as LoRA remain separate. The six stage options specify where to start and stop.
+
+[Preferences](../../packages/infra/src/client/Playground.tsx) currently inserts plain draft text. The design shares [proposal validation](exploration/README.md#proposal) across Chat, both entry points and existing Artifacts. The catalog supplies candidates. User materials determine what can be tested. Site evidence determines which combinations are available. Explain each constraint and next step separately. A connected Infra site cannot make DPO feasible without preference pairs.
+
+**Three actions.** The model sees selected material only after the user previews and sends it in the native composer. Saving a session proposal creates a [local version for review](persistence/README.md#proposals). Publishing a project version requires the target, current link and project revision. Each action leaves training approval separate. See [editing in both directions](exploration/README.md#editing), [proposal to run](exploration/README.md#publication) and [execution checks](exploration/README.md#execution).
 
 <a id="decisions"></a>
 ## Choosing the next step
@@ -111,29 +124,32 @@ The Host calls the site client through [`ctx.eidolonInfra.python`](../../package
 <a id="navigation"></a>
 ## Chat and the Playground side pane
 
-In the [side pane mockup](../playground/README.md#views), S2 can preview B while the draft still targets A. DSH retains a single message list, composer, questions and approvals in the main conversation. Playground uses the existing side tab and native expansion.
+The [Chat and canvas design](../playground/README.md#collaboration) keeps one DSH message list, composer, question flow and approval flow. The primary session determines the canvas. The message reference determines the focused Artifact version. The draft target determines which project may change. When S2 references a report from B while working in A, viewing the report changes only the focus.
+
+**Current support and gaps.** The client has a results page and turn-end actions. The design adds a zoomable, rearrangeable canvas inside the same sidebar tab with native expansion. [Artifact navigation and session recovery](artifacts/README.md) covers proposed in-place tool cards, pinned references, return to a message and independent layout. Exact navigation from another plugin needs generic Chat support.
 
 | State | Authority and lifetime | What changes it |
 | --- | --- | --- |
 | Workspace and session | DSH [workspace navigation](../../../packages/client/ui-workspace/src/client/navigation.ts) and native session binding | Open, switch or start a session. Previews preserve the binding |
+| Canvas contents | Combine created and quoted Artifacts with manually saved proposals and authorized business versions | Add message links for tool results and sent references. Manual saves update local state only. Progress updates refresh the corresponding run view. Save visibility and [manual layout](persistence/README.md#layout) separately |
 | Links | Durable Host project row | Explicit management under [workspace and access checks](persistence/README.md#access). Both directions query the same data |
-| View | Window, connection generation, session, project, revision and object. Filters and focus are disposable | Select a project, follow history or go back. Reuse [result references](../../packages/infra/src/client/target.ts). Report lost access or mismatched versions without matching by name |
-| Edit target | Temporary composer choice until sent. Bind project ID, expected revision, source references and initiating session to the operation | Explicit selection. Reconfirm after switching sessions, unlinking, revocation, reload or expiry. Existing runs retain ownership |
+| View | Window, connection generation, session, Artifact, version and optional project. Filters and focus are disposable | Select a project, follow history or go back. Reuse [result references](../../packages/infra/src/client/target.ts). Report lost access or mismatched versions without matching by name |
+| Edit target | The active composer shows the default project, an explicit selection or discussion mode. The sent message records the target ID and revision when present | Resolve against this session’s active links. Keep the same target throughout a draft. Reject stale choices. Existing runs retain their original project |
 
 ### From view to tool
 
-1. **Select.** Limit management to the owner initially. Use [`uiWorkspace`](../../../packages/client/ui-workspace/src/client/navigation.ts) and [`uiSession`](../../../packages/client/ui-session/src/client/index.ts) access state for display. Recheck on the Host. Use native selection without a session binding. Keep ordinary chat available when workspace membership is unresolved.
-2. **Send.** Show selection in [`conversation.input.dock`](../../../packages/client/ui-conversation/src/client/contract/slots.ts). Append a visible, editable project and revision reference via the native draft mechanism. Recheck edits, removed references or conflicting targets. Ordinary questions without a target leave projects unchanged. Private client state grants no access.
+1. **Select.** Limit management to the owner initially. Use [`uiWorkspace`](../../../packages/client/ui-workspace/src/client/navigation.ts) and [`uiSession`](../../../packages/client/ui-session/src/client/index.ts) access state for display. Recheck on the Host. Use native selection without a session binding. Keep ordinary chat available when workspace membership is unresolved. Allow discussion and previews in a workspace. Confirm project creation or linking inline at the first project write. Default to one valid link and require a choice among several. Require an explicit choice and recheck for an already unbound draft. Approve compute separately.
+2. **Send.** The [composer](../../packages/infra/src/client/ProjectDock.tsx) shows the [single-project default](../../packages/infra/src/client/defaults.ts) through `conversation.input.dock`. Once drafting starts, retain the project ID and revision or leave this draft unbound. The [DSH composer](../../../packages/client/ui-conversation/README.md#shell-and-standard-props) calls `uiConversation.messageContext` on submission. Recheck the binding, unique active link and revision before appending the project reference to ordinary text. An explicit choice uses the [reference codec](../../packages/infra/src/client/ProjectReference.tsx) instead. Both paths record the same pair in the user message. On failure keep the draft and attachments. See [discussion and draft exceptions](../playground/README.md#linking).
 3. **Execute.** Share Host resolution across existing tools. Match the session, project ID and revision to a sent or explicitly confirmed scope. Check links, directories, assets and permissions. Model arguments express a request only. Clarify ambiguous names, multiple targets and stale versions. Remote effects require existing approval checks. Apply the same checks outside the UI.
 4. **Return.** Record the result against the original project and revision. Notify other authorized views without replacing selected historical results. See [concurrency and interruption](persistence/README.md#concurrency) for disconnects and conflicts.
 
-### Distinct results for the same run
+### Existing result links and references
 
-The [collaboration design](../playground/README.md#collaboration) links each message to the evidence it explains. The [chat action](../../packages/infra/src/client/TrainingAction.tsx) matches calls to successful results by call ID. [Result references](../../packages/infra/src/client/target.ts) distinguish briefs, plans, work items and runs. A run ID and version alone cannot distinguish training status from an independent assessment. The proposed extension works as follows.
+The [chat action](../../packages/infra/src/client/TrainingAction.tsx) opens sidebar records from `conversation.chat.turnTail`. It pairs a tool call with its successful result by call ID and reads the [record reference](../../packages/infra/src/client/target.ts) from result metadata. A background notice with only text keeps the link on the original turn. The client never derives a destination from model output.
 
-1. **Build actions.** In the existing `conversation.chat.turnTail`, use the recorded tool call, result kind and validated reference. Training status leads to Experiments and a verified evaluation report leads to Evaluation. Record checking a supplied report separately from starting remote inference. Display text and model-generated links cannot determine the access target.
-2. **Locate evidence.** Distinguish result kinds within existing project and business version references. Include the run, group or sample when relevant. Deduplicate by complete destination within a turn. Offer only run navigation for legacy messages with just a run reference. Recheck session, access, version and result kind on read. Explain missing destinations and retain the message and draft.
-3. **Return to chat.** Keep selection and highlighting local. Preview references through [native DSH extension points](../../packages/infra/src/client/index.ts) and append to the original draft as described below. Log model-visible references with the sent content so replay is independent of the current sidebar. Keep project records in the SQLite storage domain.
+1. **Open a result.** Training status opens Runs. Verification and error review open Scores. The client uses `focus` to choose a section of the same authorized resource. Within a turn it groups identical destinations, keeps the latest run and its evaluation side by side when both exist and puts earlier results under More. Identical run numbers across projects retain distinct project references.
+2. **Quote a report.** [Report actions](../../packages/infra/src/client/ReportReference.tsx) preview the source, report type, version, aggregate counts and record identifier. Users can add a suggested question. Confirmation inserts a native quote and preserves an explicit target. File paths, sample text and credentials stay out of the quote. The session log records the content when the user sends the message.
+3. **Correct examples.** Row numbers belong to one run in one project. The [correction action](../../packages/infra/src/client/feedback.ts) requires that project as the current default or explicit target and checks its revision and link before rereading the selected rows. A project change or draft edit during the read cancels the append and preserves the user's draft.
 
 ### Side pane integration and checks
 

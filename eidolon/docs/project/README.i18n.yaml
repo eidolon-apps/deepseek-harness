@@ -2,33 +2,39 @@
 # section, a hash of its English and Chinese blocks outside code blocks and generated regions.
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write eidolon/docs/project/README.md
-/playground-projects-and-dsh-sessions:
-  en: 73a0aa034f16911e
-  zh: 711a21f36627a461
-/playground-projects-and-dsh-sessions/summary:
-  en: c6086906f0dd6663
-  zh: ec2c96055a230f56
-/playground-projects-and-dsh-sessions/contents:
-  en: c5faff9d4e928ca7
-  zh: 00dbe34eedd64284
-/playground-projects-and-dsh-sessions/what-each-choice-means:
-  en: 8b8186c2ec8729db
-  zh: f250c6cd4157d2bc
-/playground-projects-and-dsh-sessions/find-a-project-and-continue:
-  en: ee0d0736672bb827
-  zh: c581fe3a81118115
-/playground-projects-and-dsh-sessions/two-projects-and-three-sessions:
-  en: 659835474b458abd
-  zh: 71c8f6dcdc62c82a
-/playground-projects-and-dsh-sessions/tasks-experiments-and-assets:
-  en: e399d523c7dd6367
-  zh: 73bcf95ed4ed5b15
-/playground-projects-and-dsh-sessions/follow-a-failure-to-another-project:
-  en: 69da69c32f60fe23
-  zh: 22f6d3f44a88108a
-/playground-projects-and-dsh-sessions/leave-resume-and-clean-up:
-  en: 492f50712ab5c4a1
-  zh: 78eec4354150d255
-/playground-projects-and-dsh-sessions/acceptance-checks:
-  en: 485aaa2941992ba2
-  zh: ffc64d0c8a7eb150
+/sessions-playground-and-artifacts:
+  en: dfdcebd023982d9d
+  zh: ac9d94ba81759d29
+/sessions-playground-and-artifacts/summary:
+  en: 53a77cc3c24ab930
+  zh: fe5ac91d97c32789
+/sessions-playground-and-artifacts/contents:
+  en: e24cba09e057b96e
+  zh: 23e99f804daf8905
+/sessions-playground-and-artifacts/what-each-choice-means:
+  en: cb06e3d0dc14de27
+  zh: fb5fca038920d379
+/sessions-playground-and-artifacts/start-with-a-conversation:
+  en: d59ec977bd616d09
+  zh: ac8fed6e44061dd9
+/sessions-playground-and-artifacts/from-exploration-to-a-proposal:
+  en: 0f998e2b9fd14367
+  zh: c8b51b21170f2ddf
+/sessions-playground-and-artifacts/one-artifact-in-two-views:
+  en: ce07cd46abf2c67e
+  zh: 44936d8d97c3e2ad
+/sessions-playground-and-artifacts/two-projects-and-three-sessions:
+  en: d7701e0f9cf52f6a
+  zh: d905d1d950dec993
+/sessions-playground-and-artifacts/tasks-experiments-and-assets:
+  en: 29ec3816d676ecee
+  zh: adaa309a394b97e3
+/sessions-playground-and-artifacts/follow-a-failure-to-another-project:
+  en: e22f7561408689dd
+  zh: 1775df2db34d9962
+/sessions-playground-and-artifacts/leave-resume-and-clean-up:
+  en: 5415a4641f39b6ca
+  zh: 78541eba8dc8bda2
+/sessions-playground-and-artifacts/acceptance-checks:
+  en: 5dae62685b93867f
+  zh: edbdab4ad09310f2

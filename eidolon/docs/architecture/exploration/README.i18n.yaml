@@ -1,0 +1,31 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write eidolon/docs/architecture/exploration/README.md
+/resolving-saving-and-running-exploration-proposals:
+  en: 8c6f13db3905ed10
+  zh: eeb5c15f9947fd81
+/resolving-saving-and-running-exploration-proposals/summary:
+  en: c1910a58a4710c37
+  zh: dac4eb54c8bd2104
+/resolving-saving-and-running-exploration-proposals/table-of-contents:
+  en: f02241bbf26a4a9f
+  zh: dbd06c039f0c175f
+/resolving-saving-and-running-exploration-proposals/three-sources-and-existing-entry-points:
+  en: 4e545d2437cc3131
+  zh: 40c10ae4f0c5ada0
+/resolving-saving-and-running-exploration-proposals/combining-conditions-and-drawing-conclusions:
+  en: 899a9877d908d2a5
+  zh: 880037c5988c6206
+/resolving-saving-and-running-exploration-proposals/chat-and-direct-editing:
+  en: 7bb3e4eea28b0edd
+  zh: 5234ac06e08e0525
+/resolving-saving-and-running-exploration-proposals/from-proposal-to-task-experiment-and-run:
+  en: d046a45d7d5ca25d
+  zh: 127025a898c07274
+/resolving-saving-and-running-exploration-proposals/authorization-execution-and-recovery:
+  en: 4b3d16df1a9d28ac
+  zh: a95b2e526bbe2938
+/resolving-saving-and-running-exploration-proposals/acceptance-cases:
+  en: a74dacc6814f9a50
+  zh: 328f312564165be8

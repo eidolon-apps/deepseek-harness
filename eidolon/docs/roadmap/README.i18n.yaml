@@ -1,0 +1,31 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write eidolon/docs/roadmap/README.md
+/development-plan-for-chat-and-the-canvas:
+  en: aba38ddd2c876402
+  zh: be586404bac36219
+/development-plan-for-chat-and-the-canvas/summary:
+  en: 19897586a9526a39
+  zh: 9babca9c8ba888d9
+/development-plan-for-chat-and-the-canvas/contents:
+  en: d34f1eeb53aa9b90
+  zh: 9fd5a59c853b7453
+/development-plan-for-chat-and-the-canvas/monostate-screens-and-video:
+  en: 435d2f8f4995b180
+  zh: affec159058e4d7c
+/development-plan-for-chat-and-the-canvas/owners-and-dependencies:
+  en: d4809e132853d7f7
+  zh: 4c9012215f1eca90
+/development-plan-for-chat-and-the-canvas/owners-and-dependencies/parallel-a2-development-and-integration:
+  en: a461e9536c0c7e24
+  zh: faab211ceee53f7d
+/development-plan-for-chat-and-the-canvas/acceptance-for-both-entry-points:
+  en: 466f0becdad504a9
+  zh: ab9bb6f6d3007a59
+/development-plan-for-chat-and-the-canvas/one-conversation-from-start-to-finish:
+  en: 5b9088b76b0b351a
+  zh: 6a5c0346f7e3d5b6
+/development-plan-for-chat-and-the-canvas/release-and-rollback:
+  en: 99968ab539490860
+  zh: 42968200710576e8

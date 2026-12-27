@@ -6,11 +6,11 @@ English | [中文](README.zh.md)
 
 **Models train models.** Users describe a behavior to change. An agent uses authorized models, data and compute to test hypotheses, find regressions and deliver reusable results. Users can start at any stage and finish with the artifact they need. This document proposes a design for review. See the [plugin guide](../packages/infra/README.md) for available features.
 
-**Core experience.** Users work with AI in natural language to set goals and weigh tradeoffs. Chat explains results. Playground shows the evidence for the same work. Users can select evidence and continue in the original conversation. Start with the [review classification example](playground/README.md#collaboration) and [next tasks](#next).
+**One session, one canvas, shared artifacts.** Each user-facing DSH session has one Playground. Chat records what happened in time order. The canvas keeps artifacts together for inspection, comparison and reuse. Open a development comparison from Chat to find that exact version. From case 47, return to the source message or add a reference to the current draft and ask why the model treated a promised refund as a completed payment.
 
-**Review path**　Start with [two projects and three sessions](project/README.md#links) and their lifetimes, then review the [side pane](playground/README.md#views) and [links and edits](playground/README.md#linking). For engineering, see [SQLite storage and business versions](architecture/persistence/README.md), [DSH integration](architecture/README.md#navigation) and [Infra execution](infra/README.md).
+**Start with the [offline prototype in Chinese](prototype/index.html).** In the blank session, describe a goal or [explore by scenario or training method](capabilities/README.md#discovery) to work on the same editable proposal. Switch back to refund review to try another method from a candidate on the [canvas](playground/README.md#views) or [bring an error back to Chat](playground/README.md#compare). The data and actions are simulated.
 
-Follow [entry](playground/README.md#start), [scope](playground/README.md#scope) and [comparison](playground/README.md#compare) to check [scenarios and methods](capabilities/README.md). See [product research](research/README.md) and the [screenshot index](references/monostate/README.md).
+Review [two projects and three sessions](project/README.md#links) and [the path from draft to experiment](project/README.md#proposal). For engineering, follow [DSH entry points and checks](architecture/README.md#exploration), [artifact navigation and recovery](architecture/artifacts/README.md), [SQLite business versions](architecture/persistence/README.md) and [Infra execution](infra/README.md). The [development plan](roadmap/README.md) lists dependencies and acceptance criteria.
 
 ## Contents
 
@@ -30,17 +30,20 @@ Follow [entry](playground/README.md#start), [scope](playground/README.md#scope) 
 
 Use one request to test the design. **“Our assistant promises refunds we cannot honor. I still want eligible customers to get refunds.”**
 
+**Start with a problem, a scenario or a method.** A newcomer can use a customer service reply to distinguish a promised refund from a completed one. A practitioner can specify direct preference optimization (DPO) first, then select a scenario and inspect data. Both use the same [proposal artifact](playground/README.md#start). The stage sets where to stop, the scenario identifies the behavior to improve and the method describes how. People can move between conversation, direct selection and AI explanations without changing user modes.
+
 1. **Ask which error costs more.** If policies change often, compare against current policies on historical cases. If stale information caused the errors, the user can finish with updated retrieval. Consider training if the model still makes invalid promises given the right policy.
 2. **Support several outcomes for the same goal.** An operator can take a set of disputed cases with explanations. An engineer can pin a base model for fine-tuning. A reviewer can reuse both outputs for a blind comparison. All three see the same task version, groups and evidence gaps.
-3. **Keep Project in Playground.** One directory in a DSH workspace can support several independently delivered projects. Projects and sessions link many to many. Reach projects from a session and discussions from a project. Viewing, linking and writing are separate actions. Each change names one project. DSH owns workspaces, sessions, approvals and jobs.
-4. **Verify on connected Eidolon Infra.** Even with a local development control service, submit cleaning, generation, training, evaluation and serving to the connected workspace. A verified result identifies where it ran, what it used and how to reproduce it. The host handles interaction, authorization and tracking.
+3. **Place artifacts in the turn that produced them.** One request can yield a proposal, samples, training progress and a comparison. Give each artifact a name and a source. Update progress in place and preserve earlier findings. Zooming, arranging, hiding and returning leave experiments intact and send no content to the model.
+4. **Link projects as needed.** Switching sessions switches canvases. Previewing a different project keeps the current canvas. Start with a discussion and save later. Projects and sessions stay many to many. Fresh ordinary messages can default to the sole eligible project. With several, choose one for changes. Discussion can stay unbound. Execution requires separate authorization.
+5. **Verify on connected Eidolon Infra.** Even with a local development control service, submit cleaning, generation, training, evaluation and serving to the connected workspace. A verified result identifies where it ran, what it used and how to reproduce it. The host handles interaction, authorization and tracking.
 
 -----
 
 <a id="benchmark"></a>
 ## Three Monostate benchmark cases
 
-Review the same business problem from three angles. Identify what users can observe and when work may proceed. The six entries describe intentions. The catalog lists capabilities. Playground shows selected work and actual evidence.
+Choose any of the [six entry points](playground/README.md#entry) and check one business question against three public sources. The [screen and video comparison](roadmap/README.md#evidence) separates observable interactions from Eidolon decisions.
 
 | Reference | Decision | Required counterexample |
 | --- | --- | --- |
@@ -77,8 +80,8 @@ Review each decision separately. Linked chapters cover evidence, limits and vali
 | Requirement | Decision | Acceptance evidence |
 | --- | --- | --- |
 | 01 Preserve research | The [research report](research/README.md) records sources, findings, limitations and rationale | Trace decisions to public sources or project code. Separate observations from inferences |
-| 02 Benchmark Monostate | Connect conversation, progress, artifacts, comparison and trials using one case from the [gallery](references/monostate/README.md) | Open examples from a failed metric, try that version and return to the conversation. Recover the result after refresh |
-| 03 Serve different skill levels | The [Playground](playground/README.md) accepts goals, scenario browsing, method selection or a mix | Beginners need no algorithm names. Questions preserve expert choices of method, code and model |
+| 02 Benchmark Monostate | Use the [gallery](references/monostate/README.md) to design side-by-side inspection, live updates and history | Reach two distinct artifacts in one turn. Reload an old version. Return from an authorized development case to its source card or cite it in a draft |
+| 03 Serve different skill levels | Offer both paths in blank sessions and existing canvases. Chat directly, find scenarios for a method, combine filters or enter a custom choice | Newcomers can stop at a report. Expert method and base choices survive to confirmation. Missing preference pairs surface a gap without silent substitution |
 | 04 Learn from other products | Adopt editable starts from ML Intern, constrained comparisons from AWS, sample review and reusable versions from data and evaluation tools | Entry actions only edit drafts. Preview before expanding. Reuse an evaluation across prompts, rules, retrieval and training |
 | 05 Start or finish anywhere | Each stage accepts existing inputs and delivers a reusable result | Evaluate an imported model alone. Finish with a cleaned export. Resume from the same version |
 | 06 Generalize training | The [capability catalog](capabilities/README.md) separates scenarios, evidence, methods, resources and delivery. The agent adapts to evidence | Routing, extraction and forecasting on the same table use different units, splits and scores. Novel tasks allow custom validation |
@@ -86,7 +89,7 @@ Review each decision separately. Linked chapters cover evidence, limits and vali
 | 08 Use Infra throughout | The [execution design](infra/README.md) spans Sandbox, volumes, training, Model APIs, evaluation, batches and endpoints | Check data versions, calls, hardware, artifacts and release under the connected identity. Keep offline tasks pending. Never train on the developer machine |
 | 09 Reuse Modal | Use compatible SDK, CLI and skills through the plugin. Resolve address, identity and available capabilities through Connect and the site | Verify minimal calls, failures and cleanup in the same workspace. Prevent ambient profiles or fallback to another site |
 | 10 Use available compute | Authorized development checks can target real GPUs without artificial small-scale caps. Group operations within the granted scope and account for usage | Report resources, attempts, time and stop results. Compute authorization does not expand data transfer, deletion or publication rights |
-| 11 Prioritize visual clarity | Show evidence, open issues and next action beside task status. Choose charts for the question | Verify both themes, narrow panels, keyboard, long content and error states. Text and charts use identical definitions |
+| 11 Prioritize visual clarity | [Interaction designs](playground/README.md#views) show overview and focus, evidence and next action. Preserve user arrangements | Verify both themes, narrow panels, keyboard, long content and error states. Background updates preserve focus. Text and charts agree |
 | 12 Preserve DSH architecture | [Architecture](architecture/README.md) reuses native navigation, sessions, storage domains, tools, approvals, Jobs and layout. Keep project links in Eidolon | Both directions agree after restart. Unlinking preserves history. Disposal releases registrations. Old records remain readable and recovery avoids resubmission |
 
 -----
@@ -110,6 +113,7 @@ Review each decision separately. Linked chapters cover evidence, limits and vali
 
 | Scope | What can be checked | Limits and remaining checks |
 | --- | --- | --- |
+| P0 · Conversation and results | [Current preferences](../packages/infra/src/client/Playground.tsx) append scenario, method, update strategy, base and materials to a draft. Project selection, turn-end results and report drafts are available | Separate discovery paths, shared proposal editing in Chat, site checks per combination, inline cards and spatial layout remain planned. Suggestions do not establish execution support |
 | P1 and P2 · Storage and execution | SQLite holds four business entities and their versions. Three sessions link to two projects and recover the original order and result across sessions | Single-host checks do not cover collaboration across accounts or synchronization across hosts |
 | P3 · Reuse | Import decisions, reject duplicate sources, compare versions and reference standards or reports under session access checks | Old runs and authorizations stay with the source. References grant no execution rights |
 | C1 · Data and evaluation | Stop after cleaning, criteria or separate reports. Reconnect to site execution | The six entries express intentions. Check inputs, executable code and criteria for each new task |
@@ -121,25 +125,9 @@ Review each decision separately. Linked chapters cover evidence, limits and vali
 <a id="next"></a>
 ## Next tasks and acceptance criteria
 
-**The next delivery lets a first-time user work with a real agent.** Use [review classification](playground/README.md#collaboration) for C2 and a request for a data quality report alone for C1. Both paths share one conversation and sidebar. Keep P1 through P3 under regression tests. This sequence orders development and leaves users free to choose where to start.
+**First verify that people can produce a proposal they understand.** A newcomer asks to extract promises without training. A practitioner asks what is missing for DPO. Both paths retain intent, explain feasibility and allow an early stop. Earlier results open at the original version. Trying another method from a candidate preserves the experiment.
 
-| Order and ownership | Deliverable | Evidence to proceed |
-| --- | --- | --- |
-| Agree on result navigation first | Identify project, task version, run, result kind and permitted detail. Reuse [DSH messages and sidebar](architecture/README.md#navigation) | Status and evaluation for one run have distinct destinations. Old messages remain readable. Explain unavailable versions |
-| Parallel A · Live conversation | Use the configured DSH chat model to clarify goals, inspect permitted material and explain tradeoffs, results and next steps. Respect expert constraints | Start in a blank session. Change direction, take only a report or decline training. Offer model selection if needed. Require no identifiers |
-| Parallel B · Messages and drafts | Name actions for their results. Distinguish discussion, edit target and references in the composer. Bring a report back to the original draft for follow-up | Reach both results within one turn. Verify preview, cancellation and sending separately. Preserve A’s target and attachments when viewing B |
-| Parallel C · Playground first view | Prioritize goal, progress, decisions and results. Expand management on demand. Accept message links and support return navigation | Users can identify the current work, risks and next action. Open evidence directly. Refresh preserves the project and selected version |
-| Combined check · C1 and C2 | Check both directions against saved records, then use a real conversation to execute approved work through Connect on Eidolon Infra | Pass the Web checks below. Reconcile the UI, session, project revisions and site receipts |
-| Next · Data, experiments and trials | In parallel, extend disagreement review and sample references, comparable experiments and regression analysis. Start C3 trials once candidates reload | Corrections create a revision and preserve old scores. Separate development and sealed data. Run both versions on one new input and allow stopping there |
-| Expand methods and delivery | Add approved business data, teachers and student methods. Test extraction. Extend batches, endpoints and scenarios through C3 and C4 | Keep baselines, failures and recovery evidence for each combination. Verify separate approval, real calls, rollback and release. Advertise only verified capabilities |
-
-**Acceptance for the next demo.** [Dialogue cases](../evals/dialogue/README.md) use real models and a simulated site. [Compute integration tests](../README.md) drive a real site by script. Retain both. Product acceptance also requires a continuous record connecting live dialogue, user approval and real site activity. Scripted approvals cannot count as human review.
-
-1. **Ask for a report alone.** Start with the user’s own goal. During clarification, request a data check without training. Open the report from chat and reference the evidence in a draft. Verify zero training submissions.
-2. **Exercise training.** Review teacher examples and their intended use. Separately approve student training. Record the GPU call, weight reload and independent evaluation. Open the experiment and then the evaluation from separate messages. Users can explain the overall outcome and the critical regression and may retain the current system.
-3. **Return and recover.** Switch among [two projects and three sessions](project/README.md#links), disconnect, reopen and reach the original version from its message. Browsing and recovery never resubmit work. Keep [visual evidence](playground/README.md#quality) for wide and narrow panes, both themes and keyboard navigation, plus a keyless session replay.
-
-Work on `eidolon_dev` and prefer changes under `eidolon/`. The lead coordinates result navigation and acceptance cases before assigning A, B and C to independent sessions. Combine their checks after individual validation and record outstanding [delivery criteria](#outcomes).
+The [development plan](roadmap/README.md#stages) puts both entry points and proposal revision in A1 and A2. Verify consistent decisions for the same task across entry points, then round trips from proposals, historical reports and samples to Chat. Connect a real conversation to Infra for separate report-only and approved GPU training, reload and retest flows.
 
 -----
 

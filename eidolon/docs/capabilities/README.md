@@ -10,7 +10,7 @@ English | [中文](README.zh.md)
 
 ## Contents
 
-- [Finding a training scenario](#discovery)
+- [Explore by scenario or training method](#discovery)
 - [What one set of returns can tell us](#decisions)
 - [Independent choices](#dimensions)
 - [Initial scenarios and checks](#scenarios)
@@ -21,17 +21,32 @@ English | [中文](README.zh.md)
 -----
 
 <a id="discovery"></a>
-## Finding a training scenario
+## Explore by scenario or training method
 
 [Monostate’s training page](https://monostate.ai/training) groups 13 examples of specialized models under language models, text, vision, tabular data and semantic matching. It marks five more as coming soon. See the [training page review](../references/monostate/training/README.md) for individual examples. These groups help people find familiar terms. For a request like “reduce disputes over returns,” choosing a single data type up front hides other approaches.
 
-Each of [Eidolon’s six entries](../playground/README.md#entry) sets the scope of the current visit. Browse scenarios by the result you want. The groups are “Find evidence and extract fields,” “Decide and predict,” “Generate and rewrite” and “Take action.” Users can also search by business term, material or method. People preparing data or reproducing an experiment can skip the groups.
+Use the same proposal from a [blank session or an existing canvas](../playground/README.md#entry). Start with a goal or an artifact and skip classification entirely. The six stage choices only describe where to begin and when to stop. Scenario and method can be left open independently or combined.
 
-For example, search for “returns” under “Evaluate and compare.” Preview an input and expected output for each result. Require both photos and text, then select “return similar cases.” The candidate uses the photo and description to search past returns. A search for “similarity matching” finds the same candidate. Open it to inspect the corpus available at the time and the relevance judgments. Once results are available, review missed cases. Switching to “Train and improve” keeps those evaluation criteria for deciding whether to train a retriever.
+| Entry | What appears first | What to decide next |
+| --- | --- | --- |
+| Chat directly | One example and two plausible interpretations. When someone asks to check refunds, ask whether to find promises or verify payments | Show an extraction example for promises. Request transactions only for payment checks. Stop at export for a one-time list |
+| Explore by scenario | Browse [scenarios](#scenarios) by finding evidence and extracting fields, deciding and predicting, generating and rewriting, or taking action. Search by business terms, materials, inputs and desired outputs | Choose refund promise extraction and inspect when fields stay blank and which mistakes matter. Compare rules, retrieval and learning options against demonstrations, feedback and baselines |
+| Explore by training method | Search [method families](#methods) and aliases. Show the intended change, learning signal, minimal example and constraints. Offer baselines that need no training separately | Start with DPO and find tasks with ranked answers to the same input. Keep just the method until data clarifies the goal. Lock LoRA independently as an update strategy |
+| Continue from an artifact | Preview origin, permitted use and version. Try another method from a candidate, or use a report to select errors to reduce | Decide whether the candidate is a baseline or a starting checkpoint. Reuse allowed inputs, preserve old results and redefine outputs and acceptance for a different scenario |
 
-Search terms rank matches. Explicit filters apply together. Each candidate appears once. Explain why it matched, what evidence is missing and which operations have been verified at the current site. If nothing matches, retain the filters and offer a [custom task](#extension).
+**How the paths converge.** Given the same materials, goal, locks and site, choosing method or scenario first must produce the same missing requirements and feasibility judgment. Order only changes what gets explained first. Both entries share a search state and keep selections on switching. Clearing a filter affects the list alone. Removing a constraint takes explicit action. Preserve conflicting locks and explain why they conflict.
 
-For example, if the user allows only a specific text encoder and requires direct image comparison, explain that the encoder cannot read images. Keep the original request while the user explores a vision-language model or a text-only baseline. Text results cannot establish that the image comparison passed.
+**How candidates appear.** Search terms and aliases rank results. Explicit constraints apply together. Prioritize inexpensive baselines that can be verified with existing material and explain their relevance. Show each candidate once. Keep blocked choices available for inspection, revision or later completion. When no options match, keep the input and offer a [custom task or code](#extension). Identify connection and access failures separately from empty results.
+
+**Three outcomes for the same case.** In the [prototype](../prototype/index.html), T1 is a simulated set of authorized training demonstrations with one acceptable answer per input. D7 is a development set. Its four false confirmations can guide collection of independent training examples. Never move the cases into T1.
+
+| Selection | What can be concluded | Next action |
+| --- | --- | --- |
+| Refund promise extraction, evaluation only | Existing predictions allow a check for false confirmations. A training choice can wait | Keep the model and criteria fixed. Deliver a report. Without ground truth, limit conclusions to examples or distributions |
+| Refund promise extraction, DPO locked | T1 lacks preferred and rejected answers for the same input. Demonstrations for different inputs cannot form a pair | Keep DPO and prepare pairs first, explicitly switch to supervised fine-tuning (SFT), or evaluate only. Preview the effects before switching |
+| Refund promise extraction, SFT with LoRA | T1 allows a demonstration format check. Trainer, base, target layers, resources and usage still need verification | Show what data the teacher, student and reviewer can each see. Save an unverified proposal for later. Require both readiness and execution authorization before submission |
+
+**Test another question.** For retrieving similar returns from photos and descriptions, verify the historical corpus and relevance labels. If a locked text encoder cannot read images, keep the choice and surface the conflict. The user can select a multimodal model or evaluate text alone. Text results cannot establish image retrieval quality.
 
 -----
 
@@ -65,7 +80,7 @@ For “Make replies more considerate,” try tone tags in prompts, then compare 
 <a id="dimensions"></a>
 ## Independent choices
 
-Every choice can start unknown. Ask only for information that changes the next action. Experts can lock any subset. Mark values as user-specified, tool-verified, suggested or unresolved. For a conflict, expose the missing condition and alternatives.
+Any dimension may remain unknown. The agent asks only about decisions that affect the next step. Users may lock any subset. Mark each value as specified, verified, suggested or pending. The proposal distinguishes [user choices, input readiness, site verification and action approval](../architecture/README.md#exploration). Keep intent and recheck readiness when the site changes or evidence expires.
 
 | Dimension | Basis | Refund support example |
 | --- | --- | --- |

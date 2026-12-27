@@ -3,23 +3,29 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write eidolon/docs/architecture/persistence/README.md
 /sqlite-storage-and-versioning-for-playground:
-  en: 7488af06cfa3d66d
-  zh: cd6f84a065fdc473
+  en: 78120b2a398d41f6
+  zh: 93bb58e6dbc9664a
 /sqlite-storage-and-versioning-for-playground/summary:
-  en: 5f0923c28c5d2721
-  zh: 03efb0644e0aeb05
+  en: 35a31f1576d51a3c
+  zh: f6129e7cd8292f3b
 /sqlite-storage-and-versioning-for-playground/table-of-contents:
-  en: 5226cffb93770650
-  zh: 335b92967fdcd50e
+  en: 1699a8fad34e4890
+  zh: c727f7e0a8b1b4ba
 /sqlite-storage-and-versioning-for-playground/identities-and-authoritative-records:
-  en: 3b6efb155a05f480
-  zh: 45e134b4c82edcbf
+  en: a8010cde95e33cc4
+  zh: 5860b1033148d98f
 /sqlite-storage-and-versioning-for-playground/connecting-native-dsh-sqlite:
   en: 4c97fe5847c04af8
   zh: eacdba2bd80df823
 /sqlite-storage-and-versioning-for-playground/business-objects-and-versions:
-  en: 282825f02bd19217
-  zh: ff1299e75a235f0a
+  en: 6ddf87062e3cffd5
+  zh: 64144756fd5f44b7
+/sqlite-storage-and-versioning-for-playground/manually-saved-session-proposals:
+  en: fd34f87797ecea4c
+  zh: f45b33602ad47163
+/sqlite-storage-and-versioning-for-playground/separating-layout-and-business-data:
+  en: 490c550a5a4a3164
+  zh: 419dcf5c6ca1364f
 /sqlite-storage-and-versioning-for-playground/publishing-one-decision:
   en: 12041832a6831500
   zh: 22510002fa8ef570

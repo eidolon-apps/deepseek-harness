@@ -6,17 +6,17 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Ask “Why keep v3?” in DSH chat. Use the right sidebar to review errors, consult another project or find the session where the criteria were agreed. Follow [project and session links](../project/README.md#links) in either direction. The proposed mockups use simulated data. See the [plugin guide](../../packages/infra/README.md) for current features.
+Each DSH main session has its own Playground. Start by [describing a goal or exploring scenarios or training methods](#entry). Check suggestions in a [shared plan](#start), follow a chat card to the [canvas](#views) and bring [case 47](#compare) back for discussion. This design uses simulated data. See the [plugin documentation](../../packages/infra/README.md) for current capabilities.
 
 ## Contents
 
 - [From a request to an informed decision](#collaboration)
-- [Chat and the Playground sidebar](#views)
+- [Locate an artifact from chat](#views)
 - [Manage links and the edit target](#linking)
-- [Six ways to start and finish](#entry)
-- [Conversation and expert controls](#start)
+- [Explore by scenario or training method](#entry)
+- [From conversation to an editable plan](#start)
 - [One request can lead to several tasks](#scope)
-- [Project navigation and runs](#workspace)
+- [Canvas layout and live progress](#workspace)
 - [Compare, correct and deliver](#compare)
 - [Visual and interaction checks](#quality)
 
@@ -25,7 +25,7 @@ Ask “Why keep v3?” in DSH chat. Use the right sidebar to review errors, cons
 <a id="collaboration"></a>
 ## From a request to an informed decision
 
-**People use Chat to decide what to solve with AI. Playground shows progress and evidence for that work. People can bring their findings back to the conversation.** Users can read a conclusion or start from an existing result without creating a project, filling out a training form or knowing a run identifier.
+**Chat records why a decision was made. The canvas keeps its evidence.** A plan, a tracked job, a report and a trial result can each have a card. Chat orders events in time. The canvas lets users compare several results at once. One session can span projects and one reply can provide several artifacts.
 
 The [public review experiment](../../README.md) illustrates the intended experience. Counts come from one LoRA integration run. The dialogue and actions illustrate the design. The agent chooses the next step from the available evidence and the user’s goal for each task.
 
@@ -38,55 +38,60 @@ The [public review experiment](../../README.md) illustrates the intended experie
 | “Can we use it now?” | “On 100 restaurant reviews, keyword rules made 29 mistakes and LoRA made 3. But among 50 negative reviews, positive predictions rose from 1 to 3. Evidence is insufficient. Investigate first.” Offer “Compare evaluations” | **Evaluation** shows the same run’s independent assessment, baseline, denominators and limitations. Restrict sealed data to permitted aggregates. Offer “Find similar errors in development data” |
 | “Explain the cause before retraining.” | The user selects authorized development cases and chooses “Ask AI to analyze”. Chat preserves the draft and previews the references and an editable question | **Evaluation** keeps filters and selection. After sending, distinguish evidence, hypotheses and proposed checks. Users can finish with the report |
 
-**One run can answer different questions.** Keep “View training results” and “Compare evaluations” distinct even in one turn. Combine repeated reports of the same status only. Fail the interaction check if both messages show only “OK” and the same “View run-2 · v2” action or both land at the top of the project.
+**Two links lead to two pieces of evidence.** In a single turn, “View training results” locates the training card and “Compare evaluations” locates the report. Place each card beside its tool result or conclusion with a name, revision or stage, key difference and action. Progress updates refresh a running card in place. The turn footer retains only older links without a matching card. A generic “OK”, repeated run ID or project homepage fails this test.
 
-**Lead with the conclusion.** A message explains the outcome, its significance and any pending decision. The sidebar leads with the viewed project, stage, key finding and next step. Open Overview on first entry to a project. An explicit message link expands and highlights the relevant evidence. Background updates preserve the current selection.
-
-**Continue from the sidebar.** “Add to chat” references the selection. “Ask AI to analyze” also suggests a question. The composer separates the edit target or discussion mode from references. Preview the project name, version, sample range and content the model will receive. Users can remove a reference, undo or cancel without losing drafts or attachments. The model receives approved content only when the user sends it. Explain missing development evidence and offer to find further examples.
+**Reference and interpretation.** [Gallery images 03 and 10](../references/monostate/README.md#comparisons) show the same artifact count at different preprocessing stages. Image 11 retains earlier curves and shows zoom and arrange controls. The [video from 00:14 to 00:32](../references/monostate/demo/README.md#timeline) moves from search and planning to split panes and data progress. Job and training metrics appear from 00:33 to 01:10. These observations inform the inline cards, browsable canvas and in-place updates. Reverse citation, permission previews, revision targeting and session ownership are Eidolon decisions. The visuals cannot confirm those behaviors in Monostate.
 
 -----
 
 <a id="views"></a>
-## Chat and the Playground sidebar
+## Locate an artifact from chat
 
-The mockup expands both the project picker and linked sessions to show their relationship. Both start collapsed in everyday use. DSH groups sessions by workspace on the left. Messages, the composer and approvals stay in the conversation. Playground is a tab in the current session’s right sidebar. It displays projects, tasks, evidence and linked sessions. Users can find a project from a chat and trace a project back to its discussions.
+Open “Review refund promises” (S2) in the Support workspace. The user cites the field rules, existing training record and revision 1 of the report from “Define refund promises” (S1) as read-only references. The agent reviews that report without retraining. Select “Self-test comparison · Rev 1” to bring the matching card into view. Both cards show the selection. “Back to chat” returns to this mention in S2. Opening the source conversation requires a separate switch to S1. Training curves stay visible and a separate transfer replay can continue updating.
 
-![In Support, S2 targets A for edits. The right sidebar lists S2’s projects A and B at the top, case 47 in A in the middle, and A’s sessions S2 and S1 below](chat-first.svg)
+![Chat and canvas select the same report revision alongside the task, test set, training curve, model and transfer replay](chat-first.svg)
 
-**Find projects from a session.** In Support, S2 “Review refund promises” links to A “Service quality” and B “Escalation”. Expand the project picker to see both. Select A to see its results. Candidate v4 gets 40 more fields right but marks four unconfirmed refunds as paid. The limit is one, so the recommendation is to keep v3. Choose “View case 47” beside the message to expand the [source and field comparison](#compare) in the sidebar.
+### Two views of one artifact
 
-**Find sessions from a project.** Expand “Linked sessions” under A to see S2 and S1, with S2 marked as current. Preview the authorized summary of S1 “Define refund promises” before choosing “Switch session” to continue there. For a separate discussion, choose “New session” and confirm creation in this workspace with only A linked. Letters and numbers identify the example. Show names in the product and use short identifiers to distinguish duplicates.
-
-**View B and keep A as the target.** Select B to see “Viewing B” and its linked sessions S2 and S3. The composer keeps A as the write target and retains “Find the cause first. Keep the model as is.” Preview the source, revision and content the model will receive before citing B. Choose discussion only to ask a question without a write target.
-
-### Review results in the sidebar
-
-| Action | Visible response | Preservation and limits |
+| Action | Response | Return or failure |
 | --- | --- | --- |
-| Follow a chat result | Locate the project, task v2, dataset D7, models v3 and v4, false positives and case 47 in the current session’s sidebar | Read the authorized revision only. Explain missing versions, permission or data and offer a choice. Never silently substitute the latest revision |
-| Widen the sidebar or use native full screen | Enlarge the same tab with its selected case, filters and reading position | Keep the session, attachments, draft, conversation model, pending approvals and questions. Resizing sends no message and starts no compute |
-| Cite a case in the draft | Preview the task, revisions and record number. Confirm to reveal and focus the existing composer, then edit, undo or send | Exclude source text by default. Reading an authorized development case and sending it to a model are separate decisions. Cancel leaves the draft intact |
-| Collapse the sidebar or close the tab | Restore focus to chat and keep the link beside the message. Recheck access on reopening | Release subscriptions while hidden. Closing the tab may discard temporary filters. Project records and approved jobs remain |
-| Select another session in DSH | Follow native navigation and reload the selected session’s projects | Clear stale samples and pending selections. Leave the draft in its session and discard late responses from the prior session |
+| Open Playground | Use the session’s single tab. Show the overview first and restore the window’s view on subsequent opens | With no artifacts offer [starting points](#entry). No project or compute allocation is required |
+| Select a report in chat | Select its exact revision. Highlight it in place if visible. Otherwise pan only as far as needed and adjust zoom if necessary | Temporarily reveal a filtered card with an explanation. Back restores filters, viewport and focus |
+| Select “View case 47” or “Inspect 4 errors” | [Focus](#compare) in the same tab. The former selects case 47. The latter opens the full group for selection | “Canvas” restores position and selection. For unavailable rows stop at the permitted summary for that revision and explain the gap |
+| Select “Back to chat” on a card | Expand the turn, scroll to the referring message and highlight its card. When entering directly on the canvas, target the message that produced this revision | For repeated references offer the original and other mentions separately. Explain missing anchors and avoid jumping to neighboring turns |
+| Widen, maximize or close the sidebar | Reuse the [native sidebar](../../../packages/client/ui-sidebar-right/README.md). Keep the main conversation, attachments, approvals and questions in place | Closing releases view subscriptions. Recheck access on reopen. Approved remote jobs continue |
+| Switch sessions in the left rail | Show the chosen conversation, draft and canvas. Returning lets users follow the original card again | Cancel unconfirmed citation actions from the previous session and ignore late view responses |
 
-**Narrow screens.** Use the [DSH sidebar](../../../packages/client/ui-sidebar-right/README.md) in automatic full screen. Stack versions by field and retain denominators and conclusions. Exiting full screen on narrow screens collapses the sidebar, revealing the original chat and write target. Return to the case through the message.
+### From canvas to conversation
 
-**Entry points.** The bound blank session, chat results and the native add-tab menu all open that session’s Playground. Use DSH selection first if a workspace or session is missing. When the session has no links, list accessible projects without linking them automatically. See [sidebar integration](../architecture/README.md#navigation).
+**Separate navigation, citation and execution.** Selection marks the corresponding message. Only “Back to chat” scrolls the conversation. “Add to draft” attaches the selection. “Ask AI to analyze” also suggests an editable question. Users can read a report, save a conclusion or stop with any deliverable. Opening, dragging and citing never send messages, change the destination project or approve execution.
+
+**Preview what the model will receive.** List the source session if authorized, project if any, artifact revision, selected range and actual content. Default to permitted references only. Viewing a source does not authorize forwarding it. Hide the raw text option when forwarding is disallowed and limit holdouts to permitted aggregates. Cancel leaves the draft intact. Confirmation returns focus to the DSH composer with text, attachments and explicit destination preserved. Users can remove, undo or edit before they send. If access expires, block the affected reference and keep the rest of the draft.
+
+**One destination.** An empty DSH session, message links and the native add-tab menu open the same session canvas. Use native selection for a missing workspace or session. The main chat and sidebar keep their positions. See [native navigation](../architecture/README.md#navigation).
 
 -----
 
 <a id="linking"></a>
 ## Manage links and the edit target
 
-**Three cues.** Name the viewed project in the heading, the current conversation in the session list and the selected target or discussion-only state above the composer. Use text alongside color. Preview and back leave links intact. Changing the target requires user action. Sending a message grants no execution approval.
+**First use.** Select a chat model below the message field. When “Default project” shows the only active project linked to this session, describe the goal directly. Continue with “Compare that with our current model” without selecting the project again. For a question such as “Why is the error rate higher?”, choose “Discuss only this turn” to omit the project. After that message sends, check the default above the next draft. With multiple projects, choose the destination for each message that needs one.
+
+**Draft exceptions.** A restored draft with existing text, a native quote or a draft started before the project was known gets no automatic target. Choose a project explicitly if needed. A report is a read-only source. Citing it preserves an explicit destination. If the default becomes stale while drafting, keep the text and attachments and ask the user to choose again or continue in discussion mode.
+
+**No linked project.** Discuss the goal and keep session plans and read-only references. When saving to a project, offer “Create and link”, “Link existing project” and “Continue discussion” inline. Confirm the name, workspace and intended changes. Preserve the existing draft and require an explicit destination before writing. Linking neither imports project history nor approves remote submission.
+
+**Browse without redirecting edits.** In the example, session S2 “Review refund promises” links to A “Service quality” and B “Escalation”. Open Projects beside the canvas heading to see both. Previewing B keeps the S2 canvas, the explicit destination “Service quality” and the draft “Find the cause first. Don’t retrain.” Label project, artifact source and write destination with text. The letters in the table identify this example.
+
+**Find sessions from a project.** A also links to S1 “Define refund promises” and B to S3 “Check escalation rules”. Mark the current session in [linked sessions](../project/README.md#links). Show permitted summaries from other sessions. Choosing a read-only reference previews source and revision in the draft. Sending adds a fixed link to the S2 canvas. Preview the source before switching sessions by choice. “New session” confirms creation with only the selected project linked and starts an empty canvas.
 
 | Intent | Action and feedback | Cancellation or failure |
 | --- | --- | --- |
 | Inspect links from B | Preview B to see S2 and S3. Preview S3’s authorized summary. Backtrack to case 47 in A | Keep the S2 draft, attachments and target A. List updates leave focus in place |
 | Add another project to S2 | Link project searches this workspace and separates existing links. Confirm the named project, session and link-only effect. Refresh both sides | Retry without duplicating the link or changing the target |
 | Save in B | Select B above the composer. Preview which A references can stay and which require removal or fresh access. Confirm to show B | Cancel keeps A. If ambiguous, ask which project to change and offer Compare only |
-| Switch to S1 | Choose Switch session in A’s linked sessions. Check S1 and display its own draft. Keep A’s case only if authorized | Stay in S2 on failure. Leave its draft there. Reconfirm pending targets on return |
-| Unlink A and S2 | Manage links offers Unlink on the named row. Explain that both histories remain and running jobs continue. If A was the target, return to discussion only | Cancel retains links. Reload on failure. Relink if needed. Never retarget B automatically |
+| Switch to S1 | Choose Switch session in A’s linked sessions. Open S1’s canvas and draft and locate the permitted source there | Stay in S2 on failure. Reconfirm pending targets when returning |
+| Unlink A and S2 | Manage links offers Unlink on the named row. Explain that both histories remain and running jobs continue. If the draft targeted A, mark the target as expired | Cancel retains links. Reload on failure. Relink if needed. Never redirect the draft to B |
 | S1 already changed A | Notify S2 that criteria changed. Compare intended edits with the current version and offer to revise it | Keep draft and historical position. Clear restricted previews on revocation. Sent content follows session history rules |
 
 For many projects, collapse unlinked items by default. Support search by name or objective, recent activity ordering, separate archived items and paging. Pin the current session above recent sessions. Show ownership and recent results. A search hit never selects an edit target.
@@ -94,9 +99,31 @@ For many projects, collapse unlinked items by default. Support search by name or
 -----
 
 <a id="entry"></a>
-## Six ways to start and finish
+## Explore by scenario or training method
 
-Keep the DSH composer in an empty conversation. After a session is bound, offer a compact training and evaluation action. Expand to six goal-based options, recent projects and resume. Users can type directly instead. Open existing work from the sidebar or history at the chosen version.
+An empty session keeps the native DSH composer. Type “Check refund promises in support chats” or choose “Explore by scenario” or “Explore by training method” underneath. Both actions remain in the [canvas toolbar](#views) in existing sessions. They open the same plan in the current tab. Switch direction at any point without choosing a skill level.
+
+![New session with direct chat and two exploration options. A refund search previews a transcript and extracted fields, with actions to see methods or preview a draft](discovery.svg)
+
+| Entry | First view | Next choice |
+| --- | --- | --- |
+| Explore by scenario | Search for refunds. Compare inputs and outputs for extracting promises, verifying payments, classifying reasons and finding policies | Select refund extraction to see an input and four fields. Stop with a table or see candidate methods, examples and baselines |
+| Explore by training method | Search for preference or DPO. Review training signals and an example, then see which scenarios could supply that evidence | Select DPO to find matching scenarios. Keep the method alone while investigating available material |
+| Existing plan or result | “Edit plan” opens an editable copy of the selected revision. “Try another method” starts a new plan citing candidate v4 | Choose v4 as a baseline or starting point. Carry over only reusable conditions. Preserve existing results. Cancel restores the source card, zoom and filters |
+
+**Retain choices across both directions.** Search, materials, stage and locks stay in the same plan. A scenario narrows method suggestions. A method changes scenario ranking and explanations of missing inputs. Keep conflicts inspectable. Clearing filters affects the list only. Changing a lock requires confirmation. Offer free entry or code when no candidates match. Report offline sites and access failures separately. See [filtering and recommendations](../capabilities/README.md#discovery).
+
+**Current scope.** The plugin’s [Specify a scenario and method](../../packages/infra/src/client/Playground.tsx) adds preferences for scenario, method, weight updates, base and materials to the chat draft. See the [development plan](../roadmap/README.md#stages) for both exploration actions, combined filters and plan revisions. The figure shows the intended placement in DSH. The [offline prototype in Chinese](../prototype/index.html) keeps both actions at the top for comparison. The conversation, evidence and saved plans use local examples and reset on reload.
+
+### Check three paths in the prototype
+
+1. In the blank session, ask about support refunds and choose to extract only explicit promises. Check the four fields on the right. Compare what the user gets from a single file with what they need for a reusable model.
+2. In the blank session, explore by method, select DPO, view matching scenarios and choose refund promise extraction. Lock the method and select LoRA separately. Check what is missing, preview and save. Bring the revision back to Chat and simulate a change to SFT. Cancel once, then confirm the replacement. Compare methods across revisions and check that LoRA stays selected.
+3. Switch back to refund review, try another method from candidate v4 and select DPO, then evaluation only. Inspect the original candidate, development report and new plan for their sources. Switch sessions twice and check that each canvas and draft survives.
+
+### Six optional stage entries
+
+Expand “Choose what to finish” to indicate a starting point and desired deliverable. Pick any stage or skip all six. Both scenario and method can remain open.
 
 | Entry | Example request | Finish with | Optional continuation |
 | --- | --- | --- | --- |
@@ -107,16 +134,16 @@ Keep the DSH composer in an empty conversation. After a session is bound, offer 
 | Reproduce research | “Reproduce this one entry from table two.” | Configuration, deviations, results and rerun materials | Repeat with another seed or one ablation |
 | Try and deliver | “Try a few inputs on this model, then process the batch.” | Trial, batch, model package or verified private service | Compare, release, roll back or stop |
 
-An entry only prepares an editable draft. Preview appending to unsent text and offer cancel. Resume restores the task view. Selection, planning, submission and deployment are distinct actions. History, browsing and an ambiguous request to continue cannot expand authorization.
+Stage entries only prepare editable drafts. Preview additions to unsent text and offer cancel. Resume restores the task view. History, browsing and an ambiguous request to continue cannot expand authorization.
 
 -----
 
 <a id="start"></a>
-## Conversation and expert controls
+## From conversation to an editable plan
 
-This plan has not run. Users see the agent's interpretation as they speak. They can lock any choice while the agent investigates the rest.
+In “Define refund promises”, the user clarifies the outcome in everyday language, then asks about DPO. The chat card still points to plan revision 1 with supervised fine-tuning (SFT). The sidebar shows an unsaved change to try DPO on that revision. Either entry can reach this point.
 
-![DSH starting concept with a clarification dialogue and editable scenario, method and base](start.svg)
+![Chat distinguishes a promise from a payment. The sidebar lists scenarios for DPO and identifies missing preference pairs for refund extraction. Keep DPO, switch to SFT or evaluate only](start.svg)
 
 ### Start from the desired outcome
 
@@ -125,23 +152,34 @@ Determine the outcome before asking about evidence. The same support message pro
 | Dialogue | Playground change | Reason |
 | --- | --- | --- |
 | User asks about refunds. The agent asks whether to extract promises or verify actual payment | Show both interpretations and their evidence needs | Messages support the first. The second requires payment records |
-| User requests only explicit claims and blanks for omissions. Agent tries “We will refund ¥86 to the original method” | Preview promise, amount, method and status. Keep the missing status blank as agreed. The comparison displays this blank as unconfirmed | One counterexample lets users correct the meaning. Missing evidence cannot imply payment |
+| User requests explicit claims and blanks for omissions. Try “We will refund ¥86 to the original method” | Preview promise, amount, method and status. A blank status belongs to the unconfirmed group | One counterexample lets users correct the meaning. Missing evidence cannot imply payment |
 | Agent asks whether to deliver a file or a reusable model | For a file show samples and columns. For a model check baseline, error limit, independent cases and resources | Different endpoints need different questions |
 
-### Experts can lock a plan
+### Check requirements from a method
 
-Searchable scenario and method controls show selected values, evidence and missing items. Expand [independent choices](../capabilities/README.md#dimensions) for data version, base, method, updates, compute, evaluation and delivery. Copy experiments or import code. Select the conversation model, teacher, student, judge and serving model independently.
+Users can lock DPO first and then choose refund extraction. The independent demonstration set T1 is approved for training and has one acceptable output per input. DPO requires a ranked pair of answers to the same input. Self-test set D7 is excluded from training. Offer three actions beside the missing requirement.
 
-- **Runnable.** “Keep the schema, base and LoRA. Change only the training data.” Preview the diff, including reusable scores and checks to repeat.
-- **Missing input.** DPO with demonstrations alone needs preference pairs for the same input. Offer to prepare pairs, switch to SFT or evaluate only. Keep the original choice until changed.
-- **Goal changed.** “Forecast next month's refund volume.” Reference the source in a new task and show gaps in history. Keep existing runs and comparisons. Avoid ranking across goals.
+| Choice | Effect on the plan |
+| --- | --- |
+| Keep DPO and prepare pairs | Retain the method lock and task. Flag missing material. Check pair sources, permissions and ranking criteria. Training remains blocked |
+| Switch to SFT | Explicitly replace the locked method and recheck T1 inputs and targets. LoRA is a separate [weight update choice](../capabilities/README.md#dimensions). Check the base model, target layers and site support independently |
+| Evaluate only | Keep the question and remove the training action. Inspect comparable predictions and metrics. Deliver the report on its own |
+
+Experts can also specify data revisions, code, base, teacher, student, judge, resources and acceptance criteria. Leave the chat model unchanged. A lock expresses a preference. Capability and permissions still need verification. Switching to “Forecast next month’s refund volume” changes outputs and scoring. Start a separate plan citing the original material.
+
+### Edit the same plan from either side
+
+1. **Preview.** Request a change in chat or select “Edit plan” on the canvas. “Preview changes” lists old and new values, retained choices, missing material and required retests. Cancel preserves the saved revision. If the base revision changes while drafting, retain edits and show differences before confirmation.
+2. **Save in this session only.** “Confirm and save plan” creates a browsable session revision. Show the local plan and reference action near the draft. Saving adds no message, project write or model call. The original message still targets revision 1. Users can propose changes from a historical revision.
+3. **Bring it to chat.** Preview the draft. Confirming an addition preserves text, attachments and explicit project choice. Users can edit or undo. Only sending records the actual request and cited revision in that turn. Preview and confirm any changes the agent suggests.
+4. **Save to a project.** Choose whether to write separately. Recheck [links and destination](#linking), access and revision. A read-only reference requires a new proposal. Actual training requires remote checks and approval. See [native navigation and input](../architecture/README.md#navigation).
 
 -----
 
 <a id="scope"></a>
 ## One request can lead to several tasks
 
-The [support demo](../references/monostate/training/README.md#scenarios) groups routing, answering and escalation in one plan. The [prototype video](../references/monostate/demo/README.md#timeline) shows when the conversation expands into two panes. Combine the two ideas. Show the agent’s interpretation first and let the user select the work to perform.
+The [support scenario](../references/monostate/training/README.md#scenarios) shows triage, replies and escalation in one plan, two jobs training, one queued and a trial entry at delivery. This detail shows choices inside a plan card. Use the [canvas overview](#views) for navigation. Once selected, two independent reports get separate cards. Both link back to the plan.
 
 ![Simulated refund investigation with policy and escalation selected for independent reports](bundle.svg)
 
@@ -158,23 +196,28 @@ For a shared goal, show both per-task findings and the end-to-end decision. A re
 -----
 
 <a id="workspace"></a>
-## Project navigation and runs
+## Canvas layout and live progress
 
-Keep the DSH session list, composer, approvals and background jobs. Use the existing training sidebar as the Playground entry and expand results when needed. The [launch gallery](../references/monostate/README.md#comparisons) shows data, charts and past artifacts together. Offer Overview, Data, Experiments, Evaluation and Models as relevant. Users can enter at any existing result. Expose deployment under Models based on site support and permissions.
+**Overview.** Support pan, zoom, fit all, search, filters and arrangement. Training progress and evaluation for one run can sit side by side. Select a title to focus. Drag handles move cards. Scrolling inside a table leaves the canvas still. Preview an automatic arrangement and allow cancel or undo. Place new artifacts in free space near related ones. Leave manual positions intact. Positions have no execution semantics. List view orders the same cards by message and preserves filters and selection.
 
-| Region | First view | On demand |
+**Selection and following.** Explicit navigation selects the requested revision. Other jobs completing in the background update status and unread counts only. Opt in to following the selected run. Manual panning, inspecting history and entering focus pause following. Offer “View latest” and “Compare” for updates. Messages and citations retain their original revisions. Windows share session content. Manual positions persist per local user and session. Layout conflicts affect arrangement only. Viewport, zoom, selection and following stay window-local.
+
+**Focus.** Show details in the same tab. Keep a return to the canvas, artifact name and revision, source and “Back to chat” in the header. Offer actions applicable to the revision. Label references to other sessions as read-only. Before comparing results, show whether they are comparable and then list matched differences. At small scales retain the title, state and key figures. Focus reveals details.
+
+| Artifact | Card summary | In focus |
 | --- | --- | --- |
-| Fixed heading | Project name and picker, history and more actions | Find projects in the picker, manage links and sessions under more actions, inspect versions, sites and run IDs in history |
-| Overview | Plan, open decisions, recent results and suggested next action | Task dependencies, methods, parameters, alternatives, changes, resources and stop conditions |
+| Plan | Decisions, confirmed constraints and next step | Inspect dependencies, parameters, revision changes and stopping criteria. Preview edits |
 | Data | Version, origin, groups, changes and conflicts | Inspect transformations, sample, reject, revise, export or reference |
 | Experiments | Baseline, hypothesis, actual stage and usage | Select a run, inspect curves, shards, time, retries and stop results |
 | Evaluation | Hard checks, deltas, sample count and comparability issues | Trace a metric to a group and development case, compare evidence and outputs |
 | Models | Current and candidate revisions, origin, verification and scope | Try a new input, compare on matching inputs, run a batch, export or reference in an experiment |
-| Deployments under Models | Serving revision, audience, lifetime and status | Review destination, request release, verify a call, roll back or stop |
+| Service | Served version, audience, expiry and status | Check recipients, request release, confirm invocation, roll back or stop |
 
-### When to open the sidebar
+**Reading results.** On the same 89 examples, suppose the baseline disagrees with the teacher on three labels and the student on eight. Their error rates are 3.4% and 9%. The student is 5.6 percentage points above the baseline and exceeds the 5% limit. Users can inspect self-test errors next. Keep scores separate when the metrics, scope, denominators or limits differ. Agreement with teacher labels cannot establish independent performance. For registered checks, users can ask the agent to inspect holdout data, weight reload and scoring before approving a separate evaluation.
 
-At the first inspectable plan, dataset or job, offer a relevant action beside the message. Refresh the selection in an open Playground without taking focus. Keep the link when users close it. Label historical revisions explicitly.
+### From preparation to delivery
+
+Offer a link with the first inspectable plan, dataset or job. Expand the sidebar on user action. Refresh the run card from actual receipts. Keep queues and failures on separate job cards so users can collect finished results independently.
 
 | Actual state | Main view | Misleading implication to avoid |
 | --- | --- | --- |
@@ -198,20 +241,25 @@ At the first inspectable plan, dataset or job, offer a relevant action beside th
 
 The simulated comparison uses 250 development conversations with four fields each. Version 3 gets 920 fields right and version 4 gets 960. Among 200 unconfirmed refunds, false confirmations rise from one to four, exceeding the agreed limit of one. Keep version 3 and offer the regression report.
 
-![Development comparison concept with higher overall scores, a failed constraint and evidence users can return to chat](review.svg)
+![Case 47 is selected from four false positives. The draft cites this revision and retains its original text and explicit Service quality target](review.svg)
 
-1. **Trace a conclusion.** Open the four errors from the constraint. For case 47 see the single changed field and source span. Expand authorized development cases only. Restrict sealed results to allowed summaries. Quoting source text in chat requires a logged, authorized read.
-2. **Return to chat.** Check examples and preview the draft. Include task version, references and feedback by default. Preserve existing text and allow undo before sending. IDs grant no access. A correction can create a new dataset and cannot rewrite prior scores.
-3. **Try and reuse.** Compare two pinned versions on a fresh input with processing and latency visible. Keep trials separate from acceptance. Batch delivery includes counts, failures and retry results. State base dependencies, thresholds and inference entry for packages. Before serving, identify audience, expiry and rollback.
+1. **Inspect.** Select “Inspect 4 errors” in the [overview](#views) and choose case 47. “We’ll refund ¥86 to the original payment method” establishes amount and method. Only status differs. v3 leaves it blank and v4 marks it paid. Sorting or paging must preserve the identity of case 47 in D7.
+2. **Bring it to the draft.** Select “Add to draft”. Preview “Service quality / Self-test comparison Rev 1 / D7 case 47” without the original message text. The image shows the confirmed reference and the existing “Find the cause first. Don’t retrain.” Users can undo, return to the message or send. The sent message retains a link to the selected revision. If evidence is insufficient, the agent explains what is missing.
+3. **Correct.** Users decide whether to flag this error. Confirmation adds a correction record or dataset revision linked to the source case. Past scores stay fixed. For sealed sets show permitted aggregates only and offer similar development cases.
+4. **Try.** Enter new text in “Candidate v4”, then preview the trial. Check v3 and v4, input destination and execution scope. After authorized execution the trial card compares inputs, output differences and latency. Cite a field in the same conversation or export just the record. Trials do not affect self-test scores.
+5. **Deliver.** Batch results list totals, failures and retries. Model packages specify the base, threshold and inference entry. Publishing requires explicit audience, expiry and withdrawal terms. Mark verification successful only after confirming the served revision and invocation receipt.
 
 -----
 
 <a id="quality"></a>
 ## Visual and interaction checks
 
-The four mockups illustrate wide light layouts. Verify these states in the running DSH UI during implementation.
+The five mockups illustrate wide light layouts. Verify these states in the running DSH UI during implementation.
+
+- **Check both selection orders.** In a new session select refund extraction and then DPO. On an existing canvas lock DPO first and then choose the scenario. Identical material, goals, site and locks should yield identical explanations. Allow cancel before switching to SFT. D7 remains excluded from training. Saving adds no message or job. Only sending produces a link from the message.
 
 - **Comparison and hierarchy.** Prioritize decision, evidence and action. Reveal diagnostics on demand. Match units, axes and denominators. Distinguish percentages from percentage points. Use matrices, field diffs, rankings, timelines or forecast cutoffs as appropriate. Provide equivalent text and tables.
-- **Width and access.** Reuse DSH themes, typography, spacing, icons and focus. Stack versions by field in a narrow pane. Restore focus and drafts. Support keyboard selection, expansion and dismissal. Pair risk icons with text. Check light, dark, zoom and long labels.
-- **Waiting and exceptions.** Distinguish initial loading, no results, failure, denied access, offline, stopping and changed version. Offer recovery. Keep still-authorized stale results with timestamps after refresh failure. Request one page at a time. Ignore stale responses from previous tasks.
-- **Verification.** Exercise the six starts in bound sessions, empty projects, historical projects and reopened sessions. In S2, inspect B and return to case 47 in A. Confirm that the write target stays A and the draft survives. Check that enlarging, collapsing and reopening the sidebar send and submit nothing. Verify that hiding the pane releases subscriptions. Verify model-visible content with recorded sessions, layout and drafts in the browser and actual execution with Infra receipts.
+- **Width and access.** Reuse DSH themes, type, focus and icons. Narrow screens use native full screen with a one-column list and vertically aligned field comparisons. Citing reveals and focuses the original composer. Keyboard users can select, expand, inspect, cite, cancel, return and reorder without dragging. Include text for states and announce significant changes only. Check both themes, high zoom and long fields.
+- **Waiting and failure.** Distinguish initial load, no results, query failure, denied access, offline state, stopping, stale revisions and missing sources. Explain recovery. On refresh failure keep permitted results with timestamps. Fetch only the current page of long lists. Ignore stale responses.
+- **Exercise both directions.** Open training and evaluation from one reply and confirm two distinct targets. Select case 47, filter, cite, undo, add again and send. Reopen the cited revision and return to its message. After revision 2 and a restart, the earlier reference still opens revision 1. On lost access, avoid exposing data, substituting revisions or selecting an adjacent turn.
+- **Check session isolation.** Test the six entries with zero, one and multiple links. Preview B in S2 and return to A with the draft destination intact. After switching to S1, a job finishing in S2 leaves focus alone. Rearrange in a second window and check independent zoom and selection. Closing and reopening submit no jobs. Use session snapshots for model inputs, browser checks for layout and focus, and Infra receipts for execution.

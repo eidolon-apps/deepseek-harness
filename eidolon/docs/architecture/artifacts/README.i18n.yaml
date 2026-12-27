@@ -1,0 +1,34 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write eidolon/docs/architecture/artifacts/README.md
+/artifact-navigation-and-session-recovery:
+  en: 0d9bf45f4a0101f0
+  zh: ad7580af905f19b0
+/artifact-navigation-and-session-recovery/summary:
+  en: f764fa0339767f6a
+  zh: 068a22cabf9d2675
+/artifact-navigation-and-session-recovery/table-of-contents:
+  en: a56c18eca4358d2f
+  zh: 92e179ba31fab6ef
+/artifact-navigation-and-session-recovery/addressing-an-artifact:
+  en: 9727b51e40c9d347
+  zh: a389dcc63af60cc7
+/artifact-navigation-and-session-recovery/placing-a-result-in-chat:
+  en: 0e376ca404e1e10f
+  zh: 9754b35df4401e44
+/artifact-navigation-and-session-recovery/restoring-a-canvas:
+  en: 11ef7a1aa7830fa7
+  zh: 095e03e01771914d
+/artifact-navigation-and-session-recovery/reusing-dsh-and-the-training-tab:
+  en: 8527c2745f458924
+  zh: e270e5488f91a3fa
+/artifact-navigation-and-session-recovery/navigation-and-drafts:
+  en: b9a9542d721dce16
+  zh: 8bdf348b4e334d7d
+/artifact-navigation-and-session-recovery/background-progress-and-interruptions:
+  en: 3416a4ef68c10d82
+  zh: 999ba83ae54eec15
+/artifact-navigation-and-session-recovery/acceptance-criteria:
+  en: a33563da0d6e7df6
+  zh: 7b971115cbbccad7
