@@ -32,7 +32,10 @@ class AccessFailure extends HarnessError {
   constructor(readonly state: PlaygroundFailure['state']) { super('Cannot access this project.', 'PROJECT_ACCESS_FAILED') }
 }
 
-function failure(error: unknown): PlaygroundFailure {
+/** @param error - a failed request, possibly carrying local diagnostic details.
+ * @returns the sanitized state visible to the client.
+ */
+export function failure(error: unknown): PlaygroundFailure {
   if (error instanceof AccessFailure) return { state: error.state }
   if (error instanceof HarnessError) {
     if (error.code === 'PROJECT_CONFLICT') return { state: 'conflict' }
@@ -58,16 +61,35 @@ function workspace(ctx: Context, sessionId: SessionId, signal: AbortSignal, expe
   return current
 }
 
-async function exists(ctx: Context, id: SessionId, signal: AbortSignal): Promise<boolean> {
-  if (ctx.sessions.get(id)?.id === id) return true
+async function sessionHeader(ctx: Context, id: SessionId, signal: AbortSignal) {
+  const session = ctx.sessions.get(id)
+  if (session?.id === id) return session.header
   const stored = await ctx.get('sessionPersistence')?.stat(id, { signal })
-  return stored?.header.id === id && stored.formatStatus !== 'migration-required'
+  if (stored?.header.id !== id || stored.formatStatus === 'migration-required') throw new AccessFailure('unavailable')
+  return stored.header
 }
 
 async function verified(ctx: Context, id: SessionId, signal: AbortSignal, write = false): Promise<Workspace> {
   const current = workspace(ctx, id, signal, undefined, write)
-  if (!await exists(ctx, id, signal)) throw new AccessFailure('unavailable')
+  await sessionHeader(ctx, id, signal)
   return workspace(ctx, id, signal, current.id, write)
+}
+
+/** @param ctx - invoking owner. @param id - requested main Session. @param signal - request lifetime.
+ * @param write - reject archived Sessions on writes, retain read access otherwise.
+ * @returns the verified store and checks to repeat within and after its write queue.
+ */
+export async function boardAccess(ctx: Context, id: SessionId, signal: AbortSignal, write = false) {
+  const current = workspace(ctx, id, signal, undefined, write)
+  const header = await sessionHeader(ctx, id, signal)
+  if (!header || header.origin === 'subagent' || header.origin === 'side') throw new AccessFailure('forbidden')
+  const store = projectStore(ctx)
+  const checkAccess = () => {
+    workspace(ctx, id, signal, current.id, write)
+    if (projectStore(ctx) !== store) throw new AccessFailure('unavailable')
+  }
+  checkAccess()
+  return { store, workspaceId: current.id, checkAccess }
 }
 
 function selected(ctx: Context, owner: Workspace, id: PlaygroundProjectId, commitId?: string): ProjectSnapshot {

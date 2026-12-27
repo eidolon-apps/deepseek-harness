@@ -60,7 +60,8 @@ async function fixture() {
       async publish(entries) {
         const changes = { projectId, revision: base.revision, sessionId: owner, entries, operationId: randomUUID() }
         const receipts = entries.every(e => e.kind === 'submitted' || e.kind === 'end')
-        return (receipts ? await store.publishReceipt(changes) : await store.publish(changes)).revision
+        if (receipts) return store.publishReceipt(changes)
+        return store.publish(changes)
       },
     })
   }

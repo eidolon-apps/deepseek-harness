@@ -1,0 +1,40 @@
+.dock,
+.actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  min-width: 0;
+}
+
+.dock {
+  padding: 6px 16px;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.dock button,
+.actions button {
+  max-width: 100%;
+  min-width: 0;
+}
+
+.name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.warning {
+  color: var(--dsw-alias-state-warn-label);
+  overflow-wrap: anywhere;
+}
+
+.version {
+  color: var(--dsw-alias-label-secondary);
+  font-variant-numeric: tabular-nums;
+  font-weight: 400;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}

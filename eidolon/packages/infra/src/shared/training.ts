@@ -156,6 +156,8 @@ export interface EidolonTrainingTarget {
   readonly runId?: string
   readonly plan?: true
   readonly itemId?: EidolonWorkId
+  /** Client navigation only. All sections read the same authorized version. */
+  readonly focus?: 'overview' | 'data' | 'experiments' | 'evaluation' | 'models'
 }
 
 /** An unqualified request opens the current project. Historical selections require its exact projectId. */
@@ -286,3 +288,7 @@ export type EidolonTrainingErrors =
     readonly offset: number
     readonly rows: readonly EidolonTrainingErrorRow[]
   }
+
+export type { ArtifactPage } from './artifacts.ts'
+export type { BoardSnapshot, ExplorationResult, LayoutInput, LayoutResult, ProposalInput, ProposalResult } from './board.ts'
+export type { Exploration } from './exploration.ts'

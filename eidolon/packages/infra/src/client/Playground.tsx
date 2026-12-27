@@ -1,11 +1,14 @@
 /** Session hero and Playground share six optional, editable starting points. */
-import { useId, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import {
   Button, FailureNotice, IconChevronDownOutlineRegular, IconChevronRightOutlineRegular, IconCodeOutlineRegular,
   IconCompareSplitOutlineRegular, IconFolderOpenOutlineRegular, IconGaugeOutlineRegular, IconLayersOutlineRegular,
   IconListPenOutlineRegular, IconPlayOutlineRegular, Menu, Modal,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
+import type { ExplorationAction, ExplorationEdit } from './exploration-draft.ts'
+import type { ExplorationAxis } from '../shared/exploration-catalog.ts'
+import { ExplorationDialog } from './Exploration.tsx'
 import type { PrepareDraft } from './draft.ts'
 import type { NS } from './locales.ts'
 import css from './TrainingTab.module.css'
@@ -23,7 +26,7 @@ const intents = [
 ] as const
 
 /** Browser-only edits available in a bound hero. */
-export interface HeroActions {
+export interface HeroActions extends ExplorationAction {
   prepareDraft: PrepareDraft
   openWorkspace(): void
 }
@@ -35,8 +38,8 @@ type HeroProps = PropsRuntime<'conversation.hero.options'> & Copy & InjectFace<H
  * @param props - Session-bound draft and sidebar actions.
  * @returns the optional starter, without an eager project read.
  */
-export function TrainingHero({ t, prepareDraft, openWorkspace }: HeroProps) {
-  return <StartMenu t={t} prepareDraft={prepareDraft} openWorkspace={openWorkspace} />
+export function TrainingHero({ sessionId, t, prepareDraft, beginExploration, openWorkspace }: HeroProps) {
+  return <StartMenu key={sessionId} t={t} prepareDraft={prepareDraft} beginExploration={beginExploration} openWorkspace={openWorkspace} />
 }
 
 /**
@@ -44,19 +47,25 @@ export function TrainingHero({ t, prepareDraft, openWorkspace }: HeroProps) {
  * @param props - the hero alone supplies a link to the workspace.
  * @returns a keyboard-accessible action menu and any required draft review.
  */
-export function StartMenu({ t, prepareDraft, openWorkspace }: StartProps & { openWorkspace?: () => void }) {
+export function StartMenu({ t, prepareDraft, openWorkspace, beginExploration }:
+  StartProps & Partial<ExplorationAction> & { openWorkspace?: () => void }) {
   const [open, show] = useState(false)
   const anchor = useRef<HTMLButtonElement>(null)
-  const [draft, report] = useState<Draft>()
+  const { explore, dialog, draft, report } = useExplorer(t, prepareDraft, beginExploration)
   const rows = intents.map(([id, , , Icon]) => ({ id, label: t(id), icon: <Icon size={14} /> }))
+  const entries = openWorkspace ? [
+    { id: 'scenario', label: t('exploreScenario'), icon: <IconLayersOutlineRegular size={14} /> },
+    { id: 'method', label: t('exploreMethod'), icon: <IconGaugeOutlineRegular size={14} /> },
+  ] : []
   return <>
     <Menu portal autoFocus open={open} onClose={() => { show(false) }}
-      items={rows} footer={openWorkspace ? [
+      items={[...entries, ...rows]} footer={openWorkspace ? [
         { id: 'workspace', label: t('openPlayground'), icon: <IconFolderOpenOutlineRegular size={14} /> },
       ] : []}
       onSelect={id => {
         show(false)
         if (id === 'workspace') return openWorkspace?.()
+        if (id === 'scenario' || id === 'method') return explore(id)
         const intent = intents.find(([key]) => key === id)
         if (!intent) return
         const outcome = prepareDraft(t(intent[2]))
@@ -67,6 +76,7 @@ export function StartMenu({ t, prepareDraft, openWorkspace }: StartProps & { ope
         icon={<IconGaugeOutlineRegular size={16} />} onClick={() => { show(!open) }}>
         {t(openWorkspace ? 'start' : 'newGoal')}<IconChevronDownOutlineRegular size={14} />
       </Button>} />
+    {dialog}
     <DraftReview t={t} draft={draft} report={report} inHero={!!openWorkspace} />
   </>
 }
@@ -90,29 +100,36 @@ export function DraftReview({ t, draft, report, inHero }: Copy & {
     if (draft === 'draftBlocked' || draft === 'targetConflict' || draft === 'targetOnly') return <FailureNotice message={t(draft)} />
     return <div role="status" className={css.label}>{t(draft)}</div>
   }
+  const description = draft.sourceTitle ? t('quoteSource', { title: draft.sourceTitle })
+    : draft.destination ? t('destinationHint', { title: draft.destination }) : t('appendHint')
   return <Modal open title={t(draft.replacing ? 'replaceTarget' : 'draftPreview')}
-    description={draft.destination ? t('destinationHint', { title: draft.destination }) : t('appendHint')} closeLabel={t('cancel')} onClose={cancel}
+    description={description} closeLabel={t('cancel')} onClose={cancel}
     footer={<>
       <Button data-modal-autofocus onClick={cancel}>{t('cancel')}</Button>
       <Button variant="primary" onClick={() => { report(draft.confirm()) }}>{t(draft.replacing ? 'replaceTarget' : draft.destination ? 'chooseTarget' : 'append')}</Button>
     </>}>
     {draft.prompt && <div className={css.prompt}>{draft.prompt}</div>}
-    {draft.marker && <details className={css.details}>
-      <summary>{t('referenceDetails')}</summary>
-      <div className={css.prompt}>{draft.marker}</div>
+    {(draft.marker || draft.quoteDetails) && <details className={css.details}>
+      <summary>{t(draft.marker ? 'referenceDetails' : 'quoteDetails')}</summary>
+      <div className={css.prompt}>{draft.marker ?? draft.quoteDetails}</div>
     </details>}
   </Modal>
 }
+
+/** A starter mirrors project selection in the composer, independent of sidebar navigation. */
+export type StarterHint = 'defaultHint' | 'chooseHint' | 'selectedHint' | 'switchHint'
 
 /**
  * Explain the outcome of each starting point on an empty project.
  * @param props - the same local edit as the hero.
  * @returns six choices with no implicit method or model.
  */
-export function Starters({ t, prepareDraft }: StartProps) {
+export function Starters({ t, prepareDraft, hint = 'emptyHint' }: StartProps & {
+  hint?: 'discussHint' | 'emptyHint' | StarterHint
+}) {
   const [draft, report] = useState<Draft>()
   return <section className={css.group}>
-    <div className={css.label}>{t('emptyHint')}</div>
+    <div className={css.label}>{t(hint)}</div>
     <div className={css.choices}>
       {intents.map(([key, hint, prompt, Icon]) => <Button key={key} className={css.choice}
         onClick={() => { report(prepareDraft(t(prompt))) }}>
@@ -128,43 +145,39 @@ export function Starters({ t, prepareDraft }: StartProps) {
   </section>
 }
 
-const fields = [
-  ['scenario', ['extraction', 'classification', 'retrieval', 'generation', 'forecast', 'audio', 'vision', 'decision']],
-  ['method', ['rules', 'retrievalPrompt', 'sft', 'dpo', 'distillation']],
-  ['updates', ['full', 'lora', 'qlora']],
-  ['baseModel', []],
-  ['materials', []],
-] as const
+function useExplorer(t: Copy['t'], prepareDraft: PrepareDraft, begin: ExplorationAction['beginExploration'] | undefined) {
+  const [active, show] = useState<{ axis: ExplorationAxis; edit: ExplorationEdit }>()
+  const [draft, report] = useState<Draft>()
+  const explore = (axis: ExplorationAxis) => {
+    const edit = begin?.()
+    if (edit) show({ axis, edit })
+    else report('draftBlocked')
+  }
+  const close = () => { show(undefined) }
+  const dialog = active && <ExplorationDialog initial={active.axis} previous={active.edit.previous} t={t} close={close}
+    append={(choices, text) => {
+      close()
+      report(active.edit.append(choices, text, prepareDraft))
+    }} />
+  return { dialog, explore, draft, report }
+}
 
 /**
- * Let users add constraints in their own terms. Suggestions do not assert site capabilities.
- * @param props - optional constraints belong only to the local message draft.
- * @returns a collapsed set of editable preferences.
+ * @param props - the sidebar’s draft command and translated labels.
+ * @returns both entry points to the same conversation preferences.
  */
-export function Preferences({ t, prepareDraft }: StartProps) {
-  const id = useId()
-  const [values, edit] = useState<Partial<Record<typeof fields[number][0], string>>>({})
-  const [draft, report] = useState<Draft>()
-  const lines = fields.flatMap(([key]) => {
-    const value = values[key]?.trim()
-    return value ? [t('preference', { label: t(key), value })] : []
-  })
-  return <details className={css.details}>
-    <summary>{t('preferences')}</summary>
-    <div className={css.form}>
-      <div className={css.label}>{t('preferenceHint')}</div>
-      {fields.map(([key, suggestions]) => <label key={key} className={css.editor}>
-        {t(key)}
-        <input value={values[key] ?? ''} list={suggestions.length ? id + key : undefined} autoComplete="off"
-          placeholder={t(suggestions.length ? 'searchOrType' : 'optional')}
-          onChange={event => { edit({ ...values, [key]: event.currentTarget.value }); report(undefined) }} />
-        {suggestions.length > 0 && <datalist id={id + key}>
-          {suggestions.map(name => <option key={name} value={t(name)} />)}
-        </datalist>}
-      </label>)}
-      <div><Button size="sm" variant="outline" disabled={!lines.length}
-        onClick={() => { report(prepareDraft([t('preferencePrompt'), ...lines].join('\n'))) }}>{t('addPreferences')}</Button></div>
-      <DraftReview t={t} draft={draft} report={report} />
+export function Preferences({ t, prepareDraft, beginExploration }: StartProps & ExplorationAction) {
+  const { explore, dialog, draft, report } = useExplorer(t, prepareDraft, beginExploration)
+  return <section className={css.group} aria-label={t('preferences')}>
+    <div className={css.actions}>
+      <Button size="sm" variant="outline" aria-haspopup="dialog" onClick={() => { explore('scenario') }}>
+        {t('exploreScenario')}
+      </Button>
+      <Button size="sm" variant="outline" aria-haspopup="dialog" onClick={() => { explore('method') }}>
+        {t('exploreMethod')}
+      </Button>
     </div>
-  </details>
+    {dialog}
+    <DraftReview t={t} draft={draft} report={report} />
+  </section>
 }

@@ -1,4 +1,4 @@
-/** Replay a stale project edit or the teacher approval flow in an isolated SDK profile. */
+/** Replay per-message project choices or the teacher approval flow in an isolated SDK profile. */
 import assert from 'node:assert/strict'
 import { existsSync, mkdtempDisposableSync, readFileSync, readdirSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -24,6 +24,25 @@ const setup = { ...options, env: { ...options.env, EIDOLON_LIVE_STEP: step, EIDO
 const sessions = ['eidolon-first', 'eidolon-shared', 'eidolon-third']
 const [first, second] = sessions
 
+/** Match the composer’s ordinary text and exercise the Host even when a tool claims a valid but unsent target. */
+function projectTurns(projectId) {
+  const target = projectRevision => ({ projectId, projectRevision })
+  const message = (revision, question) => `${question}\n\n项目仅用于定位，远程任务需单独确认。\nprojectId=${projectId} projectRevision=${revision}`
+  const edit = { revision: 1, goal: '核对所有投诉' }
+  return [
+    {
+      id: 'save-scope', tool: 'train_plan', prompt: message(2, '写转人工标准。'),
+      args: {
+        ...target(2), revision: 0, goal: '核对客服记录', selectedIds: ['handover'],
+        items: [{ id: 'handover', title: '转人工', question: '是否需要转人工？', unit: '会话', criteria: '客户主动要求时转人工', deliverable: 'standard' }],
+      },
+    },
+    { id: 'read-scope', tool: 'train_plan', prompt: message(3, '再帮我核对一下刚才的标准。'), args: target(3) },
+    { id: 'discussion', tool: 'train_plan', prompt: '只讨论，不改项目。扩大范围有什么影响？', args: { ...target(3), ...edit } },
+    { id: 'stale-scope', tool: 'train_plan', prompt: message(2, '再把范围扩到所有投诉。'), args: { ...target(2), ...edit } },
+  ]
+}
+
 async function gateway(action, projects) {
   await using harness = new DeepSeekHarness(setup)
   const handles = []
@@ -36,7 +55,9 @@ async function gateway(action, projects) {
   writeFileSync(step, JSON.stringify({ id, playground: { action, sessions, ...projects } }))
   const result = await handles[1].run(id)
   assert.equal(result.sessionId, second)
-  return JSON.parse(result.finalResponse)
+  const response = JSON.parse(result.finalResponse)
+  assert.equal(response.failure, undefined, `Project fixture ${action} failed: ${response.failure}`)
+  return response
 }
 
 const projects = await gateway('prepare')
@@ -46,8 +67,8 @@ const [name] = sessionFixtureNames(readdirSync(folder))
 const expected = read(join(folder, name))
 assertSessionFixtureVersion(name, expected)
 const bound = expected.replaceAll('{{project:1}}', a)
-const turns = recordedTurns(bound)
-assert.equal(turns.length, teacher ? 8 : 2)
+const turns = teacher ? recordedTurns(bound) : projectTurns(a)
+assert.equal(turns.length, teacher ? 8 : 4)
 const review = teacher ? teacherReview(cwd, a, turns[0].args.teacher) : undefined
 if (!recording) writeFileSync(replay, bound)
 {
@@ -63,7 +84,7 @@ if (!recording) writeFileSync(replay, bound)
     assert.equal(result.finalResponse, 'OK')
   }
 }
-const result = await gateway('read', projects)
+const result = await gateway('read', { ...projects, checkFirstSession: true })
 assert(!existsSync(join(cwd, '.eidolon')))
 assert(!existsSync(join(home, 'eidolon-train')))
 const files = latestPersistedSessionPaths(readdirSync(join(home, 'sessions'), { recursive: true }))
@@ -73,16 +94,35 @@ const version = assertPersistedSessionVersion(basename(path), raw)
 const results = rows(raw).filter(row => row.type === 'tool/result')
 assert.equal(results.length, turns.length)
 assert.equal(results[0].data.meta.eidolonTraining.projectId, a)
+const events = rows(raw).slice(1)
+const positions = events.flatMap(({ type, data }, resultSeq) => {
+  if (type !== 'tool/result' || data.message.isError) return []
+  const { eidolonTraining: target, eidolonArtifacts: { format, kinds, commitId } } = data.meta
+  assert.equal(format, 1)
+  assert(!JSON.stringify(data.message.content).includes(commitId))
+  const callId = data.message.source.callId
+  const turnSeq = events.findIndex(row => row.type === 'turn/start' && row.data.turn === data.turn)
+  const callSeq = events.findIndex(row => row.type === 'tool/call' && row.data.callId === callId && row.data.turn === data.turn)
+  assert(turnSeq >= 0 && turnSeq < callSeq && callSeq < resultSeq)
+  return [{ turnSeq, callSeq, resultSeq, callId, commitId, kinds, target }]
+})
+assert.deepEqual(result.positions, positions.toReversed())
 if (review) {
+  assert.deepEqual(positions[0].kinds, ['brief', 'data'])
   review.check(result, results.map(row => row.data), read(calls))
 } else {
+  const title = rows(raw).find(row => row.type === 'session/title').data.title
+  assert(title.startsWith('写转人工标准。') && !title.includes('projectId'))
   assert.equal(result.revision, 3)
   assert.equal(result.history.length, 2)
   assert.equal(result.snapshot.plan.revision, 1)
   assert.equal(result.snapshot.plan.goal, '核对客服记录')
   assert(!existsSync(calls))
-  assert.equal(results[1].data.message.isError, true)
-  assert.match(results[1].data.message.content[0].text, /current projectId and projectRevision/u)
+  assert.equal(results[1].data.meta.eidolonTraining.projectId, a)
+  for (const rejected of results.slice(2)) {
+    assert.equal(rejected.data.message.isError, true)
+    assert.match(rejected.data.message.content[0].text, /refresh the project above the chat input/u)
+  }
 }
 assert(!raw.includes(b))
 const actual = raw.replaceAll(a, '{{project:1}}')
@@ -96,4 +136,4 @@ if (recording) {
 }
 console.log(recording ? 'Recorded' : 'Replayed', teacher
   ? 'teacher review decisions, a denied training request and a restart. No compute requested.'
-  : 'one project edit and a stale revision across three Sessions. Second project unchanged.')
+  : 'an edit and a follow-up, then rejected untargeted and stale edits. Second project unchanged.')

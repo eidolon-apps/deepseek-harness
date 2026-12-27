@@ -8,7 +8,7 @@ import type { RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
 import type {
   LegacyPreview, LegacySelection, PlaygroundHistory, PlaygroundManagement, PlaygroundProject, PlaygroundProjects, ReviewExamples, ReviewExamplesInput,
 } from '../shared/training.ts'
-import { currentBinding } from './feedback.ts'
+import { currentBinding } from './binding.ts'
 import { isProjectId } from '../shared/project-target.ts'
 
 type Remote = Context['remote']['eidolonTraining']
@@ -155,6 +155,12 @@ export type WorkspaceDirectory = Extract<PlaygroundProjects, { state: 'ready' }>
 export function currentDirectory(ctx: Context, sessionId: SessionId): WorkspaceDirectory | undefined {
   const { status, value } = ctx.resources.source(directoryAddress(sessionId)).getSnapshot()
   if (status === 'live' && value && typeof value === 'object' && 'projects' in value) return value as WorkspaceDirectory
+}
+
+/** @returns whether the chat may still use this exact project revision for the current message. */
+export function writable(ctx: Context, sessionId: SessionId, project: Pick<PlaygroundProject, 'projectId' | 'revision'>): boolean {
+  return currentDirectory(ctx, sessionId)?.projects.some(row => row.projectId === project.projectId
+    && row.revision === project.revision && !row.archived && row.linkedSessionIds.includes(sessionId)) === true
 }
 
 /** Only confirmed changes and explicit Session navigation leave the project browser. */

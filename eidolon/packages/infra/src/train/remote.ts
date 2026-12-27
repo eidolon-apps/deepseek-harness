@@ -1,6 +1,5 @@
 /** Owner-only project management, published history and legacy Session directory reads. */
 
-import { isDeepStrictEqual } from 'node:util'
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-api-remote-access'
 import type {} from '@deepseek-ai/dsh-session-persistence'
@@ -14,10 +13,13 @@ import type {
 import { isProjectId } from '../shared/project-target.ts'
 import { localDirectory } from './session-directory.ts'
 import { directoryFor, legacyProject, preview, projectHistory, reviewExamples } from './project-access.ts'
+import { watchWorkspace } from './projects/watch.ts'
 import { Project } from './record.ts'
 import type { Reports } from './reports.ts'
 import type { Runs } from './runs.ts'
 import { readSelfTestErrors, readTrainingView } from './view.ts'
+
+export { EidolonBoard } from './projects/board-remote.ts'
 
 declare module '@deepseek-ai/cordis' {
   interface Context {
@@ -80,29 +82,7 @@ export class EidolonTraining extends TypertRemoteService {
     const peer = this.ctx.invocation?.peer
     if (peer?.principal.kind !== 'owner') { yield { state: 'forbidden' }; return }
     const lifetime = AbortSignal.any([signal, peer.signal, this.lifetime.signal])
-    let wake = Promise.withResolvers<void>()
-    const changed = () => { wake.resolve() }
-    const projects = this.ctx.on('eidolon/projects-changed', changed)
-    const workspace = this.ctx.on('domain/changed', event => {
-      if (event.domain === 'workspace' && (event.table === 'workspaces' || event.table === '')) changed()
-    })
-    lifetime.addEventListener('abort', changed, { once: true })
-    try {
-      let previous: PlaygroundProjects | undefined
-      while (!lifetime.aborted) {
-        const next = await directoryFor(this.ctx, input.sessionId, lifetime)
-        if (lifetime.aborted) return
-        if (!isDeepStrictEqual(next, previous)) yield next
-        if (next.state === 'forbidden') return
-        previous = next
-        await wake.promise
-        wake = Promise.withResolvers<void>()
-      }
-    } finally {
-      lifetime.removeEventListener('abort', changed)
-      projects()
-      workspace()
-    }
+    yield* watchWorkspace(this.ctx, lifetime, () => directoryFor(this.ctx, input.sessionId, lifetime))
   }
 
   /**

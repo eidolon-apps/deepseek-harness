@@ -83,12 +83,12 @@ In a workspace, Playground uses DSH Storage Domain and native SQLite for project
 <a id="proposals"></a>
 ## Manually saved session proposals
 
-**Proposed addition.** The [native draft](../../../../packages/client/ui-conversation/src/client/contract/views.ts) changes as the user edits. The [session projection](../artifacts/README.md#projection) can recover only results and references actually in the log. Users can save an [exploration proposal](../exploration/README.md#editing) on the canvas and decide later whether to send it to the model. Open a separate session proposal domain under the isolated SQLite backend and the [project service](../../../packages/infra/src/train/projects/index.ts) writer lock. Reuse native validation, logical tables and shutdown. Saving requires no new workspace, synthetic message, layout change or project creation.
+**Local proposal domain.** Users can change [composer drafts](../../../../packages/client/ui-conversation/src/client/contract/views.ts) at any time. [Session projection](../artifacts/README.md#projection) recovers actual results and references from the log. The [project service](../../../packages/infra/src/train/projects/index.ts) opens a [proposal domain](../../../packages/infra/src/train/projects/board.ts) in its isolation group under the existing SQLite writer lock. [Owner operations](../../../packages/infra/src/train/projects/board-remote.ts) can save a choice revision for a main session in a workspace without a project. Saving creates no conversation, placement or training record. Web draft actions do not invoke this save.
 
-| Proposed logical record | Contents and responsibility |
+| Logical record | Contents and responsibility |
 | --- | --- |
 | Proposal head | Address by primary session and proposal ID within the Host. Keep the current revision and published version key. Check session access and share with authorized windows for this session. Store window state and personal layout separately |
-| Proposal version | Append a unique key, session, proposal ID, parent version key, operation ID, request digest, confirmed constraints and locks, source versions and optional actual message address. For existing tool outputs, site assets and published decisions, keep pinned references and user edits only. Exclude logs, samples and grants |
+| Proposal version | Separate key, session, proposal ID, predecessor, operation ID, request digest, confirmed choices and locks, optional source project and commit, and save time. Append only. Recover message locations separately from the session. Exclude execution authority and material copies |
 
 **Saving and recovery.** Inside the shared write queue, verify the owner, current primary session, expected proposal revision, source access and operation digest. Reuse [single-row publication](#publish). Save an immutable version before publishing the head. Expose only reachable versions. Return an existing version for a repeated operation with the same request. Reject reuse with a different request. Preserve edits and show differences on conflict. On an unknown outcome, inspect the operation and head before retrying. Invalidate authorized views only on publication. A manual save leaves project revisions and model context unchanged.
 
@@ -97,7 +97,7 @@ In a workspace, Playground uses DSH Storage Domain and native SQLite for project
 <a id="layout"></a>
 ## Separating layout and business data
 
-**Proposed personal layout.** Native [sidebar persistence](../../../../packages/client/ui-sidebar-right/src/client/persistence.ts) owns tabs and panes. Save manual placement as a preference for one local owner and primary session within the Host. Keep the initial owner-only restriction and resolve identity on the Host. Use automatic layout without writing another user's preferences when unbound, read-only or unable to verify ownership.
+**Personal layout.** Native [sidebar persistence](../../../../packages/client/ui-sidebar-right/src/client/persistence.ts) owns tabs and panes. The layout domain separates main sessions of the single local owner. The Host verifies ownership. A placement is only an arrangement preference. It cannot discover, read or authorize an Artifact. The table separates Host storage of manual placements from planned canvas behavior.
 
 | State | Storage and updates |
 | --- | --- |

@@ -11,12 +11,14 @@ import type {} from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
 import trainingRemote from '@eidolon-apps/dsh-infra/remote'
 import { ErrorPages, feedbackFor } from './feedback.ts'
 import { draftFor } from './draft.ts'
+import { ExplorationDrafts } from './exploration-draft.ts'
+import { ProjectDefaults } from './defaults.ts'
 import { TrainingHero, type HeroActions } from './Playground.tsx'
 import { TrainingAction, trainingTurn, type TrainingActionInjected } from './TrainingAction.tsx'
 import { TrainingTab, TrainingTitle, type TrainingInjected } from './TrainingTab.tsx'
 import { en, NS, zh } from './locales.ts'
 import { projectRule, projectSource, SentProject, SOURCE } from './ProjectReference.tsx'
-import { ProjectDock } from './ProjectBrowser.tsx'
+import { ProjectDock } from './ProjectDock.tsx'
 import { ProjectDirectory, ProjectHistory, ReviewSamples, projectsFor } from './projects.ts'
 import { TrainingResources } from './resource.ts'
 
@@ -71,7 +73,7 @@ function followTraining(ctx: Context): void {
       return
     }
     ui ??= ctx.inject([
-      'remote', 'remote:eidolonTraining', 'resources', 'slots', 'locale', 'uiSession', 'sessions', 'sidebarRightTabs', 'sidebarRight', 'uiWorkspace', 'inputTriggers',
+      'remote', 'remote:eidolonTraining', 'resources', 'slots', 'locale', 'uiSession', 'sessions', 'sidebarRightTabs', 'sidebarRight', 'uiWorkspace', 'inputTriggers', 'uiConversation',
     ], scope => { register(scope, connection) })
   }
   const refresh = () => { void check().catch((error: unknown) => { ctx.logger.warn(error) }) }
@@ -85,6 +87,9 @@ function followTraining(ctx: Context): void {
 
 function register(ctx: Context, connection: ConnectionHandle): void {
   const source = new TrainingResources(ctx.remote.eidolonTraining, connection.generation)
+  const defaults = new ProjectDefaults(ctx)
+  const exploration = new ExplorationDrafts(ctx, connection.generation)
+  ctx.effect(() => defaults.register(), 'eidolon: single linked project')
   const directory = new ProjectDirectory(ctx.remote.eidolonTraining, connection.generation)
   ctx.effect(() => ctx.resources.register(directory), 'eidolon: project directory')
   ctx.effect(() => ctx.resources.register(new ProjectHistory(ctx.remote.eidolonTraining)), 'eidolon: project history')
@@ -106,8 +111,10 @@ function register(ctx: Context, connection: ConnectionHandle): void {
       ...projectsFor(ctx, sessionId, directory),
       refresh: address => { source.refresh(address) },
       retryPage: address => { pages.retry(address) },
-      appendFeedback: feedbackFor(ctx, sessionId, connection.generation),
-      prepareDraft: draftFor(ctx, sessionId, connection.generation),
+      autoTarget: defaults.available,
+      appendFeedback: feedbackFor(ctx, sessionId, connection.generation, () => defaults.target(sessionId)),
+      beginExploration: () => exploration.open(sessionId),
+      prepareDraft: draftFor(ctx, sessionId, connection.generation, () => defaults.target(sessionId)),
     }),
   }, TrainingTab)), 'eidolon: training workspace')
   ctx.effect(() => ctx.slots.inject('sidebar.right.pane.tab.title', () => ctx.slots.register({
@@ -122,10 +129,12 @@ function register(ctx: Context, connection: ConnectionHandle): void {
     }, SentProject)), 'eidolon: sent project chip')
     scope.effect(() => scope.slots.inject('conversation.input.dock', () => scope.slots.register({
       name: 'conversation.input.dock', id: ID, locale: NS,
+      inject: sessionId => ({ prepareDraft: draftFor(scope, sessionId, connection.generation), ...defaults.dock(sessionId) }),
     }, ProjectDock)), 'eidolon: draft project target')
     scope.effect(() => scope.slots.inject('conversation.hero.options', () => scope.slots.register({
       name: 'conversation.hero.options', id: ID, locale: NS,
       inject: (sessionId): HeroActions => ({
+        beginExploration: () => exploration.open(sessionId),
         prepareDraft: draftFor(scope, sessionId, connection.generation),
         openWorkspace: () => {
           if (sidebar.mounted.getSnapshot() !== sessionId) return

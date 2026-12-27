@@ -1,0 +1,215 @@
+/** Native Session, root tool metadata and cursor recovery of revision-bound positions. */
+import { Context } from '@deepseek-ai/cordis'
+import { createToolResultMessage, createUserMessage, ToolCallId } from '@deepseek-ai/dsh-llm'
+import { buildSessionHeader, SessionId, SessionLogOffset, type Session, type SessionEvent } from '@deepseek-ai/dsh-session'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
+import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
+import SessionStore from '@deepseek-ai/dsh-session-store'
+import { brandString } from '@deepseek-ai/dsh-brand'
+import type { JsonValue } from '@deepseek-ai/dsh-util-values'
+import { expect, it, onTestFinished, vi } from 'vitest'
+import { z } from 'zod'
+import { artifactReference } from '../src/shared/artifacts.ts'
+import type { PlaygroundProjectId } from '../src/shared/training.ts'
+import { ArtifactLocations } from '../src/train/artifacts.ts'
+
+const id = SessionId('artifact-owner')
+const projectId = brandString<PlaygroundProjectId>('00000000-0000-4000-8000-000000000001')
+const another = brandString<PlaygroundProjectId>('00000000-0000-4000-8000-000000000002')
+const commitId = '00000000-0000-4000-8000-000000000003'
+const metadata = {
+  eidolonTraining: { projectId, version: 1 },
+  eidolonArtifacts: { format: 1, commitId, kinds: ['brief', 'data'] },
+}
+const key = 'eidolon/artifacts'
+
+async function host() {
+  const ctx = new Context()
+  onTestFinished(() => ctx.fiber.dispose())
+  await ctx.plugin(SessionStore)
+  await ctx.plugin(PersistedSessionDataService)
+  await ctx.plugin(SessionProjectionRegistry)
+  const owner = await ctx.plugin(Object.assign(function artifactOwner() {}, { inject: ['sessionProjections'] }))
+  const locations = await ArtifactLocations.register(owner.ctx)
+  return { ctx, locations, owner }
+}
+
+async function live() {
+  const { ctx, locations, owner } = await host()
+  const data = await ctx.sessionData.create(buildSessionHeader(id))
+  const session = ctx.sessions.prepare(data, { mode: 'create' })
+  ctx.effect(() => ctx.sessions.enter(session))
+  ctx.sessions.announce(session)
+  return { ctx, data, session, locations, owner }
+}
+
+it('rejects a collision with another state version without replacing the existing reader', async () => {
+  const { ctx, session, locations, owner } = await live()
+  await owner.dispose()
+  const other = await ctx.sessionProjections.register({
+    key, stateVersion: 42, stateSchema: z.number(), init: () => 0, apply: count => count + 1,
+  })
+  await expect(ArtifactLocations.register(ctx)).rejects.toThrow(/version/i)
+  session.append('turn/start', { turn: 1 })
+  expect(other.stateOf(session)).toBe(1)
+  expect(locations.page(session, projectId)).toEqual({ entries: [] })
+})
+
+function call(session: Session, id: string, name = 'train_brief', turn = 1) {
+  return session.append('tool/call', { turn, step: 1, name, callId: ToolCallId(id), arguments: '{}' })
+}
+
+function result(session: Session, id: string, meta: JsonValue = metadata, isError = false, turn = 1) {
+  const message = createToolResultMessage({
+    callId: ToolCallId(id), isError, content: [{ type: 'text', text: 'private sample' }],
+  })
+  return session.append('tool/result', { turn, step: 1, message, meta }, { surfaceOp: 'append' })
+}
+
+function cite(session: Session, text: string) {
+  return session.append('user/message', createUserMessage({
+    content: [{ type: 'text', text }], source: { kind: 'user' },
+  }), { surfaceOp: 'append' })
+}
+
+it('pairs two destinations with one real result, drops failures and ignores legacy or unsupported metadata', async () => {
+  const { ctx, data, session, locations } = await live()
+  const start = session.append('turn/start', { turn: 1 })
+  const first = call(session, 'first')
+  const pending = data.getState(key)?.value
+  call(session, 'foreign', 'other')
+  result(session, 'foreign')
+  expect(data.getState(key)?.value).toBe(pending)
+  call(session, 'failed')
+  result(session, 'failed', metadata, true)
+  result(session, 'failed')
+  call(session, 'old')
+  result(session, 'old', { eidolonTraining: metadata.eidolonTraining })
+  for (const [index, override] of [{ format: 2 }, { kinds: ['brief', 'brief'] }, { kinds: ['run'] }, { commitId: 'bad' }].entries()) {
+    const next = 'unknown' + index
+    call(session, next)
+    result(session, next, { ...metadata, eidolonArtifacts: { ...metadata.eidolonArtifacts, ...override } })
+  }
+  const finish = result(session, 'first')
+  result(session, 'first')
+  call(session, 'forgotten')
+  session.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
+  session.append('turn/start', { turn: 2 })
+  result(session, 'forgotten', metadata, false, 2)
+  const page = locations.page(session, projectId)
+  expect(page.entries).toEqual([{
+    target: metadata.eidolonTraining, commitId, kinds: ['brief', 'data'],
+    turnSeq: start.seq, callSeq: first.seq, resultSeq: finish.seq, callId: 'first',
+  }])
+  expect(locations.page(session, another)).toEqual({ entries: [] })
+  const commit = page.entries[0]!.commitId
+  expect(locations.hasCard(session, projectId, commit, 'data', { version: 1 })).toBe(true)
+  expect(locations.hasCard(session, projectId, commit, 'run', { version: 1 })).toBe(false)
+  expect(locations.hasCard(session, projectId, commit, 'data', { version: 2 })).toBe(false)
+  expect(locations.hasCard(session, another, commit, 'data', { version: 1 })).toBe(false)
+  expect(ctx.sessionProjections.getProjections(session).values).not.toHaveProperty(key)
+  expect(JSON.stringify(data.getState(key))).not.toContain('private sample')
+})
+
+it('excludes inherited positions and citations from a fork while indexing its own results', async () => {
+  const { ctx, session, locations } = await live()
+  const seed = [
+    session.append('turn/start', { turn: 1 }), call(session, 'parent'), result(session, 'parent'),
+    session.append('turn/end', { turn: 1, reason: { kind: 'completed' } }),
+  ]
+  const parent = locations.page(session, projectId).entries[0]!
+  const header = { ...buildSessionHeader(SessionId('fork')), parentSession: session.id, isSeeded: true }
+  const data = await ctx.sessionData.create(header, { seed, inheritedEventCount: SessionLogOffset(seed.length) })
+  const fork = ctx.sessions.prepare(data, { mode: 'create' })
+  ctx.effect(() => ctx.sessions.enter(fork))
+  ctx.sessions.announce(fork)
+  fork.append('turn/start', { turn: 2 })
+  cite(fork, artifactReference(parent, 'brief'))
+  expect(locations.page(fork, projectId)).toEqual({ entries: [] })
+  call(fork, 'child', 'train_brief', 2)
+  result(fork, 'child', metadata, false, 2)
+  expect(locations.page(fork, projectId).entries.map(entry => entry.callId)).toEqual(['child'])
+  expect(locations.page(session, projectId).entries).toEqual([parent])
+})
+
+it('keeps two runs within the same commit independent for placement', async () => {
+  const { session, locations } = await live()
+  session.append('turn/start', { turn: 1 })
+  for (const id of ['run-1', 'run-2']) {
+    call(session, id, 'train_status')
+    result(session, id, {
+      eidolonTraining: { projectId, version: 1, runId: id },
+      eidolonArtifacts: { format: 1, commitId, kinds: ['run', 'evaluation'] },
+    })
+  }
+  const page = locations.page(session, projectId)
+  expect(page.entries.map(entry => entry.target.runId)).toEqual(['run-2', 'run-1'])
+  const commit = page.entries[0]!.commitId
+  expect(locations.hasCard(session, projectId, commit, 'run', { version: 1, runId: 'run-2' })).toBe(true)
+  expect(locations.hasCard(session, projectId, commit, 'evaluation', { version: 1, runId: 'run-1' })).toBe(true)
+  expect(locations.hasCard(session, projectId, commit, 'run', { version: 1, runId: 'run-3' })).toBe(false)
+})
+
+it('pages over interleaved projects using the user message sequence for citations', async () => {
+  const { session, locations } = await live()
+  session.append('turn/start', { turn: 1 })
+  for (let index = 0; index < 65; index++) {
+    call(session, 'own-' + index)
+    result(session, 'own-' + index)
+    call(session, 'other-' + index)
+    result(session, 'other-' + index, { ...metadata, eidolonTraining: { projectId: another, version: 1 } })
+  }
+  const source = locations.page(session, projectId).entries[0]!
+  const quote = artifactReference(source, 'data')
+  session.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
+  const second = session.append('turn/start', { turn: 2 })
+  cite(session, quote + '\n' + quote)
+  cite(session, quote.replace('data', 'run'))
+  cite(session, quote.replace(commitId, projectId))
+  const actual = cite(session, 'Why?\n' + quote)
+  const first = locations.page(session, projectId)
+  expect(first.entries[0]).toEqual({
+    ...source, kinds: ['data'], citation: { messageSeq: actual.seq, messageId: actual.data.id, turnSeq: second.seq },
+  })
+  expect(first.entries[1]).toEqual(source)
+  const next = locations.page(session, projectId, first.beforeSeq)
+  const all = [...first.entries, ...next.entries]
+  expect(first.entries).toHaveLength(64)
+  expect(next.entries).toHaveLength(2)
+  expect(next.beforeSeq).toBeUndefined()
+  expect(all.slice(1).map(value => value.callId)).toEqual(Array.from({ length: 65 }, (_, i) => 'own-' + (64 - i)))
+  expect(locations.page(session, projectId, 0)).toEqual({ entries: [] })
+})
+
+it('recovers a pending call and its later citation from a checkpoint, a stale row and a cold log', async () => {
+  const { data, session, locations, owner, ctx } = await live()
+  const events: SessionEvent[] = []
+  events.push(session.append('turn/start', { turn: 1 }), call(session, 'source'))
+  const checkpoint = data.getState(key)!
+  const row = { ver: checkpoint.meta.stateVersion!, seq: checkpoint.meta.seq, val: checkpoint.value }
+  events.push(result(session, 'source'))
+  const source = locations.page(session, projectId).entries[0]!
+  events.push(session.append('turn/end', { turn: 1, reason: { kind: 'completed' } }))
+  events.push(session.append('turn/start', { turn: 2 }))
+  events.push(cite(session, artifactReference(source, 'brief')))
+  events.push(session.append('turn/end', { turn: 2, reason: { kind: 'completed' } }))
+  const expected = data.getState(key)?.value
+  expect(locations.page(session, projectId).entries).toHaveLength(2)
+  const cold = await host()
+  const read = vi.fn(async () => ({ eventState: 'detached', events: structuredClone(events) }))
+  const close = vi.fn(async () => {})
+  const header = buildSessionHeader(id)
+  cold.ctx.provide('sessionPersistence', { open: async () => ({ header, id, inheritedEventCount: SessionLogOffset(0), read, close }) })
+  let checkpointRows: object = {}
+  cold.ctx.provide('sessionProjectionCache', { checkpointRowsFor: () => checkpointRows })
+  for (const stored of [{ [key]: row }, { [key]: { ...row, ver: 999 } }, { [key]: { ...row, val: {} } }, {}]) {
+    checkpointRows = structuredClone(stored)
+    const opened = await cold.ctx.sessionData.open(id, { mode: 'read' })
+    expect(opened.getState(key)?.value).toEqual(expected)
+  }
+  expect(close).toHaveBeenCalledTimes(4)
+  await owner.dispose()
+  expect(data.getState(key)?.meta.registered).toBe(false)
+  const replacement = await ArtifactLocations.register(ctx)
+  expect(replacement.page(session, projectId)).toEqual(locations.page(session, projectId))
+})

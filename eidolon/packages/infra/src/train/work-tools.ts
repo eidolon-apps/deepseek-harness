@@ -19,12 +19,12 @@ const change = {
     title: { type: 'string' },
     question: { type: 'string', description: 'One decision this work can inform.' },
     unit: { type: 'string', description: 'What counts as one example, including the available evidence at the time.' },
-    criteria: { type: 'string', description: 'What to measure, critical errors, counterexamples and when to stop. Distinguish proposed from agreed limits.' },
-    deliverable: { type: 'string', enum: ['standard', 'data', 'baseline'] },
+    criteria: { type: 'string', description: 'What to measure and when to stop. Agreement counts suffice for a comparison. Never invent thresholds.' },
+    deliverable: { type: 'string', enum: ['standard', 'data', 'baseline'], description: 'Use baseline alone to compare recorded predictions with references. It includes cleaning counts. Use standard only for a requested criteria document, data for preparation.' },
     why: { type: 'string', description: 'Why this evidence could change the decision.' },
     method: { type: 'string', description: 'Preserve user-requested methods, code references and constraints. This field never executes code.' },
     model: { type: 'string', description: 'Existing model or version reference. This field never runs the model.' },
-    files: { ...strings, description: 'Authorized relative project paths. No reading or upload during planning.' },
+    files: { ...strings, description: 'Authorized relative CSV, TSV, JSON or JSONL paths.' },
     input: { ...strings, description: 'Columns defining the grouping key. Empty uses all except answer and current.' },
     answer: { type: 'string', description: 'Reference column for conflicts and comparisons.' },
     current: { type: 'string', description: 'Existing prediction column for baseline comparison.' },
@@ -68,19 +68,18 @@ export function registerWorkTools(ctx: Context, reports: Reports, folderOf: (age
     const project = projectFor(exec)
     const item = readyItem(project.work, id, version)
     if (item.deliverable === 'standard') return decision
-    const text = await reports.forApproval(project, item, exec)
-    return { kind: 'ask', reason: text.en, displayReason: text }
+    return { kind: 'ask', ...await reports.forApproval(project, item, exec) }
   })
 
   ctx.tools.register(defineTool({
     name: 'train_plan',
-    description: 'Read the current work plan with no arguments. To propose or change independent items, give its revision (0 initially). A new plan needs a goal and each new item needs id, title, question, unit, criteria and deliverable. Preserve omitted fields. Clear optional text with an empty string. Only select items the user chose. Planning reads no source files and never authorizes execution.',
+    description: 'Read a work plan with only the project target, or edit it for train_report. Edits preserve omitted fields. Empty text clears an optional field. Planning reads no files and grants no execution permission.',
     parameters: {
       ...projectParameters,
-      revision: { type: 'integer', description: 'Expected current revision for edits.' },
-      goal: { type: 'string', description: 'Shared objective. Changing it revises every item.' },
-      items: { type: 'array', items: change },
-      selectedIds: { ...strings, description: 'Replace the selection with these ids. New items start unselected.' },
+      revision: { type: 'integer', description: 'Plan revision returned by the read, initially 0. Omit to read.' },
+      goal: { type: 'string', description: 'Required on creation. Changing it revises all items.' },
+      items: { type: 'array', items: change, description: 'New items require id, title, question, unit, criteria and deliverable.' },
+      selectedIds: { ...strings, description: 'Complete selection. Include the requested report id in the same edit.' },
     },
     output: locatedOutput,
     presentCall: args => args.revision === undefined
@@ -104,18 +103,18 @@ export function registerWorkTools(ctx: Context, reports: Reports, folderOf: (age
       const items = plan.items.filter(item => latest.get(item.id)?.item.version === item.version)
       const priorCalls = plan.items.slice(items.length).filter(item => item.status === 'running' || item.status === 'pending')
         .map(({ id, version, status }) => ({ id, version, status }))
-      return navigate(exec, { projectId, version: revision, plan: true }, { revision, goal, items, ...priorCalls.length ? { priorCalls } : {} })
+      return navigate(exec, project, { projectId, version: revision, plan: true }, { revision, goal, items, ...priorCalls.length ? { priorCalls } : {} })
     },
   }))
 
   ctx.tools.register(defineTool({
     name: 'train_report',
-    description: 'Read one exact item or deliver a selected version. Start saves a standard locally. For data or baseline it requests confirmation to send all columns of the listed CSV, TSV, JSON or JSONL files to connected Infra. It groups by input, isolates missing and conflicting records, keeps one per group, and optionally checks recorded predictions against references. It never trains, runs a model or publishes. Follow checks an existing call without resubmitting. Stop requires confirmed release.',
+    description: 'Deliver a selected train_plan item. Start saves a standard locally or requests approval to send all columns to connected Infra. Data and baseline isolate incomplete and conflicting records and keep one per group. Baseline checks exact agreement. No training, model calls or publication.',
     parameters: {
       ...projectParameters,
       id: { type: 'string', required: true },
-      version: { type: 'integer', required: true },
-      action: { type: 'string', required: true, enum: ['read', 'start', 'follow', 'stop'] },
+      version: { type: 'integer', required: true, description: 'Item version returned by train_plan.' },
+      action: { type: 'string', required: true, enum: ['read', 'start', 'follow', 'stop'], description: 'Start for requested delivery. Follow an existing call without resubmitting. Verify release after stop.' },
     },
     output: locatedOutput,
     presentCall: args => ({
@@ -147,7 +146,7 @@ export function registerWorkTools(ctx: Context, reports: Reports, folderOf: (age
       }
       const item = reports.summary(project)?.items.find(entry => entry.id === id && entry.version === version)
       if (!item) throw new TrainingError('The report version is missing.', 'RECORD_DAMAGED')
-      return navigate(exec, { projectId: project.viewId, version, itemId: item.id }, {
+      return navigate(exec, project, { projectId: project.viewId, version, itemId: item.id }, {
         goal: value.goal, item, evidence: evidence(item), ...job ? { job } : {},
       })
     },

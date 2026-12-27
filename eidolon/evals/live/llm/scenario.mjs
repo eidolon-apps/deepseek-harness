@@ -1,6 +1,6 @@
 /** Compare two students of the same teacher against a separately sealed set of cross-domain reviews. */
 import assert from 'node:assert/strict'
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { copyFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
@@ -20,8 +20,8 @@ export function prepare({ root, project, plugin, eidolon, folder, recovering }) 
   const table = join(project, 'tickets.csv')
   if (!recovering) copyFileSync(join(folder, 'proposals.csv'), table)
   assert.equal(digest(table), proof.outputDigest)
-  const holdout = join(root, 'holdout.json')
-  if (!recovering) copyFileSync(join(folder, 'holdout.json'), holdout)
+  const holdout = join(root ?? folder, 'holdout.json')
+  if (root && !recovering) copyFileSync(join(folder, 'holdout.json'), holdout)
   assert.equal(digest(holdout), digest(join(folder, 'holdout.json')))
   const { gate, holdoutDigest } = JSON.parse(readFileSync(holdout, 'utf8'))
   assert.equal(holdoutDigest, proof.holdoutDigest)
@@ -99,8 +99,9 @@ export function resume({ root, plugin, eidolon, proposals, projectId }) {
  * @returns scores recomputed on a new inference worker and a separate scorer.
  */
 export function verify({ root, order, plugin, eidolon }) {
-  const script = join(import.meta.dirname, 'verify.py')
-  const proof = JSON.parse(eidolon(['python', script, order, plugin, join(root, 'holdout.json')]))
+  const script = join(plugin, 'skills/eidolon-training/student/verify.py')
+  const holdout = join(root, 'holdout.json')
+  const proof = JSON.parse(eidolon(['python', script, order, plugin, holdout, digest(order), digest(holdout), randomUUID()]))
   assert.equal(proof.state, 'STOPPED')
   assert.equal(proof.tasks, 0)
   assert.equal(proof.metrics.candidate.inputs, 100)

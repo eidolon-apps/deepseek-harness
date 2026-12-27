@@ -7,11 +7,15 @@ import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
 import * as Connection from '@deepseek-ai/dsh-client-connection'
 import { SessionId } from '@deepseek-ai/dsh-session/types'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
+import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
+import SessionStore from '@deepseek-ai/dsh-session-store'
 import type { ToolDefinition, ToolRunContext } from '@deepseek-ai/dsh-tools'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import { remoteMethods, type PeerScope, type RemoteInvocation } from '@deepseek-ai/dsh-typert-protocol'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { amend, type Brief } from '../src/train/brief.ts'
+import { ArtifactLocations } from '../src/train/artifacts.ts'
 import * as training from '../src/train/index.ts'
 import { writeBrief, type BriefChange } from '../src/train/operations.ts'
 import { revisePlan } from '../src/train/plan.ts'
@@ -61,6 +65,32 @@ async function loadTraining() {
   return { plugin, register, python, start }
 }
 
+it.each([false, true])('waits for registration before publishing remote readers, disposal during load: %s', async dispose => {
+  await ctx.plugin(SessionStore)
+  await ctx.plugin(PersistedSessionDataService)
+  await ctx.plugin(SessionProjectionRegistry)
+  ctx.provide('remoteAccess', { allows: () => true })
+  const gate = Promise.withResolvers<void>()
+  const entered = Promise.withResolvers<Context>()
+  const register = ArtifactLocations.register
+  vi.spyOn(ArtifactLocations, 'register').mockImplementationOnce(async scope => {
+    const result = await register(scope)
+    entered.resolve(scope)
+    await gate.promise
+    return result
+  })
+  const activating = loadTraining()
+  const scope = await entered.promise
+  expect(ctx.get('eidolonBoard')).toBeUndefined()
+  expect(ctx.get('eidolonTraining')).toBeUndefined()
+  const release = dispose ? scope.fiber.dispose() : scope.fiber.await()
+  gate.resolve()
+  await activating
+  await release
+  expect(Boolean(ctx.get('eidolonBoard'))).toBe(!dispose)
+  expect(Boolean(ctx.get('eidolonTraining'))).toBe(!dispose)
+})
+
 async function host() {
   await ctx.plugin(Connection).await()
   const owner = ctx.connection.createPeer({ principal: { kind: 'owner' } })
@@ -81,7 +111,9 @@ async function host() {
   const getProjectionsFromCache = vi.fn(() => projection)
   const stat = vi.fn(async (id: SessionId) => id === sessionId ? { header: { id }, eventCount: 3 } : undefined)
   ctx.provide('sessions', { get })
-  ctx.provide('sessionProjections', { getProjections, getProjectionsFromCache })
+  await ctx.plugin(PersistedSessionDataService)
+  await ctx.plugin(SessionProjectionRegistry)
+  Object.assign(ctx.sessionProjections, { getProjections, getProjectionsFromCache })
   ctx.provide('sessionPersistence', { stat })
   ctx.provide('remoteAccess', { allows })
   const plugin = await loadTraining()

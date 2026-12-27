@@ -36,27 +36,39 @@ export function trainingAddress(
 ): string {
   if (project) directory = JSON.stringify([directory, project.revision])
   const base = PREFIX + encodeURIComponent(sessionId) + '/' + encodeURIComponent(directory)
-  if (project && !target) return base + '/' + project.projectId + (project.commitId ? '/commit/' + project.commitId : '')
+  if (project?.commitId) {
+    const pinned = base + '/' + project.projectId + '/commit/' + project.commitId
+    if (!target || target.plan || target.itemId) return pinned
+    return pinned + '/' + target.version + (target.runId ? '/' + target.runId : '')
+  }
+  if (project && !target) return base + '/' + project.projectId
   if (target?.plan || target?.itemId) return base + '/' + target.projectId
   return target ? base + '/' + targetKey(target) : base
 }
 
 function parseAddress(address: string): EidolonTrainingSnapshotInput | undefined {
   if (!address.startsWith(PREFIX)) return undefined
-  const [session, directory, projectId, version, runId, extra] = address.slice(PREFIX.length).split('/')
-  if (!session || !directory || extra !== undefined || /[?#]/u.test(address)) return undefined
+  const [session, directory, projectId, ...path] = address.slice(PREFIX.length).split('/')
+  if (!session || !directory || /[?#]/u.test(address)) return undefined
   try {
     const sessionId = decodeURIComponent(session) as SessionId
     if (projectId === undefined) return { sessionId }
-    if (version === 'commit' && isProjectId(projectId) && runId && isProjectId(runId)) {
-      return { sessionId, projectId, commitId: runId }
+    let commitId: string | undefined
+    if (path[0] === 'commit') {
+      const id = path[1]
+      if (!isProjectId(projectId) || !id || !isProjectId(id)) return
+      commitId = id
+      path.splice(0, 2)
     }
+    const [version, runId, extra] = path
+    if (extra !== undefined) return
+    const owner = { sessionId, ...commitId ? { commitId } : {} }
     if (version === undefined && (isProjectId(projectId) || /^[0-9a-f]{64}$/u.test(projectId))) {
-      return { sessionId, projectId: projectId as EidolonTrainingTarget['projectId'] }
+      return { ...owner, projectId: projectId as EidolonTrainingTarget['projectId'] }
     }
     if (!version || !/^[1-9]\d*$/u.test(version)) return
     const target = readTarget({ projectId, version: Number(version), ...runId === undefined ? {} : { runId } })
-    return target && { sessionId, ...target }
+    return target && { ...owner, ...target }
   } catch (_invalidEncoding) {
     return undefined
   }

@@ -8,7 +8,7 @@ English | [中文](README.zh.md)
 
 In S2, a user can say “Find the sentences where support promises a refund date” or start with direct preference optimization (DPO). Both paths can yield the same exploration proposal. Switching entry points preserves the selections. Changes to evidence, site conditions, goals or constraints can affect the decision. The system distinguishes what is possible in principle, what the available evidence supports and whether this specific operation can run.
 
-This page distinguishes existing code from the design. The two entry points, structured locks, manual versions and combination checks require development. A catalog entry supports discussion and makes no promise of an executable implementation.
+**Implementation scope.** Both entry points share a catalog and a draft. The Host supports a read-only check for one goal and local revisions. The UI puts choices into editable user input. See the [development plan](../../roadmap/README.md#stages) for version controls, Chat revisions and site evidence. A catalog entry does not guarantee an available runner.
 
 ## Table of contents
 
@@ -24,7 +24,7 @@ This page distinguishes existing code from the design. The two entry points, str
 <a id="sources"></a>
 ## Three sources and existing entry points
 
-[TrainingHero and Preferences](../../../packages/infra/src/client/Playground.tsx) offer six starting intents and five free-form preference fields. The component lists suggestions for scenarios, methods and parameter updates. Users type a base model and materials. Confirmation produces localized draft text. The current implementation cannot reliably recover field identity, locks or execution capabilities from that text.
+[The session menu and sidebar](../../../packages/infra/src/client/Playground.tsx) share a [catalog](../../../packages/infra/src/shared/exploration-catalog.ts). Users can look up scenarios by method and vice versa. Weight updates, base model, materials and goals have separate fields. Six stages indicate where to start. Confirmation produces a localized draft that can be edited before sending. Free text cannot establish a binding lock or execution authority.
 
 | Source | Proposed owner | What it establishes |
 | --- | --- | --- |
@@ -36,6 +36,8 @@ This page distinguishes existing code from the design. The two entry points, str
 
 <a id="proposal"></a>
 ## Combining conditions and drawing conclusions
+
+**Check entry point.** The [read-only preview](../../../packages/infra/src/train/projects/board-remote.ts) verifies access and choices before [Host resolution](../../../packages/infra/src/train/exploration.ts). Callers cannot supply their own approvals, site support or sample statistics. The current preview reports outstanding checks. A connection cannot establish that a runner supports the request. The following design covers multiple goals.
 
 **Shared input.** The plugin Host resolves and validates a proposal using its base version, objective scope, user choices, locks, evidence references and site checks. Each objective can specify scenario, visible inputs, sample unit, output, learning signal, method, model roles, parameter updates, precision, evaluation and delivery independently. Missing values remain unknown. Language changes may alter terminology, labels and order while retaining IDs and original wording.
 
@@ -56,7 +58,7 @@ This page distinguishes existing code from the design. The two entry points, str
 <a id="editing"></a>
 ## Chat and direct editing
 
-The [existing client](../../../packages/infra/src/client/index.ts) integrates through `conversation.hero.options`, a sidebar tab, the composer and turn-end actions. Explore by scenario and Explore by training method open different lists for the same proposal. Reuse objective selection from [Plan](../../../packages/infra/src/client/Plan.tsx) and [draft preview](../../../packages/infra/src/client/draft.ts). Search, layout and temporary choices stay in the UI. Keep the native session picker for unbound views.
+[The client](../../../packages/infra/src/client/index.ts) uses `conversation.hero.options`, a sidebar tab, composer and turn footer. Both entry points use the same [choice and lock rules](../../../packages/infra/src/shared/exploration.ts) and [draft preview](../../../packages/infra/src/client/draft.ts). Searches and tentative choices stay in the UI. Keep the native session picker when unbound. The following table describes the full interaction requirements.
 
 | Action | User and system behavior |
 | --- | --- |

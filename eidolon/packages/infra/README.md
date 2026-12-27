@@ -28,9 +28,11 @@ Every other command goes to the client unchanged.
 
 ## Use Playground projects in a workspace
 
-Open Playground in the side pane of a Web workspace session. The workspace determines which projects are available. Service quality and Escalation can share a directory. Creating a project links the current session. Link existing projects through the management list. Inspect authorized sessions from the project. Previewing other projects preserves the conversation and draft. Unlinking retains sent messages, project history and work already submitted to the site.
+Use chat on the left to describe your goal, approve actions and ask follow-up questions. Playground on the right shows progress, evidence and results for a project. Select the project title to browse projects in this workspace, manage links and inspect linked sessions. Service quality and Escalation can share a directory. Creating a project links the current session. Browsing another project preserves the conversation and draft. Unlinking retains sent messages, project history and submitted jobs.
 
-Choose a linked project for this request and check the project reference in your draft before sending it. The reference sends `projectId` and `projectRevision` with the message. Training tools require a matching target in the current user message. Reopen and check the project after a revision, session move or link change. You can also discuss without writing. Remote work requires separate approval. Historical versions are read-only.
+When you start an ordinary message in a session with one active linked project, its name appears above the message field as the **Default project**. Describe your goal and follow up directly. Choose **Discuss only this turn** to send one message without a project target. With several linked projects, choose one for the message or keep discussing. On DSH clients without support for automatic project selection, choose the project for each message that needs it.
+
+DSH includes the project ID and revision in the sent message. A target lets the agent save a brief, review labels and request training in one turn. Each remote operation needs separate approval. If the project changes while you are writing, check the target before sending. Historical versions are read-only.
 
 **Storage.** The Host stores projects, links, tasks, experiments, run receipts and version references in a native DSH SQLite domain. The default is `eidolon/projects.sqlite` under the DSH data directory. One Host service writes each store. Connect other clients to that Host. Disabling the plugin preserves the database, sessions and allocated remote resources. The account plugin retains credentials.
 
@@ -44,7 +46,7 @@ Choose a linked project for this request and check the project reference in your
 
 Try asking “Did support use the wrong policy or miss a handoff? I just want two reports.” Even without a table, you can agree on the checks, the definition of an error and the evidence each task needs. If you only have the policy records, finish that report first. The handoff task stays available until you have the transfer records.
 
-Open **Train & evaluate** in an empty bound Session or open Playground in the right sidebar. Choosing a goal fills an editable draft. If you already have a draft, preview the addition or cancel it. Use **Specify a scenario and method** to describe your materials, base model or preferred approach. These choices leave the chat model unchanged and start no jobs.
+Open **Train & evaluate** in an empty conversation or open Playground in the side pane. Describe a goal or choose an outcome to draft. **Explore by scenario** and **Explore by training method** both support search, custom text, materials, a base model and locked choices. Choose **Add preferences to draft**. Preview or cancel before appending to existing text. Both entry points share only choices added successfully to the same unchanged editor. Check the next selection after editing, clearing or sending. Locks appear as editable text. Adding a draft leaves the chat model unchanged and sends no message or job.
 
 | What you need | How to get it |
 | --- | --- |
@@ -56,7 +58,7 @@ Each task can finish independently. Revising one check keeps the old version and
 
 ### Check the data and results
 
-1. Use independent evaluation data in CSV, TSV, JSON array or JSONL files inside the project. The plugin rejects linked files and files matching the digest of a training brief’s table. Rewriting a file changes its digest. Keep reserved acceptance data separate.
+1. Use independent CSV, TSV, JSON array or JSONL evaluation files inside the project. The plugin rejects linked files and matches to a training table digest in this project. At approval and submission, it checks the original column names or an explicit mapping with the same number of inputs and an answer against this project’s reserved validation and test sets. Exact matches on both inputs and answer are rejected. Each source read is bounded by `maxReportBytes`. Restore the original table if its columns are present but the source cannot be verified. Keep cross-project, rewritten or unmappable examples separate.
 2. Check the workspace and files on the card. **Approval sends all columns in the listed files.** The input columns define the grouping key. Leaving them empty uses every column in each file except the reference and prediction columns.
 3. The site sets aside rows with missing inputs or required references. Conflicting references or predictions for the same input set the entire group aside. Other groups retain the first record. Comparison uses trimmed values on retained records. Blank predictions count as differences. No retained records means insufficient evidence.
 4. Expand the artifact details. Each run on the `eidolon-reports-…` volume has a `data.jsonl` file with the cleaned columns and an `index.jsonl` file with the disposition of each source record, its output row and comparison where applicable. File and record numbers start at one and exclude headers. A separate container reopens the files read-only. Check the outcome against the task criteria.
@@ -73,7 +75,7 @@ The `eidolon-training` skill guides the agent on when to suggest training. These
 | `train_brief` | Writes a version of the task brief: goal, data, limits, and method |
 | `train_baseline` | The DSH Host scores a constant answer, keywords or a prediction column on the brief’s self-test rows |
 | `train_review` | Check the teacher version, instructions and training excerpts on a native approval card. A decision applies to that batch and saves no training order |
-| `train_verify` | Check the run's weights, replayed predictions and preregistered holdout. Recompute baseline, candidate and critical errors locally. Return aggregates only |
+| `train_verify` | By default, check a supplied report locally. Use `evaluate` to request approval to reload and score on site. Return aggregates only |
 | `train_run` | Trains one version and judges it, after the user confirms a card |
 | `train_status` | Reports versions, runs, and results |
 | `train_errors` | Shows self-test mistakes. Pass up to ten source record numbers in `rows` to return only those mistakes, numbered from one after the header |
@@ -97,7 +99,9 @@ Legacy directory records reside in `.eidolon/project.jsonl`. New projects have i
 1. In a linked project agree on outputs, a baseline and unacceptable errors. Keep held-out questions, answers and baseline predictions with the evaluator. Register their digest and a critical false-positive rule with the project.
 2. Bring authorized labels or run the [example teacher](skills/eidolon-training/teacher/label.py) with `eidolon python`. It learns a classifier for each field from labeled demonstrations on the site, then predicts labels for new texts. The instruction describes the task for review. Check a small batch before scaling. You can stop after generation or review.
 3. In `train_brief`, identify the teacher, input and call digests, and optionally the source in `teacher.inputSource`. Use `current` for a reference label or earlier prediction. Only paired training rows count toward disagreement. In `train_review`, check both labels and the reason. Web prioritizes disagreements in up to three excerpts. On a summary-only client, check the listed source rows before deciding. The sample does not estimate error rates. Dismissing the card records no decision. Review each new version. Accepting the batch permits label use. Starting `train_run` requires separate approval. An internal test against teacher labels measures agreement only.
-4. For a separate check, specify the weights file, holdout digest and critical limit before training. Reload weights in another process, reproduce the original test predictions and have the evaluator score the holdout. Use the [report helper](skills/eidolon-training/teacher/verification.py) to write `.verification.json` beside the original order, then call `train_verify`. Mismatched weights, orders, predictions or inputs prevent acceptance. Retain the baseline when a critical limit is exceeded. The plugin checks the supplied evidence but cannot authenticate its author or establish independence. Verification does not deploy models.
+4. For a separate check, specify the weights file, holdout digest and critical limit before training. With the bundled single-GPU student, one label field and a configured holdout, request independent evaluation in the original training session. Check the separate `train_verify` approval. A fresh GPU container reloads the read-only weights and reproduces the acceptance predictions. An independent CPU task scores the separate holdout. Each run allows one such evaluation. After an interruption the Host attempts to stop that app. If release is unknown, check the original site and report before proceeding.
+
+You can also use the [report helper](skills/eidolon-training/teacher/verification.py) to write `.verification.json` beside the original order, then use `check` with `train_verify` to recompute scores locally. Mismatched weights, orders, predictions or inputs prevent acceptance. The plugin cannot authenticate an external report’s author or establish independence. Retain the baseline when a critical limit is exceeded. Verification does not deploy models.
 
 <a id="pretrained-language-models"></a>
 ### Pretrained language models
@@ -114,7 +118,7 @@ When amending `method.params` in `train_brief`, omitted keys keep their values f
 
 In the Web or Desktop session side pane, select **+** and open **Playground**. The entry appears when the client can read the Host plugin list and confirm that `eidolon-train` is enabled and running. Select a run in **Run history** to see the brief and results for that run. The combined verdict covers all acceptance limits.
 
-Successful tool results with a saved destination open the specified brief version or run. A copied or replaced project cannot open a same-named run through that link. Choose **View current project** to switch explicitly. Older results without a destination offer **Open current training workspace**.
+Result links in chat open the relevant brief version, run or evaluation. The side pane shows **Overview**, **Data** and **Runs** for the brief. **Scores** and **Models** become available with reports and evidence of reloaded weights. For a report in the current project version, choose **Add to chat** or **Ask AI to analyze** and preview the draft before sending. Quoting a report keeps a manually selected project. Without one, the draft is for discussion. A copied or replaced project cannot open a same-named run through that link.
 
 Choose **View sample excerpts** on the latest brief of a linked project to compare teacher and reference labels. The pane requests up to three training excerpts only when expanded. Recheck the source if the link is revoked, the project revision changes or the original table cannot be verified. Viewing excerpts leaves them out of the conversation and grants no permission to use the labels.
 
@@ -126,21 +130,25 @@ Use **Refresh** to reread the summary. The visible tab also refreshes on reconne
 
 Custom clients call `eidolonTraining.projects({ sessionId })` with the bound session. Use `manageProject` for explicit creation or changes to that session’s links, `followProjects` to observe directory changes and `history` to list published versions. Pass session and project IDs to `snapshot` with an optional historical `commitId`. Include the original project identity when querying old runs. Denied requests expose no project content.
 
+Owner clients can check choices with `eidolonBoard.preview` in a bound main Session. Use `board` and `followBoard` to read and watch proposals and placements. `saveProposal` and `saveLayout` use the SQLite storage domain described above. Read again on conflict. After Session recovery, `artifacts` returns authorized result locations. Manual saves add no messages, publish no project version and approve no compute. The exploration UI currently writes only to the chat draft.
+
 ## What leaves this computer
 
 | What | Where it goes | When |
 | --- | --- | --- |
 | Workspace, session and project IDs, selected revisions, project titles, link actions, run IDs or page offsets | Connected DSH Host | Queries, subscriptions, project creation, link changes or checking selected records |
+| Selections, material descriptions, locks, source versions, placements and result locations | Connected DSH host and authorized owner clients | Preview, read, save or watch through `eidolonBoard`. Saving sends nothing to the model or Infra |
 | Project names, linked session IDs, goals and methods as written, versions, row counts, resource limits, run status and aggregate metrics | Authenticated DSH owner client, possibly on another device | Subscribing to projects or inspecting authorized details. Local files also require a verified working directory |
 | Plan text, task versions, selections, file names, column names, report counts, digests and Infra artifact locations | The same owner’s client | When the tab reads a plan or report |
 | Self-test mistake count and source record numbers, input, expected answer, prediction and optional confidence. Long text is shortened | The same owner’s client | Only when reviewing mistakes or rechecking selected pages before adding a draft |
 | Texts, instructions and allowed labels for the language model, or texts and labeled examples for the seed classifier | Connected Eidolon Infra workspace | When running the selected teacher. The reference column and held-out materials stay out of the teacher request |
 | Training excerpts with teacher and reference labels | DSH approval clients that receive localized prompts | During a review. The approval reason in the session records a summary and row IDs. Protect the local table and verification file like the original material |
 | Sample row numbers and excerpts of training inputs and both labels | Authenticated owner client | When expanding the sample in the side pane. Collapsing it hides the excerpts |
+| Original acceptance inputs, sealed inputs, predictions, baseline and answers | Connected Eidolon Infra workspace | After separate evaluation approval, the GPU receives inputs alone. The CPU scorer receives predictions, baseline and answers |
 | Public repository, revision and file names | Hugging Face and, if selected for worker downloads, HF Mirror | Only when staging a model. The connected workspace receives either the files or a list of assets with their sizes and digests |
 | The rows that the brief names, the class names, and the training code. Self-test and acceptance rows go without their answers | Eidolon Infra | After the user confirms the card of a run |
 | Complete files for the selected data or baseline report, their digests and column settings | The connected Eidolon Infra workspace | After confirmation for this item version |
-| What the agent reads, including task descriptions, report summaries, the brief and the rows that `train_inspect` and `train_errors` show | The model provider of the conversation | With the requests of the conversation |
+| The sent project ID and revision when present, and what the agent reads, including task descriptions, report summaries, the brief and the rows that `train_inspect` and `train_errors` show | The model provider of the conversation | With the requests of the conversation |
 | The code and files that an `eidolon` command names | Eidolon Infra | When the agent runs that command |
 
 Shared viewers cannot request summaries or examples. Summaries omit source rows, local directory paths, training code, logs and error details. Keep sensitive information out of file names, column names and plan text. Reading the tab does not contact Eidolon Infra or the conversation’s model provider. Sending a draft shares its text with the conversation’s model provider.
@@ -176,6 +184,7 @@ For the `eidolon-train` entry, all of them optional:
 | `reportSeconds` | Timeout per remote report function in seconds, from 1 to 86,400. Defaults to 300. Starts and queueing add time |
 | `cpuCores`, `cpuMemoryMiB` | Resources of a run without a GPU. Default: 2 cores, 4096 MiB. The agent can ask for more memory in a version of the brief; the card then names it |
 | `gpuCores`, `gpuMemoryMiB` | CPU cores and memory for each GPU. Default: 4 cores, 24576 MiB |
+| `holdoutFile` | Optional absolute path to a sealed JSON file outside the workspace containing `fields`, `queries`, `expected`, `baseline`, `gate` and `holdoutDigest`. The digest and critical limit must match the original brief. Without this setting, only supplied reports can be checked |
 | `modelHub` | Address that replaces huggingface.co inside the containers, for a site that cannot reach it |
 
 ## Files of the account

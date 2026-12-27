@@ -5,6 +5,7 @@ import { appendFileSync, closeSync, constants, fstatSync, lstatSync, mkdirSync, 
 import { dirname, join } from 'node:path'
 import { z } from 'zod'
 import type { EidolonTrainingProjectId, PlaygroundProjectId } from '../shared/training.ts'
+import type { ProjectSummary } from './projects/store.ts'
 import { baselineSchema, type Baseline } from './baseline.ts'
 import { briefSchema, type Brief } from './brief.ts'
 import { TrainingError } from './error.ts'
@@ -113,26 +114,25 @@ export function readLocalFile(path: string, maxBytes: number): string {
 }
 
 /** The Host publishes an authorized batch, or reopens the same project to reconcile receipts. */
-export interface ProjectBinding {
+export interface ProjectBinding extends Pick<ProjectSummary, 'commitId' | 'revision'> {
   readonly projectId: PlaygroundProjectId
-  readonly revision: number
   readonly entries: readonly Entry[]
   readonly sessionId?: string
   readonly names?: { readonly workspace: string; readonly project: string }
   checkDispatch?(revision: number): void
-  publish(entries: Entry[]): Promise<number>
+  publish(entries: Entry[]): Promise<Pick<ProjectSummary, 'commitId' | 'revision'>>
   reopen(): Project
 }
 
 /** One training decision in progress, based on a published snapshot or a legacy folder. */
 export class Project {
   private readonly pending: Entry[] = []
-  private revision: number | undefined
+  private publication: Pick<ProjectSummary, 'commitId' | 'revision'> | undefined
 
   private constructor(
     private readonly directory: string | undefined, readonly id: string, private readonly entries: Entry[],
     private readonly binding?: ProjectBinding, private readonly fingerprint?: string,
-  ) { this.revision = binding?.revision }
+  ) { this.publication = binding }
 
   /**
    * @param directory - live authorized source directory, omitted for metadata-only readers.
@@ -150,7 +150,10 @@ export class Project {
   }
 
   /** Latest published revision for this copy. Absent on C1 records. */
-  get projectRevision(): number | undefined { return this.revision }
+  get projectRevision(): number | undefined { return this.publication?.revision }
+
+  /** Immutable commit carrying this result, even if a later write changes the head. */
+  get commitId(): ProjectSummary['commitId'] | undefined { return this.publication?.commitId }
 
   /** Session entitled to dispatch or reconcile this project's execution. */
   get sessionId(): string | undefined { return this.binding?.sessionId }
@@ -158,11 +161,11 @@ export class Project {
   /** Names copied from the authorized Workspace and published project at tool admission. */
   get names(): ProjectBinding['names'] { return this.binding?.names }
 
-  /** Recheck the originating Session after publication and before contacting the site. */
+  /** Recheck the originating Session at the latest published revision before contacting the site. */
   checkDispatch(): void {
     if (!this.binding) return
     if (!this.binding.checkDispatch) throw new TrainingError('This view cannot launch work.', 'BRIEF_OUTDATED')
-    this.binding.checkDispatch(this.binding.revision + 1)
+    this.binding.checkDispatch(this.projectRevision ?? this.binding.revision)
   }
 
   /** @returns the current record of the original project, regardless of the user's current selection. */
@@ -177,7 +180,8 @@ export class Project {
   async commit(): Promise<void> {
     if (!this.binding || !this.pending.length) return
     const batch = this.pending.splice(0)
-    this.revision = await this.binding.publish(batch)
+    const { commitId, revision } = await this.binding.publish(batch)
+    this.publication = { commitId, revision }
   }
 
   /**

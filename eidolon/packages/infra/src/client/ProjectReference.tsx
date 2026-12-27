@@ -6,8 +6,9 @@ import { Tag } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { parseProjectTarget, projectReference } from '../shared/project-target.ts'
 import type { PlaygroundProject } from '../shared/training.ts'
-import { currentBinding } from './feedback.ts'
-import { NS } from './locales.ts'
+import { currentBinding } from './binding.ts'
+import { directoryAddress } from './projects.ts'
+import { en, NS, zh } from './locales.ts'
 
 /** Name shared by the DSH trigger registry and the sent-message rule. */
 export const SOURCE = 'eidolon-project'
@@ -60,14 +61,24 @@ export function projectSource(ctx: Context): InputTriggerSource {
   }
 }
 
-/** Fold the unambiguous target in sent text without loading project names from another Session. */
+/** @returns the full, canonical context block only when it ends the original message. */
+export function contextStart(text: string, target: { start: number; end: number }): number | undefined {
+  if (target.end !== text.length) return
+  for (const copy of [zh, en]) {
+    const prefix = '\n\n' + copy.projectContext + '\n'
+    if (text.endsWith(prefix, target.start)) return target.start - prefix.length
+  }
+}
+
+/** Fold the unambiguous target in sent text independently of display names. */
 export const projectRule: UserTextRule<typeof SOURCE> = {
   id: SOURCE,
   order: 20,
   match(text, from) {
     const target = parseProjectTarget(text)
     if (!target || target.start < from) return
-    const { start, end, id, revision } = target
+    const { end, id, revision } = target
+    const start = Math.max(from, contextStart(text, target) ?? target.start)
     return { id: SOURCE, start, end, data: { projectId: id, revision } }
   },
 }
@@ -76,8 +87,12 @@ export const projectRule: UserTextRule<typeof SOURCE> = {
  * @param props - original text and identifiers verified by the user-text matcher.
  * @returns a compact, stable record of the selected project revision.
  */
-export function SentProject({ node, raw, t }: UserTextNodeProps<typeof SOURCE> & PropsLocale<typeof NS>) {
+export function SentProject({ node, raw, t, sessionId, useResource }: UserTextNodeProps<typeof SOURCE> & PropsLocale<typeof NS>) {
+  const { status, value } = useResource<'eidolon-projects'>(directoryAddress(sessionId))
+  const project = status === 'live' && value?.state === 'ready'
+    ? value.projects.find(row => row.projectId === node.data.projectId && row.linkedSessionIds.includes(sessionId))
+    : undefined
   return <span title={raw}><Tag tone="neutral">
-    {t('sentProject', { id: node.data.projectId.slice(0, 8), revision: node.data.revision })}
+    {t('sentProject', { title: project?.title ?? t('title'), revision: node.data.revision })}
   </Tag></span>
 }

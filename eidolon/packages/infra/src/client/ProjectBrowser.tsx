@@ -1,27 +1,31 @@
 /** Browse projects without changing the current chat, pending approvals, or draft destination. */
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
-  Button, FailureNotice, IconChevronRightOutlineRegular, IconFolderOpenOutlineRegular,
+  Button, FailureNotice, IconChevronDownOutlineRegular, IconChevronRightOutlineRegular, IconFolderOpenOutlineRegular,
   IconLayersOutlineRegular, Modal, Tag,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { TextSearchIndex } from '@deepseek-ai/dsh-util-text-search'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
-import type { PlaygroundFailure, PlaygroundProject, PlaygroundProjectId, PlaygroundVersion } from '../shared/training.ts'
+import type { EidolonTrainingTarget, PlaygroundFailure, PlaygroundProject, PlaygroundProjectId, PlaygroundVersion } from '../shared/training.ts'
 import { projectReference } from '../shared/project-target.ts'
-import { draftTarget, referenceLength, type PrepareDraft } from './draft.ts'
+import { draftTarget, singleLinkedProject, type PrepareDraft } from './draft.ts'
+import type { ExplorationAction } from './exploration-draft.ts'
 import type { NS } from './locales.ts'
-import { DraftReview, Preferences, Starters } from './Playground.tsx'
+import { DraftReview, Preferences, Starters, type StarterHint } from './Playground.tsx'
 import { CiteVersion, CompareVersions, LegacyImport } from './ProjectDecisions.tsx'
 import { directoryAddress, historyAddress, type ProjectActions, type WorkspaceDirectory } from './projects.ts'
+import { readTarget } from './target.ts'
 import css from './TrainingTab.module.css'
 
 type Copy = PropsLocale<typeof NS>
 type Session = Pick<PropsRuntime<'sidebar.right.pane.tab'>, 'useResource' | 'sessionId' | 'useSessions' | 'useInput'>
-type Props = Session & Copy & ProjectActions & {
+type Props = Session & Copy & ProjectActions & ExplorationAction & {
   initial: PlaygroundProjectId | undefined
+  autoTarget?: boolean
   prepareDraft: PrepareDraft
-  record(project?: PlaygroundProject, commitId?: string): ReactNode
+  reset(target?: EidolonTrainingTarget): void
+  record(project?: PlaygroundProject, commitId?: string, hint?: StarterHint): ReactNode
 }
 type Change = { action: 'create' } | { action: 'link' | 'unlink' | 'newSession'; project: PlaygroundProject }
 type State = PlaygroundFailure['state'] | 'sessionFailed' | 'linkFailed'
@@ -34,32 +38,14 @@ function name(project: PlaygroundProject): string {
   return project.title + ' · ' + short(project.projectId)
 }
 
-function linkedTarget(workspace: WorkspaceDirectory, sessionId: SessionId, marker: string) {
-  return workspace.projects.find(row => !row.archived && row.linkedSessionIds.includes(sessionId) && projectReference(row) === marker)
-}
-
-/**
- * @param props - the native input state and its Session's resource reader.
- * @returns a status above the original draft only while an explicit project reference exists.
- */
-export function ProjectDock({ useInput, ...props }: PropsRuntime<'conversation.input.dock'> & Copy) {
-  const marker = useInput(input => draftTarget(input.draft))
-  return marker === undefined ? null : <Destination {...props} useInput={useInput} marker={marker} />
-}
-
-function Destination({ marker, sessionId, useResource, useInput, inputActions, t }: Omit<Session, 'useSessions'> & Pick<PropsRuntime<'conversation.input.dock'>, 'inputActions'> & Copy & { marker: string }) {
-  const { status, value } = useResource<'eidolon-projects'>(directoryAddress(sessionId))
-  const current = useInput(input => input)
-  const end = current.phase === 'plain' ? referenceLength(current) : 0
-  const target = status === 'live' && value?.state === 'ready' && linkedTarget(value, sessionId, marker)
-  return <div className={css.destination} role="status">
-    <IconFolderOpenOutlineRegular size={14} />
-    {target ? <span>{t('draftDestination', { title: name(target) })}</span>
-      : <span className={css.warning}>{t(status === 'loading' ? 'checkingTarget' : 'targetExpired')}</span>}
-    {end > 0 && <Button size="sm" onClick={() => {
-      inputActions.insertText('', { start: 0, end, draftRev: current.draftRev })
-    }}>{t('discussOnly')}</Button>}
-  </div>
+function duplicateTitles(rows: readonly { title: string }[]) {
+  const seen = new Set<string>()
+  const repeats = new Set<string>()
+  for (const { title } of rows) {
+    if (seen.has(title)) repeats.add(title)
+    seen.add(title)
+  }
+  return repeats
 }
 
 /**
@@ -78,104 +64,143 @@ export function ProjectBrowser(props: Props) {
   return <Projects key={value.workspaceId} {...props} workspace={value} />
 }
 
-function Projects({ workspace, sessionId, useSessions, useInput, t, initial, prepareDraft, record, ...actions }:
+function Projects({ workspace, sessionId, useSessions, useInput, t, initial, autoTarget, prepareDraft, record, reset, ...actions }:
   Props & { workspace: WorkspaceDirectory }) {
-  const [manage, showAll] = useState(false)
+  const [picker, setPicker] = useState<'closed' | 'linked' | 'all'>('closed')
+  const manage = picker === 'all'
   const [importing, inspect] = useState(false)
   const [query, search] = useState('')
   const [change, confirm] = useState<Change>()
   const [draft, report] = useState<ReturnType<PrepareDraft>>()
   const marker = useInput(input => draftTarget(input.draft))
   const linked = useMemo(() => workspace.projects.filter(row => row.linkedSessionIds.includes(sessionId)), [workspace, sessionId])
-  const target = marker === undefined ? undefined : linkedTarget(workspace, sessionId, marker)
-  const [view, select] = useState(initial ?? target?.projectId ?? linked[0]?.projectId)
-  const [commit, pin] = useState<string>()
+  const duplicates = useMemo(() => duplicateTitles(workspace.projects), [workspace])
+  const target = marker === undefined ? undefined : linked.find(row => !row.archived && projectReference(row) === marker)
+  const single = marker === undefined ? singleLinkedProject(linked, sessionId) : undefined
+  const only = linked.length === 1 ? linked[0] : undefined
+  const [view, select] = useState(initial ?? target?.projectId ?? single?.projectId ?? only?.projectId)
+  const [commit, setCommit] = useState<string>()
+  const pin = (id?: string, target?: EidolonTrainingTarget) => {
+    setCommit(id)
+    reset(target)
+  }
   const selected = workspace.projects.find(row => row.projectId === view)
   const browse = (id?: PlaygroundProjectId) => {
     select(id)
     pin(undefined)
     report(undefined)
     search('')
-    showAll(false)
+    setPicker('closed')
   }
   const rows = manage ? workspace.projects : linked
   const index = useMemo(() => new TextSearchIndex(rows, row => ({ fuzzy: [row.title], substring: [row.projectId] })), [rows])
   const results = query.trim() ? index.search(query) : rows
   const writable = selected && linked.includes(selected) && !selected.archived && !commit
+  let hint: StarterHint = 'chooseHint'
+  if (autoTarget && single === selected) hint = 'defaultHint'
+  if (marker !== undefined) hint = target === selected ? 'selectedHint' : 'switchHint'
+  const linkHint = t(autoTarget ? 'autoLinkHint' : 'linkHint')
   const sessionName = useSessions(list => list.byId[sessionId]?.title ?? t('newSession') + ' · ' + short(sessionId))
+  const expanded = picker !== 'closed' || !selected
+  const emptyList = manage || !workspace.projects.length ? 'noProjects' : 'noLinks'
+  const togglePicker = () => {
+    search('')
+    setPicker(expanded ? 'closed' : 'linked')
+  }
   return <div className={css.pane}>
-    <section className={css.group}>
+    <section className={css.projectHeader}>
       <header className={css.row}>
-        <span className={css.meta}><IconFolderOpenOutlineRegular size={15} />{workspace.workspaceName}</span>
-        <Button size="sm" onClick={() => { confirm({ action: 'create' }) }}>{t('newProject')}</Button>
-      </header>
-      <div className={css.row}>
-        <h2 className={css.heading}>{t(manage ? 'allProjects' : 'linkedProjects', { count: rows.length })}</h2>
-        <Button size="sm" aria-expanded={manage} onClick={() => { showAll(!manage); search('') }}>
-          {t(manage ? 'doneManaging' : 'manageLinks')}
-        </Button>
-      </div>
-      {(manage || rows.length > 4) && <div className={css.editor}>
-        <input type="search" aria-label={t('findProject')} placeholder={t('findProject')} value={query}
-          onChange={event => { search(event.currentTarget.value) }} />
-      </div>}
-      <div className={css.list}>
-        {results.map(row => {
-          const included = linked.includes(row)
-          return <div key={row.projectId} className={css.entry} data-selected={view === row.projectId}>
-            <Button className={css.project} aria-pressed={view === row.projectId} onClick={() => { browse(row.projectId) }}>
-              <span className={css.name}>{row.title}</span>
-              <span className={css.code}>{short(row.projectId)}</span>
-              {row.archived ? <span>{t('archivedLabel')}</span> : target === row ? <Tag tone="info">{t('writeTarget')}</Tag>
-                : !manage && <IconChevronRightOutlineRegular size={14} />}
+        {selected ? <>
+          <h2 className={css.projectTitle}>
+            <Button className={css.picker} aria-expanded={expanded} onClick={togglePicker}>
+              <span>{selected.title}</span>
+              <IconChevronDownOutlineRegular size={16} />
             </Button>
-            {manage && !row.archived && <Button size="sm" aria-label={t(included ? 'unlinkNamed' : 'linkNamed', { name: name(row) })}
-              onClick={() => { confirm({ action: included ? 'unlink' : 'link', project: row }) }}>
-              {t(included ? 'unlink' : 'link')}
-            </Button>}
+          </h2>
+          <div className={css.actions}>
+            {selected.archived || commit ? <span className={css.label}>{t(commit ? 'pinnedVersion' : 'archived')}</span>
+              : <TargetControl t={t} writable={!!writable} hint={hint}
+                onLink={() => { confirm({ action: 'link', project: selected }) }}
+                onSelect={() => { report(prepareDraft('', undefined, selected)) }} />}
+            <Versions key={selected.projectId} sessionId={sessionId} project={selected} useResource={actions.useResource}
+              t={t} commit={commit} pin={pin} workspace={workspace} manageProject={actions.manageProject}
+              view={(id, version) => { browse(id); pin(version) }} />
           </div>
-        })}
-      </div>
-      {!results.length && <div className={css.label}>{t(query.trim() ? 'noMatches' : manage ? 'noProjects' : 'noLinks')}</div>}
-      {manage && <div className={css.row}>
-        <div className={css.label}>{t('linkHint')}</div>
-        <Button size="sm" variant="outline" onClick={() => { inspect(true) }}>{t('importRecord')}</Button>
+        </> : <h2 className={css.title}>{t(workspace.projects.length ? 'pickProject' : 'firstProject')}</h2>}
+      </header>
+      {expanded && <div className={css.directory}>
+        <div className={css.row}>
+          <span className={css.meta}><IconFolderOpenOutlineRegular size={15} />{workspace.workspaceName}</span>
+          <div className={css.actions}>
+            <Button size="sm" aria-expanded={manage} onClick={() => { setPicker(manage ? 'linked' : 'all'); search('') }}>
+              {t(manage ? 'doneManaging' : 'manageLinks')}
+            </Button>
+            <Button size="sm" variant={workspace.projects.length ? 'outline' : 'primary'}
+              onClick={() => { confirm({ action: 'create' }) }}>{t('newProject')}</Button>
+          </div>
+        </div>
+        {rows.length > 0 && <h2 className={css.heading}>{t(manage ? 'allProjects' : 'linkedProjects', { count: rows.length })}</h2>}
+        {(manage || rows.length > 4) && <div className={css.editor}>
+          <input type="search" aria-label={t('findProject')} placeholder={t('findProject')} value={query}
+            onChange={event => { search(event.currentTarget.value) }} />
+        </div>}
+        {results.length > 0 && <div className={css.list}>
+          {results.map(row => {
+            const included = linked.includes(row)
+            return <div key={row.projectId} className={css.entry} data-selected={view === row.projectId}>
+              <Button className={css.project} aria-pressed={view === row.projectId} onClick={() => { browse(row.projectId) }}>
+                <span className={css.name}>{row.title}</span>
+                {duplicates.has(row.title) && <span className={css.code}>{short(row.projectId)}</span>}
+                {row.archived && <span>{t('archivedLabel')}</span>}
+                {!row.archived && target === row && <Tag tone="info">{t('writeTarget')}</Tag>}
+                {!row.archived && target !== row && !manage && <IconChevronRightOutlineRegular size={14} />}
+              </Button>
+              {manage && !row.archived && <Button size="sm" aria-label={t(included ? 'unlinkNamed' : 'linkNamed', { name: name(row) })}
+                onClick={() => { confirm({ action: included ? 'unlink' : 'link', project: row }) }}>
+                {t(included ? 'unlink' : 'link')}
+              </Button>}
+            </div>
+          })}
+        </div>}
+        {!results.length && <div className={css.label}>{t(query.trim() ? 'noMatches' : emptyList)}</div>}
+        {manage && <div className={css.row}>
+          <div className={css.label}>{linkHint}</div>
+          <Button size="sm" variant="outline" onClick={() => { inspect(true) }}>{t('importRecord')}</Button>
+        </div>}
+        {selected && <LinkedSessions key={selected.projectId} t={t} sessionId={sessionId} project={selected} useSessions={useSessions}
+          openSession={actions.openSession} start={() => { confirm({ action: 'newSession', project: selected }) }} />}
       </div>}
       {marker !== undefined && !target && <div className={css.warning} role="status">{t('targetExpired')}</div>}
+      {target && target !== selected && <span className={css.label}>{t('draftDestination', { title: duplicates.has(target.title) ? name(target) : target.title })}</span>}
+      {selected && draft !== 'added' && <DraftReview t={t} draft={draft} report={report} />}
     </section>
-    {selected ? <>
-      <section className={css.group}>
-        <header className={css.row}>
-          <span className={css.label}>{t('viewing')}</span>
-          <Versions key={selected.projectId} sessionId={sessionId} project={selected} useResource={actions.useResource}
-            t={t} commit={commit} pin={pin} workspace={workspace} manageProject={actions.manageProject}
-            view={(id, version) => { browse(id); pin(version) }} />
-        </header>
-        <h2 className={css.title}>{selected.title}</h2>
-        <div className={css.row}>
-          {selected.archived || commit ? <span className={css.label}>{t(commit ? 'pinnedVersion' : 'archived')}</span>
-            : writable ? target === selected ? <span className={css.label}>{t('destinationSet')}</span>
-              : <Button size="sm" variant="outline" onClick={() => { report(prepareDraft('', undefined, selected)) }}>
-                {t(marker === undefined ? 'chooseTarget' : 'replaceTarget')}
-              </Button>
-              : <Button size="sm" variant="outline" onClick={() => { confirm({ action: 'link', project: selected }) }}>
-                {t('linkCurrent')}
-              </Button>}
-          {target && target !== selected && <span className={css.label}>{t('draftDestination', { title: name(target) })}</span>}
-        </div>
-        <DraftReview t={t} draft={draft} report={report} />
-      </section>
-      <LinkedSessions key={selected.projectId} t={t} sessionId={sessionId} project={selected} useSessions={useSessions}
-        openSession={actions.openSession} start={() => { confirm({ action: 'newSession', project: selected }) }} />
-      {record(selected, commit)}
-    </> : view ? <FailureNotice message={t('mismatch')} retryLabel={t('showProjects')} onRetry={() => { browse(); showAll(true) }} />
-      : <><Starters t={t} prepareDraft={prepareDraft} /><Preferences t={t} prepareDraft={prepareDraft} /></>}
+    {selected && record(selected, commit, hint)}
+    {!selected && view && <FailureNotice message={t('mismatch')} retryLabel={t('showProjects')}
+      onRetry={() => { browse(); setPicker('all') }} />}
+    {!view && <>
+      <Starters t={t} prepareDraft={prepareDraft} hint="discussHint" />
+      <Preferences t={t} prepareDraft={prepareDraft} beginExploration={actions.beginExploration} />
+    </>}
     {importing && <LegacyImport t={t} sessionId={sessionId} workspace={workspace} useResource={actions.useResource}
       legacyProject={actions.legacyProject} manageProject={actions.manageProject}
       cancel={() => { inspect(false) }} done={id => { inspect(false); browse(id) }} />}
-    {change && <ConfirmChange change={change} workspace={workspace} sessionId={sessionId} sessionName={sessionName}
+    {change && <ConfirmChange change={change} workspace={workspace} sessionId={sessionId} sessionName={sessionName} linkHint={linkHint}
       t={t} {...actions} cancel={() => { confirm(undefined) }} done={id => { confirm(undefined); browse(id) }} />}
   </div>
+}
+
+function TargetControl({ t, writable, hint, onLink, onSelect }: Copy & {
+  hint: StarterHint
+  writable: boolean
+  onLink(): void
+  onSelect(): void
+}) {
+  if (!writable) return <Button size="sm" variant="outline" onClick={onLink}>{t('linkCurrent')}</Button>
+  if (hint === 'defaultHint') return null
+  if (hint === 'selectedHint') return <Tag tone="info">{t('destinationSet')}</Tag>
+  return <Button size="sm" variant="outline" onClick={onSelect}>
+    {t(hint === 'switchHint' ? 'replaceTarget' : 'chooseTarget')}
+  </Button>
 }
 
 type ProjectProps = Copy & { sessionId: SessionId; project: PlaygroundProject }
@@ -191,6 +216,7 @@ function LinkedSessions({ sessionId, project, t, useSessions, openSession, start
   const index = useMemo(() => new TextSearchIndex(rows, row => ({ fuzzy: [row.title], substring: [row.id] })), [rows])
   const selected = rows.find(row => row.id === preview)
   const updated = selected && sessions[selected.id]?.updatedAt
+  const duplicates = useMemo(() => duplicateTitles(rows), [rows])
   const matches = query.trim() ? index.search(query) : rows
   return <section className={css.group}>
     <div className={css.row}>
@@ -204,7 +230,7 @@ function LinkedSessions({ sessionId, project, t, useSessions, openSession, start
     <div className={css.list}>
       {matches.map(({ id, title }) => <div key={id} className={css.session}>
         <span className={css.name}>{title}</span>
-        <span className={css.code}>{short(id)}</span>
+        {duplicates.has(title) && <span className={css.code}>{short(id)}</span>}
         {id === sessionId ? <span className={css.label}>{t('here')}</span>
           : <Button size="sm" onClick={() => { inspect(id) }}>{t('previewSession')}</Button>}
       </div>)}
@@ -225,7 +251,7 @@ function LinkedSessions({ sessionId, project, t, useSessions, openSession, start
 }
 
 type VersionProps = ProjectProps & Pick<Session, 'useResource'> & Pick<ProjectActions, 'manageProject'> & {
-  commit: string | undefined; pin(id?: string): void; workspace: WorkspaceDirectory
+  commit: string | undefined; pin(id?: string, target?: EidolonTrainingTarget): void; workspace: WorkspaceDirectory
   view(project: PlaygroundProjectId, commit?: string): void
 }
 
@@ -237,7 +263,7 @@ function Versions(props: VersionProps) {
       {commit ? t('versionId', { id: short(commit) }) : t('versions')}
     </Button>
     {open && <Modal open title={t('versions')} description={name(project)} closeLabel={t('cancel')} onClose={() => { show(false) }}>
-      <History {...props} pin={id => { props.pin(id); show(false) }}
+      <History {...props} pin={(id, target) => { props.pin(id, target); show(false) }}
         view={(id, version) => { props.view(id, version); show(false) }} />
     </Modal>}
   </>
@@ -254,6 +280,16 @@ function decision(row: PlaygroundVersion, t: Copy['t'], compact = false) {
   const run = !(compact && row.taskId) && row.runId && (row.runId.length > 16 ? '…' + row.runId.slice(-8) : row.runId)
   return [t(changes[row.kind]), row.taskId, row.version && t('decisionVersion', { version: row.version }), run, status]
     .filter(Boolean).join(' · ')
+}
+
+function versionTarget(projectId: PlaygroundProjectId, row: PlaygroundVersion, history: readonly PlaygroundVersion[]): EidolonTrainingTarget | undefined {
+  const { runId, taskId, kind } = row
+  const version = row.version ?? (runId && history.find(item => item.kind === 'run' && item.runId === runId)?.version)
+  if (!version) return
+  if (taskId) return readTarget({ projectId, version, itemId: taskId })
+  if (kind === 'plan') return { projectId, version, plan: true }
+  if (kind === 'review') return { projectId, version, focus: 'data' }
+  if (runId) return { projectId, version, runId, focus: kind === 'evaluation' ? 'evaluation' : 'experiments' }
 }
 
 function History(props: VersionProps) {
@@ -286,7 +322,7 @@ function History(props: VersionProps) {
             const source = linked && workspace.projects.find(item => item.projectId === ref?.sourceId
               && !item.archived && item.linkedSessionIds.includes(sessionId))
             return <div className={css.field} key={row.commitId}>
-              <Button className={css.choice} title={row.runId} aria-pressed={row.commitId === commit} onClick={() => { pin(row.commitId) }}>
+              <Button className={css.choice} title={row.runId} aria-pressed={row.commitId === commit} onClick={() => { pin(row.commitId, versionTarget(project.projectId, row, versions)) }}>
                 <span className={css.choiceText}>
                   <span className={css.heading}>{decision(row, t)}</span>
                   <span className={css.label}>{new Date(row.created).toLocaleString()} · {short(row.commitId)}</span>
@@ -302,9 +338,9 @@ function History(props: VersionProps) {
   </div>
 }
 
-function ConfirmChange({ change, workspace, sessionId, sessionName, t, manageProject, startSession, cancel, done }:
+function ConfirmChange({ change, workspace, sessionId, sessionName, linkHint, t, manageProject, startSession, cancel, done }:
   Copy & ProjectActions & {
-    sessionId: SessionId; sessionName: string; workspace: WorkspaceDirectory; change: Change
+    sessionId: SessionId; sessionName: string; workspace: WorkspaceDirectory; change: Change; linkHint: string
     cancel(): void; done(id?: PlaygroundProjectId): void
   }) {
   const [title, edit] = useState('')
@@ -343,9 +379,9 @@ function ConfirmChange({ change, workspace, sessionId, sessionName, t, managePro
     }
   }
   const label = t(action === 'create' ? 'createAndLink' : action)
+  const description = { create: t('createHint'), newSession: t('newSessionHint'), unlink: t('unlinkHint'), link: linkHint }
   return <Modal open title={label} closeLabel={t('cancel')} onClose={cancel}
-    description={t(action === 'create' ? 'createHint' : action === 'newSession' ? 'newSessionHint'
-      : action === 'unlink' ? 'unlinkHint' : 'linkHint')}
+    description={description[action]}
     footer={<>
       <Button onClick={cancel}>{t('cancel')}</Button>
       <Button variant="primary" disabled={disabled} onClick={() => { void submit() }}>{busy ? t('saving') : label}</Button>

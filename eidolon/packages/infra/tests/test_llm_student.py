@@ -8,16 +8,16 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 PACKAGE = Path(__file__).resolve().parents[1]
 SKILL = PACKAGE / "skills/eidolon-training"
-sys.path[:0] = [str(SKILL / "student"), str(SKILL / "teacher"), str(PACKAGE.parents[1] / "evals/live/llm")]
+sys.path[:0] = [str(SKILL / "student"), str(SKILL / "teacher")]
 
 from learner import cache_key, configuration, snapshot  # noqa: E402
 from stage import connected_cli, files, fill, from_host, verify  # noqa: E402
 from verification import holdout_digest  # noqa: E402
-from verify import check_holdout, score  # noqa: E402
+from verify import check_holdout, checked, reserve, score, stopped  # noqa: E402
 
 REVISION = "1" * 40
 
@@ -114,6 +114,36 @@ class StudentTest(unittest.TestCase):
                 check_holdout({**order, name: [{"input": "second"}]}, fixture, holdout_digest)
         with self.assertRaises(ValueError):
             check_holdout(order, {**fixture, "queries": ["first", "third"]}, holdout_digest)
+
+    def test_only_one_evaluation_can_claim_an_approved_order(self):
+        with tempfile.TemporaryDirectory() as temp:
+            order = Path(temp) / "run-1.json"
+            order.write_text("{}")
+            digest = hashlib.sha256(order.read_bytes()).hexdigest()
+            self.assertEqual(checked(order, digest), {})
+            order.write_text("[]")
+            with self.assertRaises(ValueError):
+                checked(order, digest)
+            reserve(order, "first")
+            with self.assertRaises(FileExistsError):
+                reserve(order, "duplicate")
+            self.assertEqual(order.with_suffix(".verification.submitting").read_text(), "first")
+            other = Path(temp) / "run-2.json"
+            other.with_suffix(".verification.json").write_text("{}")
+            with self.assertRaises(ValueError):
+                reserve(other, "already done")
+
+    def test_release_needs_both_stopped_and_zero_active_tasks(self):
+        app = Mock()
+        state = app.info.return_value.lifecycle.state
+        state.name = "RUNNING"
+        app.stop.side_effect = lambda: setattr(state, "name", "STOPPED")
+        with patch("verify.time.sleep") as wait:
+            stopped(app, Mock(side_effect=[1, 0]))
+            app.stop.assert_called_once_with()
+            wait.assert_called_once_with(1)
+            with self.assertRaises(RuntimeError):
+                stopped(app, lambda _app: 1)
 
     def test_better_overall_error_does_not_override_false_positives(self):
         truth = ["blue", "red", "red"]

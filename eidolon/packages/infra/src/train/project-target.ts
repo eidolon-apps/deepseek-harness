@@ -2,12 +2,12 @@
 
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
-import { extractTextContent } from '@deepseek-ai/dsh-llm/message'
+import { extractTextContent, type UserMessage } from '@deepseek-ai/dsh-llm/message'
 import type { ToolExecution } from '@deepseek-ai/dsh-tools'
 import { TrainingError } from './error.ts'
 import { isProjectId, parseProjectTarget } from '../shared/project-target.ts'
 import { projectStore } from './project-access.ts'
-import type { ProjectSnapshot } from './projects/index.ts'
+import type { ProjectSnapshot, ProjectStore } from './projects/index.ts'
 import { Project } from './record.ts'
 
 /** The plan's own revision and the project concurrency check are independent. */
@@ -17,17 +17,28 @@ export const projectParameters = {
 } as const
 
 function stale(): never {
-  throw new TrainingError('Select the intended linked project in Playground and send its current projectId and projectRevision together.', 'BRIEF_OUTDATED')
+  throw new TrainingError('Select or refresh the project above the chat input and send the request again. Never ask the user to type identifiers.', 'BRIEF_OUTDATED')
 }
 
-function sent(agent: Agent): { id: string; revision: number } | undefined {
+// Continue only immediately successive writes by this Agent under the same explicit selection.
+// A concurrent change, even a link change or a receipt, breaks the chain.
+const advances = new WeakMap<Agent, {
+  store: ProjectStore
+  projectId: ProjectSnapshot['projectId']
+  message: UserMessage['id']
+  turn: number
+  sentRevision: number
+  revision: number
+}>()
+
+function sent(agent: Agent) {
   if (!agent.session?.id) return
   const prompt = agent.session.deriveMessages().findLast(message => message.role === 'user' && message.source.kind === 'user')
   if (!prompt) return
   const text = extractTextContent(prompt.content, { separator: '\n' })
   const target = parseProjectTarget(text)
   if (target === null) stale()
-  return target
+  return target && { ...target, message: prompt.id }
 }
 
 /** Directory-only C1 remains explicit outside Workspace ownership. */
@@ -57,6 +68,9 @@ export function toolProject<T extends Project | undefined>(
   const sessionId = agent.session.id
   const owner = ctx.get('workspaceRegistry')?.resolveBySession(sessionId)
   if (!owner) stale()
+  const message = sent(agent)?.message
+  const turnOf = () => ctx.get('agents')?.turnBoundaryOf(agent.session).openTurnStartSeq
+  const turn = turnOf()
   const checkAccess = () => {
     exec.signal.throwIfAborted()
     const registry = ctx.get('workspaceRegistry')
@@ -64,7 +78,7 @@ export function toolProject<T extends Project | undefined>(
     const peer = ctx.invocation?.peer
     if ((peer && (peer.principal.kind !== 'owner' || peer.signal.aborted))
       || !registry || registry.resolveBySession(sessionId)?.id !== owner.id || registry.archivedSessionIds.includes(sessionId)
-      || target?.id !== projectId || target.revision !== projectRevision
+      || target?.id !== projectId || target.revision !== projectRevision || target.message !== message || turnOf() !== turn
       || ctx.workingDirectory.host(agent.session) !== undefined || ctx.workingDirectory.get(agent.session) !== folder) stale()
   }
   checkAccess()
@@ -75,7 +89,12 @@ export function toolProject<T extends Project | undefined>(
     return value
   }
   const snapshot = read()
-  if (snapshot.archived || !snapshot.linkedSessionIds.includes(sessionId) || snapshot.revision !== projectRevision) stale()
+  if (snapshot.archived || !snapshot.linkedSessionIds.includes(sessionId)) stale()
+  if (snapshot.revision !== projectRevision) {
+    const prior = advances.get(agent)
+    if (prior?.store !== store || prior.projectId !== projectId || prior.message !== message || prior.turn !== turn
+      || prior.sentRevision !== projectRevision || prior.revision !== snapshot.revision) stale()
+  }
 
   const copy = (base: ProjectSnapshot): Project => Project.fromSnapshot(folder, {
     ...base, sessionId, names: { workspace: owner.title, project: base.name },
@@ -90,13 +109,16 @@ export function toolProject<T extends Project | undefined>(
       const source = { projectId, revision, sessionId, entries }
       if (entries.every(entry => ['submitted', 'end', 'report-end'].includes(entry.kind))) {
         const operationId = JSON.stringify(entries.map(item => [item.kind, 'run' in item ? item.run : 'id' in item ? item.id : '']))
-        return (await store.publishReceipt({ ...source, operationId })).revision
+        return store.publishReceipt({ ...source, operationId })
       }
       checkAccess()
       const operationId = JSON.stringify([sessionId, exec.callId, revision])
       const committed = await store.publish({ ...source, operationId, checkAccess })
       checkAccess()
-      return committed.revision
+      if (turn != null && message && projectRevision !== undefined && committed.revision === revision + 1) {
+        advances.set(agent, { store, projectId, message, turn, sentRevision: projectRevision, revision: committed.revision })
+      }
+      return committed
     },
   })
   return copy(snapshot)

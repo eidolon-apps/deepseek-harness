@@ -175,6 +175,9 @@ export class InputHub implements SessionInputResolver {
         })
       },
       messageSubmitted: (submission) => { reportMessageSubmission(this.rootCtx, submission) },
+      messageContext: (signal, hasQuotes) => this.rootCtx.get('uiConversation')?.messageContext.collect({
+        sessionId: session.sessionId, signal, hasQuotes,
+      }),
       inputTriggers: () => this.controller(actx),
       popup: () => this.popup(actx),
       inbox: session.projections.faceOf('inbox') as ObservableSnapshot<InboxState | undefined>,

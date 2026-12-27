@@ -1,10 +1,11 @@
 /** The Host owns approved work and results. Local checkbox edits only propose a new scope in chat. */
-import { useState, type CSSProperties } from 'react'
+import { useState, type CSSProperties, type ReactNode } from 'react'
 import { Button, Checkbox, Tag, type TagTone } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { EidolonPlan, EidolonTrainingTarget, EidolonWorkId, EidolonWorkItem, EidolonWorkReport } from '../shared/training.ts'
 import type { PrepareDraft } from './draft.ts'
 import type { NS } from './locales.ts'
+import { ReportReference } from './ReportReference.tsx'
 import { DraftReview } from './Playground.tsx'
 import css from './TrainingTab.module.css'
 
@@ -18,7 +19,7 @@ const gaps = new Map<string, 'sourceData' | 'answerColumn' | 'predictionColumn' 
   ['files', 'sourceData'], ['answer', 'answerColumn'], ['current', 'predictionColumn'], ['deliverable', 'deliverable'],
 ] as const)
 
-function Report({ report, t }: Copy & { report: EidolonWorkReport }) {
+function Report({ report, t, actions }: Copy & { report: EidolonWorkReport; actions: ReactNode }) {
   const { rows, kept, duplicates, conflicts, missing, compared, correct, wrong, volume, path, digest, seconds } = report
   const locale = t('numberLocale')
   const { format } = new Intl.NumberFormat(locale)
@@ -35,9 +36,9 @@ function Report({ report, t }: Copy & { report: EidolonWorkReport }) {
     headline = t('comparison', { count: format(compared), wrong: format(wrong), rate: percentage.format(ratio) })
     width = { '--share': String(ratio * 100) + '%' }
   }
-  return <section className={css.report}>
+  return <section className={css.outcome}>
     <div className={css.row}>
-      <strong className={css.heading}>{headline}</strong>
+      <strong className={css.measure}>{headline}</strong>
       <Tag tone={report.reloaded ? 'neutral' : 'warning'}>{t(report.reloaded ? 'reloaded' : 'notReloaded')}</Tag>
     </div>
     {width && <div className={css.track} style={width} aria-hidden="true" />}
@@ -45,11 +46,12 @@ function Report({ report, t }: Copy & { report: EidolonWorkReport }) {
       <span>{retained}</span>
       {!!compared && correct !== undefined && <span>{t('agreement', { count: format(correct) })}</span>}
     </div>}
-    <div className={css.facts}>
+    <div className={css.quality}>
       <span>{t('duplicateRows', { count: format(duplicates) })}</span>
       <span>{t('conflictRows', { count: format(conflicts) })}</span>
       <span>{t('missingRows', { count: format(missing) })}</span>
     </div>
+    {actions}
     <details className={css.details}>
       <summary>{t('reportLocation')}</summary>
       <dl className={css.properties}>
@@ -66,7 +68,8 @@ function Report({ report, t }: Copy & { report: EidolonWorkReport }) {
   </section>
 }
 
-function Item({ t, item, names, checked, toggle, disabled }: Copy & {
+function Item({ t, item, names, checked, toggle, disabled, actions }: Copy & {
+  actions?: ReactNode
   item: EidolonWorkItem
   names: ReadonlyMap<string, string>
   checked?: boolean
@@ -85,30 +88,37 @@ function Item({ t, item, names, checked, toggle, disabled }: Copy & {
   if (status === 'pending') state = t('pendingWork')
   else if (status !== 'failed') state = t(status)
   return <article className={css.work} data-selected={checked}>
-    <div className={css.workBody}>
-      <div className={css.group}>
-        {toggle && <Checkbox label={title} className={css.taskTitle} checked={!!checked} disabled={!!disabled} onChange={toggle} />}
-        {!toggle && <h4 className={css.heading}>{title}</h4>}
-        <div className={css.meta}>
-          {changed && <Tag tone="info">{t(checked ? 'willSelect' : 'willRemove')}</Tag>}
-          {showStatus && <Tag tone={tone[status]}>{state}</Tag>}
-          <span>{dependencies.length ? t('depends', { items: dependencies.join(', ') }) : t('independent')}</span>
-        </div>
+    <header className={css.row}>
+      {toggle && <Checkbox label={title} className={css.taskTitle} checked={!!checked} disabled={!!disabled} onChange={toggle} />}
+      {!toggle && <h3 className={css.heading}>{title}</h3>}
+      <div className={css.meta}>
+        {changed && <Tag tone="info">{t(checked ? 'willSelect' : 'willRemove')}</Tag>}
+        {showStatus && <Tag tone={tone[status]}>{state}</Tag>}
+        <span>{t(outcomes[item.deliverable])} · {t('decisionVersion', { version })}</span>
       </div>
-      <div className={css.workQuestion}>
-        <div>{question}</div>
-        {why && <div className={css.label}>{why}</div>}
-        {missing.length > 0 && <div className={css.warning}>{t('needs', { items: missing.join(', ') })}</div>}
+    </header>
+    {!report && <div className={css.workQuestion}>
+      <div>{question}</div>
+      {why && <div className={css.label}>{why}</div>}
+      <div className={css.meta}>
+        {method && <span>{method}</span>}
+        {model && <span>{model}</span>}
+        <span>{dependencies.length ? t('depends', { items: dependencies.join(', ') }) : t('independent')}</span>
       </div>
-      <div className={css.workOutcome}>
-        <span>{method ?? t(outcomes[item.deliverable])}</span>
-        {method && <span className={css.label}>{t(outcomes[item.deliverable])}</span>}
-        {model && <span className={css.label}>{model}</span>}
-      </div>
-    </div>
+    </div>}
+    {missing.length > 0 && <div className={css.warning}>{t('needs', { items: missing.join(', ') })}</div>}
+    {status === 'done' && item.deliverable === 'standard' && <div className={css.goal}>{item.criteria}</div>}
+    {report && <Report t={t} report={report} actions={actions} />}
     <details className={css.details}>
-      <summary>{t('details')} · {t('itemVersion', { id, version })}</summary>
+      <summary>{t('details')}</summary>
       <dl className={css.properties}>
+        <dt>{t('workHeading')}</dt><dd>{t('itemVersion', { id, version })}</dd>
+        {report && <>
+          <dt>{t('decisionHeading')}</dt><dd>{question}{why && <div className={css.label}>{why}</div>}</dd>
+          {method && <><dt>{t('methodHeading')}</dt><dd>{method}</dd></>}
+          {model && <><dt>{t('sectionModels')}</dt><dd>{model}</dd></>}
+          {dependencies.length > 0 && <><dt>{t('workHeading')}</dt><dd>{t('depends', { items: dependencies.join(', ') })}</dd></>}
+        </>}
         <dt>{t('unit')}</dt><dd>{item.unit}</dd>
         {(status !== 'done' || item.deliverable !== 'standard') && <><dt>{t('criteria')}</dt><dd>{item.criteria}</dd></>}
         {files.length > 0 && <><dt>{t('sourceData')}</dt><dd>{files.join('\n')}</dd></>}
@@ -118,8 +128,6 @@ function Item({ t, item, names, checked, toggle, disabled }: Copy & {
         {item.run && !report && <><dt>{t('runId')}</dt><dd>{item.run}</dd></>}
       </dl>
     </details>
-    {status === 'done' && item.deliverable === 'standard' && <div className={css.report}>{item.criteria}</div>}
-    {report && <Report t={t} report={report} />}
   </article>
 }
 
@@ -152,10 +160,9 @@ export function Plan({ t, plan, address, prepareDraft, live, target, choose }: P
   }
   if (target?.itemId) {
     const saved = plan.items.find(item => item.id === target.itemId && item.version === target.version)
-    return <section className={css.group}>
-      <h3 className={css.heading}>{t('historyLabel', { version: target.version })}</h3>
-      {saved && <Item t={t} item={saved} names={new Map()} />}
-    </section>
+    return saved && <Item t={t} item={saved} names={new Map()}
+      actions={live && latest.includes(saved) &&
+        <ReportReference t={t} address={address} prepareDraft={prepareDraft} item={saved} plan={plan} />} />
   }
   const checked = (item: EidolonWorkItem) => item.selected !== changes.has(item.id)
   const selected = latest.filter(checked)
@@ -176,18 +183,15 @@ export function Plan({ t, plan, address, prepareDraft, live, target, choose }: P
     </div>
     <DraftReview t={t} draft={draft} report={report} />
     <div className={css.tasks}>
-      <div className={css.columnHeadings}>
-        <span>{t('workHeading')}</span>
-        <span>{t('methodHeading')}</span>
-        <span>{t('decisionHeading')}</span>
-      </div>
-      {latest.map(item => <Item key={item.id} t={t} item={item} names={names} disabled={!live}
-        checked={checked(item)} toggle={() => {
-          const next = new Set(changes)
-          if (!next.delete(item.id)) next.add(item.id)
-          edit(next)
-          report(undefined)
-        }} />)}
+      {latest.map(item =>
+        <Item key={item.id} t={t} item={item} names={names} disabled={!live}
+          actions={live && <ReportReference t={t} address={address} prepareDraft={prepareDraft} item={item} plan={plan} />}
+          checked={checked(item)} toggle={() => {
+            const next = new Set(changes)
+            if (!next.delete(item.id)) next.add(item.id)
+            edit(next)
+            report(undefined)
+          }} />)}
     </div>
     {history.length > 0 && <details className={css.details}>
       <summary>{t('prior')}</summary>

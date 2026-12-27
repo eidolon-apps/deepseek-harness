@@ -59,7 +59,7 @@
 
 用户从“退款承诺抽取”开始，或先指定直接偏好优化（DPO），最后应得到同一份探索方案。[场景与方法](../capabilities/README.zh.md#discovery)可以各自留空、组合、锁定或自定义。LoRA 等参数更新方式独立选择。六个阶段入口只决定工作从哪里开始、在哪里结束。
 
-现有 [Preferences](../../packages/infra/src/client/Playground.tsx) 只能将偏好写成草稿文字。拟让对话、两个探索入口和已有成果共用[同一套方案校验](exploration/README.zh.md#proposal)。目录提供候选，用户材料决定可以验证什么，站点证据决定具体组合是否可用。每项限制单列依据与下一步。即使已连接 Infra，缺少偏好对也不能启动 DPO。
+[现有探索入口](../../packages/infra/src/client/Playground.tsx)共用场景、方法和参数更新目录，形成可编辑的对话草稿。[Host 预览](exploration/README.zh.md#proposal)核实选择并列出待确认的条件。用户材料决定可以验证什么，站点证据决定组合能否执行。界面中的建议尚未绑定站点证据。已连接 Infra 也不能在缺少偏好对时启动 DPO。
 
 **三种动作。** 在原生输入框预览后由用户发送，才让模型看到选定的材料。直接确认保存会话方案只增加[本地可回看的版本](persistence/README.zh.md#proposals)。另存为项目业务版本才需要核对目标、关联与项目修订。三者均不批准训练。详见[双向编辑](exploration/README.zh.md#editing)、[方案到运行](exploration/README.zh.md#publication)和[执行校验](exploration/README.zh.md#execution)。
 

@@ -1,8 +1,10 @@
 """Replay a saved student on a new GPU and grade withheld predictions on a separate CPU."""
 
+import hashlib
 import json
 import math
 import re
+import signal
 import sys
 import time
 import uuid
@@ -60,8 +62,54 @@ def check_holdout(order, fixture, holdout_digest):
         raise ValueError("A holdout input appears in the training order.")
 
 
-def main(order_path, plugin, holdout_path):
-    import hashlib
+def checked(path, digest):
+    """Read the same bytes the Host authorized."""
+    data = path.read_bytes()
+    if hashlib.sha256(data).hexdigest() != digest:
+        raise ValueError("Approved evaluation inputs have changed.")
+    return json.loads(data)
+
+
+def reserve(order_path, name):
+    """Only the process that created this marker can deploy or clean up this evaluation."""
+    if order_path.with_suffix(".verification.json").exists():
+        raise ValueError("Check the existing report.")
+    with order_path.with_suffix(".verification.submitting").open("x") as marker:
+        marker.write(name)
+
+
+def stopped(app, live_tasks):
+    """Do not accept an evaluation until the entire app has stopped."""
+    if app.info(refresh=True).lifecycle.state.name != "STOPPED":
+        app.stop()
+    for _ in range(90):
+        if app.info(refresh=True).lifecycle.state.name == "STOPPED" and live_tasks(app.app_id) == 0:
+            return
+        time.sleep(1)
+    raise RuntimeError("Independent verification release unknown.")
+
+
+def cleanup(order_path, plugin, order_digest, request_id):
+    """Reconcile this submission after a local interruption without starting any functions."""
+    import modal
+
+    sys.path.insert(0, str(plugin / "train"))
+    from identity import identity
+    from launch import live_tasks
+
+    marker = order_path.with_suffix(".verification.submitting")
+    name = "eidolon-llm-check-" + str(uuid.UUID(request_id))
+    if not marker.exists() or marker.read_text() != name:
+        return
+    if checked(order_path, order_digest)["identity"] != identity():
+        raise RuntimeError("Reconnect to the original workspace.")
+    app = modal.App.lookup(name)
+    if app.info().description != name:
+        raise RuntimeError("Unexpected evaluation deployment.")
+    stopped(app, live_tasks)
+
+
+def main(order_path, plugin, holdout_path, order_digest, file_digest, request_id):
 
     import modal
 
@@ -73,7 +121,7 @@ def main(order_path, plugin, holdout_path):
     from launch import live_tasks
     from verification import holdout_digest, write_verification
 
-    order = json.loads(order_path.read_bytes())
+    order = checked(order_path, order_digest)
     run = order["run"]
     if (order["identity"] != identity() or order["volume"] != "eidolon-train-" + order_path.parent.name
             or not re.fullmatch(r"run-[1-9][0-9]*", run) or run != order_path.stem):
@@ -90,7 +138,7 @@ def main(order_path, plugin, holdout_path):
             or release["call"] != order_path.with_suffix(".call").read_text()):
         raise ValueError("Confirm termination of the original call first.")
     args = learner.configuration(order["args"])
-    fixture = json.loads(holdout_path.read_bytes())
+    fixture = checked(holdout_path, file_digest)
     check_holdout(order, fixture, holdout_digest)
     test = order["test"]
     result = json.loads(order_path.with_suffix(".result.json").read_bytes())
@@ -105,7 +153,7 @@ def main(order_path, plugin, holdout_path):
             or not 0 < stats["trainable"] < stats["parameters"]):
         raise ValueError("Student training results do not match the order.")
     image = modal.Image.debian_slim(python_version=order["python"])
-    app = modal.App("eidolon-llm-check-" + str(uuid.uuid4()), include_source=False)
+    app = modal.App("eidolon-llm-check-" + str(uuid.UUID(request_id)), include_source=False)
     config = dict(
         env={"PYTHONPATH": "/root"}, block_network=True, restrict_modal_access=True,
         cpu=2, retries=0, max_containers=1, single_use_containers=True,
@@ -120,6 +168,7 @@ def main(order_path, plugin, holdout_path):
         gpu="any", memory=order["memory"], timeout=order["seconds"], **config,
     )(infer)
     app.function(image=image.add_local_file(__file__, "/root/verify.py"), memory=4096, timeout=120, **config)(score)
+    reserve(order_path, app.name)
     try:
         app.deploy()
         first = modal.Function.from_name(app.name, "infer").spawn(
@@ -134,13 +183,7 @@ def main(order_path, plugin, holdout_path):
         metrics = second.get(timeout=240)
     finally:
         if app.app_id:
-            app.stop()
-            for _ in range(90):
-                if app.info(refresh=True).lifecycle.state.name == "STOPPED" and live_tasks(app.app_id) == 0:
-                    break
-                time.sleep(1)
-            else:
-                raise RuntimeError("Independent verification release unknown.")
+            stopped(app, live_tasks)
     proof = dict(
         weights=stats["digest"], inference=hashlib.sha256(first.object_id.encode()).hexdigest(),
         scoring=hashlib.sha256(second.object_id.encode()).hexdigest(), state="STOPPED", tasks=0,
@@ -155,4 +198,8 @@ def main(order_path, plugin, holdout_path):
 
 
 if __name__ == "__main__":
-    main(*map(Path, sys.argv[1:]))
+    signal.signal(signal.SIGTERM, signal.default_int_handler)
+    if sys.argv[1] == "--stop":
+        cleanup(*map(Path, sys.argv[2:4]), *sys.argv[4:])
+    else:
+        main(*map(Path, sys.argv[1:4]), *sys.argv[4:])

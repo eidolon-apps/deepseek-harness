@@ -2,11 +2,17 @@
 import { useState } from 'react'
 import type {} from '@deepseek-ai/dsh-client-ui-chat/client'
 import type { ConversationNodeDefinitionInput } from '@deepseek-ai/dsh-client-ui-conversation/client'
-import { Button, IconChevronDownOutlineRegular, IconGaugeOutlineRegular, Menu } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import {
+  Button, IconChevronDownOutlineRegular, IconCompareSplitOutlineRegular, IconGaugeOutlineRegular,
+  IconLayersOutlineRegular, IconListPenOutlineRegular, Menu,
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { EidolonTrainingTarget } from '../shared/training.ts'
+import { trainingTool } from '../shared/artifacts.ts'
+import { directoryAddress } from './projects.ts'
 import { readTarget, targetKey } from './target.ts'
 import type { NS } from './locales.ts'
+import css from './Chat.module.css'
 
 const TURN_KEY = 'eidolonTraining'
 
@@ -18,14 +24,23 @@ declare module '@deepseek-ai/dsh-client-ui-conversation/client' {
   }
 }
 
-const TOOLS = new Set([
-  'train_inspect', 'train_brief', 'train_run', 'train_status', 'train_errors', 'train_stop',
-  'train_baseline', 'train_plan', 'train_report', 'train_review', 'train_verify',
-])
 interface Turn {
   readonly turn: number
   readonly pending: ReadonlyMap<string, string>
   readonly actions?: Actions
+}
+
+function destination(tool: string, target: EidolonTrainingTarget): EidolonTrainingTarget {
+  if (target.itemId) return { ...target, focus: 'data' }
+  if (target.plan) return { ...target, focus: 'overview' }
+  if (tool === 'train_review') return { ...target, focus: 'data' }
+  if (!target.runId) return { ...target, focus: 'overview' }
+  if (tool === 'train_verify' || tool === 'train_errors') return { ...target, focus: 'evaluation' }
+  return { ...target, focus: 'experiments' }
+}
+
+function actionKey(target: EidolonTrainingTarget) {
+  return targetKey(target) + '/' + target.focus
 }
 
 /** Pair successful root calls by id. Only tool-private metadata can identify a record. */
@@ -34,7 +49,7 @@ export const trainingTurn: ConversationNodeDefinitionInput<Turn> = {
   match: {
     'turn/start': event => event.type === 'turn/start' ? { id: String(event.data.turn), role: 'start' } : null,
     'tool/call': event => {
-      if (event.type !== 'tool/call' || !TOOLS.has(event.data.name)) return null
+      if (event.type !== 'tool/call' || !trainingTool(event.data.name)) return null
       return { id: String(event.data.turn), role: 'update' }
     },
     'tool/result': event => {
@@ -57,10 +72,13 @@ export const trainingTurn: ConversationNodeDefinitionInput<Turn> = {
     if (meta === undefined && name !== 'train_inspect' && name !== 'train_plan' && name !== 'train_report') {
       return { ...state, pending, actions: state.actions ?? { targets: [] } }
     }
-    const target = meta && typeof meta === 'object' && 'eidolonTraining' in meta ? readTarget(meta.eidolonTraining) : undefined
+    const record = meta && typeof meta === 'object' && 'eidolonTraining' in meta ? readTarget(meta.eidolonTraining) : undefined
+    if (!record) return { ...state, pending }
+    const target = destination(name, record)
     const targets = state.actions?.targets ?? []
-    if (!target || targets.some(item => targetKey(item) === targetKey(target))) return { ...state, pending }
-    return { ...state, pending, actions: { targets: [...targets, target] } }
+    const key = actionKey(target)
+    if (targets[0] && actionKey(targets[0]) === key) return { ...state, pending }
+    return { ...state, pending, actions: { targets: [target, ...targets.filter(item => actionKey(item) !== key)] } }
   },
   buildLocationData: ({ state }, scope, previous) => {
     if (scope !== 'turn' || !state?.actions) return null
@@ -76,35 +94,85 @@ export interface TrainingActionInjected {
 
 type ActionProps = PropsRuntime<'conversation.chat.turnTail'> & PropsLocale<typeof NS> & InjectFace<TrainingActionInjected>
 
+function presentation(target: EidolonTrainingTarget, t: ActionProps['t']) {
+  const { version, itemId, focus } = target
+  if (target.plan) return [IconListPenOutlineRegular, t('openPlan', { version })] as const
+  if (itemId) return [IconLayersOutlineRegular, t('openReport')] as const
+  if (focus === 'data') return [IconLayersOutlineRegular, t('openReview')] as const
+  if (focus === 'evaluation') return [IconCompareSplitOutlineRegular, t('openEvaluation')] as const
+  if (target.runId) return [IconGaugeOutlineRegular, t('openTraining')] as const
+  return [IconListPenOutlineRegular, t('openBrief', { version })] as const
+}
+
 /**
  * Open a specific record when the tool recorded it, or the current workspace for older turns.
  * @param props - the chat turn and its Session-bound navigation action.
- * @returns one action per matching turn.
+ * @returns the latest result and any paired training or evaluation, with previous results in a menu.
  */
-export function TrainingAction({ turn, openTraining, t }: ActionProps) {
-  const [open, setOpen] = useState(false)
+export function TrainingAction({ turn, openTraining, t, sessionId, useResource }: ActionProps) {
   const actions = turn.data.get(TURN_KEY)
   if (!actions) return null
   const { targets } = actions
-  const label = ({ version, runId, plan, itemId }: EidolonTrainingTarget) => {
-    if (plan) return t('openPlan', { version })
-    if (itemId) return t('openItem', { id: itemId, version })
-    if (runId) return t('openRun', { id: runId, version })
-    return t('openBrief', { version })
+  if (!targets.length) return <Button size="sm" variant="outline" icon={<IconGaugeOutlineRegular size={14} />}
+    onClick={() => { openTraining() }}>{t('open')}</Button>
+  if (targets.some(target => target.projectId !== targets[0]?.projectId)) {
+    return <ProjectResults {...{ sessionId, useResource, openTraining, t, targets }} />
   }
-  const icon = <IconGaugeOutlineRegular size={14} />
-  const [first] = targets
-  if (targets.length < 2) return <Button size="sm" variant="outline" icon={icon}
-    onClick={() => { openTraining(first) }}>{first ? label(first) : t('open')}</Button>
-  return <Menu portal autoFocus compact open={open} onClose={() => { setOpen(false) }}
-    items={targets.map((target, index) => ({ id: String(index), label: label(target) }))}
-    onSelect={id => {
-      setOpen(false)
-      const selected = targets[Number(id)]
-      if (selected) openTraining(selected)
-    }}
-    anchor={<Button size="sm" variant="outline" icon={icon} onClick={() => { setOpen(value => !value) }}
-      aria-haspopup="menu" aria-expanded={open}>
-      {t('openMany', { count: targets.length })}<IconChevronDownOutlineRegular size={14} />
-    </Button>} />
+  return <Results {...{ openTraining, t, targets }} />
+}
+
+type ResultsProps = Pick<ActionProps, 'openTraining' | 't'> & Actions
+
+function ProjectResults({ sessionId, useResource, ...props }: ResultsProps & Pick<ActionProps, 'sessionId' | 'useResource'>) {
+  const { status, value } = useResource<'eidolon-projects'>(directoryAddress(sessionId))
+  const linked = status === 'live' && value?.state === 'ready'
+    ? value.projects.filter(row => row.linkedSessionIds.includes(sessionId)) : []
+  const project = ({ projectId }: EidolonTrainingTarget) => {
+    const entry = linked.find(row => row.projectId === projectId)
+    if (!entry) return props.t('projectCode', { code: projectId.slice(0, 8) })
+    return linked.some(other => other !== entry && other.title === entry.title)
+      ? entry.title + ' · ' + projectId.slice(0, 8) : entry.title
+  }
+  return <Results {...props} project={project} />
+}
+
+function Results({ targets, openTraining, t, project }: ResultsProps & { project?(target: EidolonTrainingTarget): string }) {
+  const [open, show] = useState(false)
+  const first = targets[0]
+  if (!first) return null
+  const run = targets.find(target => target.runId)
+  const paired = run && targets.filter(target => targetKey(target) === targetKey(run))
+  const direct = paired && paired.length > 1 ? paired : [first]
+  const more = targets.filter(target => !direct.includes(target))
+  const describe = (target: EidolonTrainingTarget) => {
+    const [Icon, label] = presentation(target, t)
+    const ambiguous = targets.some(other => other !== target && other.projectId === target.projectId
+      && other.version === target.version && other.focus === target.focus
+      && ((target.itemId && other.itemId) || (target.runId && other.runId)))
+    const detail = [project?.(target), ambiguous && (target.itemId ?? target.runId),
+      target.focus !== 'overview' && t('actionVersion', { version: target.version })].filter(Boolean).join(' · ')
+    return { id: actionKey(target), icon: <Icon size={14} />, label, detail }
+  }
+  return <div className={css.actions}>
+    {direct.map(target => {
+      const { id, icon, label, detail } = describe(target)
+      return <Button key={id} size="sm" variant="outline" icon={icon} onClick={() => { openTraining(target) }}>
+        <span className={css.name}>{label}</span>
+        {detail && <span className={css.version}> {detail}</span>}
+      </Button>
+    })}
+    {more.length > 0 && <Menu portal autoFocus compact open={open} onClose={() => { show(false) }}
+      items={more.map(target => {
+        const { id, icon, label, detail } = describe(target)
+        return { id, icon, label: detail ? label + ' · ' + detail : label }
+      })}
+      onSelect={id => {
+        show(false)
+        const target = more.find(item => actionKey(item) === id)
+        if (target) openTraining(target)
+      }}
+      anchor={<Button size="sm" aria-haspopup="menu" aria-expanded={open} onClick={() => { show(!open) }}>
+        {t('moreResults', { count: more.length })}<IconChevronDownOutlineRegular size={14} />
+      </Button>} />}
+  </div>
 }

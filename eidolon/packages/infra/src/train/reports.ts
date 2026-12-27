@@ -14,7 +14,9 @@ import { destination, destinationLabel, type Identity } from './identity.ts'
 import { planView, readyItem, reportScores, type ReportOutcome, type ReportStart, type WorkItem, type WorkVersion } from './plan.ts'
 import { Project, readLocalBytes, readLocalFile } from './record.ts'
 import { releaseDigest } from './release.ts'
+import { verifyReportRows } from './report-rows.ts'
 import { isTrackerTeardown, type Follower, type RunSettings } from './runs.ts'
+import { parseTable, type Table } from './table.ts'
 
 declare module '@deepseek-ai/dsh-jobs' {
   interface JobKindMap { report: 'report' }
@@ -60,7 +62,8 @@ function binding(project: Project, item: WorkItem, run: string, digests: readonl
 function sourceFiles(project: Project, item: WorkItem, settings: Settings) {
   let remaining = settings.maxReportBytes
   const held = new Set(project.briefs.map(brief => brief.facts.file))
-  return item.files.map((file, index) => {
+  const reports: Table[] = []
+  const files = item.files.map((file, index) => {
     const path = resolve(project.folder, file)
     const type = extname(path).toLowerCase()
     if (!['.csv', '.tsv', '.json', '.jsonl'].includes(type) || !path.startsWith(project.folder + sep)
@@ -71,11 +74,15 @@ function sourceFiles(project: Project, item: WorkItem, settings: Settings) {
     try { bytes = readLocalBytes(path, remaining) } catch (cause) {
       throw new TrainingError(`Check file ${String(index + 1)}. Reports need local, unlinked files within maxReportBytes.`, 'DATA_UNREADABLE', { cause })
     }
+    const fileName = `file-${String(index + 1)}${type}`
     const digest = hash(bytes)
     if (held.has(digest)) throw new TrainingError('This table includes reserved evaluation rows. Supply independent report files.', 'DATA_UNREADABLE')
+    if (held.size) reports.push(parseTable(fileName, bytes))
     remaining -= bytes.length
-    return { file: `file-${String(index + 1)}${type}`, digest, content: bytes.toString('base64') }
+    return { file: fileName, digest, content: bytes.toString('base64') }
   })
+  if (reports.length) verifyReportRows(project, item, reports, settings)
+  return files
 }
 
 function prepare(project: Project, item: WorkItem, settings: Settings, account: Identity, run: string) {

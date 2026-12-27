@@ -10,11 +10,12 @@ import { randomUUID } from 'node:crypto'
 export async function projectStep(ctx, request) {
   const [first, second, third] = request.sessions
   const peer = ctx.get('connection').createPeer({ principal: { kind: 'owner' } })
-  const invoke = async (method, input, states = ['ready', 'empty']) => {
-    const response = await ctx.get('typertGateway').invoke({ peer, namespace: 'eidolonTraining', method, args: { input } })
+  const invoke = async (method, input, states = ['ready', 'empty'], namespace = 'eidolonTraining') => {
+    const response = await ctx.get('typertGateway').invoke({ peer, namespace, method, args: { input } })
     assert(states.includes(response.state), `Unexpected ${method} state: ${response.state}`)
     return response
   }
+  const board = (method, input, states = ['ready']) => invoke(method, input, states, 'eidolonBoard')
   try {
     if (request.action === 'legacy') {
       const { legacyStep } = await import('../replay/legacy.mjs')
@@ -40,7 +41,24 @@ export async function projectStep(ctx, request) {
       }
       const a = await make(first, request.reviews ? '评论情感分类' : 'A')
       const b = await make(third, request.reviews ? '未参与训练的项目' : 'B')
-      return { workspaceId, a, b }
+      const local = { sessionId: second }
+      const choices = { scenario: 'refundPromise', method: 'dpo', updates: 'LoRA', locked: ['method'] }
+      const reversed = { method: 'dpo', scenario: 'refundPromise', updates: 'LoRA', locked: ['method'] }
+      const preview = await board('preview', { ...local, choices })
+      assert.deepEqual(preview, await board('preview', { ...local, choices: reversed }))
+      assert.equal(preview.assessment.signal, 'preferences')
+      assert(preview.assessment.issues.includes('verifyMaterial'))
+      const firstSave = { ...local, operationId: randomUUID(), revision: 0, choices }
+      const { version } = await board('saveProposal', firstSave)
+      const edit = { ...local, proposalId: version.proposalId, operationId: randomUUID(), revision: 1, choices: { ...choices, method: 'sft' } }
+      await board('saveProposal', edit, ['conflict'])
+      await board('saveProposal', { ...edit, confirmedLocks: ['method'] })
+      assert.deepEqual((await board('saveProposal', firstSave)).version, version)
+      const address = { kind: 'proposal', versionId: version.versionId }
+      const next = { x: 12, y: 20, width: 400, height: 300, hidden: false }
+      await board('saveLayout', { ...local, revision: 0, changes: [{ address, previous: null, next }] })
+      assert.equal((await invoke('projects', local)).projects.find(row => row.projectId === a).revision, 2)
+      return { workspaceId, a, b, proposal: version.versionId }
     }
     assert.equal(request.action, 'read')
     const { a, b } = request
@@ -50,6 +68,26 @@ export async function projectStep(ctx, request) {
     assert.deepEqual(membership(b).linkedSessionIds, [third, second])
     const history = async id => (await invoke('history', { sessionId: second, projectId: id })).versions
     const versions = await history(a)
+    let positions
+    if (request.proposal) {
+      const local = await board('board', { sessionId: second })
+      assert.deepEqual(local.versions.map(row => row.choices.method), ['sft', 'dpo'])
+      assert.equal(local.versions[0].parent, request.proposal)
+      assert.equal(local.layout.items[0].address.versionId, request.proposal)
+      assert.equal(local.layout.revision, 1)
+      const independent = await board('board', { sessionId: first })
+      assert.equal(independent.versions.length, 0)
+      assert.equal(independent.layout.revision, 0)
+      const sessionId = request.checkFirstSession ? first : second
+      const { page } = await board('artifacts', { sessionId, projectId: a })
+      if (request.checkFirstSession) positions = page.entries
+      if (versions.some(row => row.kind === 'plan')) assert(page.entries.some(row => row.kinds.includes('plan')))
+      for (const occurrence of page.entries) {
+        assert(versions.some(row => row.commitId === occurrence.commitId))
+        assert(occurrence.callSeq < occurrence.resultSeq)
+      }
+      await board('artifacts', { sessionId: third, projectId: a }, ['forbidden'])
+    }
     const head = { projectId: a, commitId: versions[0].commitId }
     const snapshot = await invoke('snapshot', { sessionId: first, ...head })
     const original = await invoke('snapshot', { sessionId: second, ...head })
@@ -63,6 +101,6 @@ export async function projectStep(ctx, request) {
     const current = await invoke('projects', { sessionId: first })
     const revision = current.projects.find(row => row.projectId === a).revision
     if (revision !== membership(a).revision) return { changed: true }
-    return { revision, snapshot, history: versions }
+    return { revision, snapshot, history: versions, positions }
   } finally { await peer.dispose() }
 }

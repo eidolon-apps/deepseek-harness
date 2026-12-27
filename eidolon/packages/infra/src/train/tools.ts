@@ -169,7 +169,7 @@ export function registerTools(ctx: Context, runs: Runs, folderOf: (agent: Agent)
     execute: async (args, exec) => {
       const { project, ...started } = await runs.startApproved(() => read(exec), args.version, follower(exec), exec)
       return located(exec, project, args.version, {
-        ...started, note: 'Saved the approved order. Check train_status for site acknowledgement. You are told when it ends.',
+        ...started, note: 'Saved the approved order. End the turn now. Tell the user Playground tracks progress and a background notification will arrive. Do not call train_status, poll or resubmit.',
       }, started.run)
     },
   }))

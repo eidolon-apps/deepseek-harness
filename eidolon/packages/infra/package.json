@@ -89,6 +89,7 @@
   "dependencies": {
     "@deepseek-ai/dsh-atomic-write": "0.4.0-alpha.1",
     "@deepseek-ai/dsh-brand": "0.4.0-alpha.1",
+    "@deepseek-ai/dsh-chunked-list": "0.4.0-alpha.1",
     "@deepseek-ai/dsh-error": "0.4.0-alpha.1",
     "@deepseek-ai/dsh-home-paths": "0.4.0-alpha.1",
     "@deepseek-ai/dsh-storage": "0.4.0-alpha.1",
@@ -150,6 +151,7 @@
     "@deepseek-ai/dsh-session-data-persisted": "0.4.0-alpha.1",
     "@deepseek-ai/dsh-session-persistence": "0.4.0-alpha.1",
     "@deepseek-ai/dsh-session-projection": "0.4.0-alpha.1",
+    "@deepseek-ai/dsh-session-store": "0.4.0-alpha.1",
     "@deepseek-ai/dsh-skill": "0.4.0-alpha.1",
     "@deepseek-ai/dsh-storage-json": "0.4.0-alpha.1",
     "@deepseek-ai/dsh-subprocess": "0.4.0-alpha.1",

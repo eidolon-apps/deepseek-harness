@@ -12,6 +12,7 @@ import { NativeToolRegistry } from '@deepseek-ai/dsh-tools/pipeline'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { EidolonInfra } from '../src/service.ts'
 import { describeProject } from '../src/train/context.ts'
+import { writeBrief } from '../src/train/operations.ts'
 import { Project } from '../src/train/record.ts'
 import { Reports } from '../src/train/reports.ts'
 import { registerWorkTools } from '../src/train/work-tools.ts'
@@ -51,7 +52,7 @@ afterEach(async () => {
   rmSync(root, { recursive: true, force: true })
 })
 
-async function host() {
+async function host(maxReportBytes = 4096) {
   const jobs = new Jobs()
   const commands: string[] = []
   const control = {
@@ -100,7 +101,7 @@ async function host() {
     return { exitCode: 0, stderr: 'private-diagnostic' }
   }
   const settings = {
-    home: join(root, 'private-orders'), maxReportBytes: 4096, maxViewBytes: 64 * 1024, reportSeconds: 300, cpuCores: 1, cpuMemoryMiB: 1024,
+    home: join(root, 'private-orders'), maxReportBytes, maxViewBytes: 64 * 1024, reportSeconds: 300, cpuCores: 1, cpuMemoryMiB: 1024,
   }
   const reports = new Reports({ python, available: () => control.available }, jobs, settings)
   const logs: SessionEventMap['tool/result'][] = []
@@ -232,6 +233,81 @@ it.each(['link', 'hardlink', 'script'])('keeps %s inputs out of remote orders', 
   await plan({ ...data, items: [{ ...measured, files: [file] }], selectedIds: ['policy'] })
   expect((await report()).error?.info?.code).toBe('DATA_UNREADABLE')
   expect(ask).not.toHaveBeenCalled()
+  expect(commands).toEqual([])
+})
+
+const routing = { input: ['ticket'], answer: 'expected', current: 'route' }
+const projected = { ...measured, ...routing, files: ['copy.csv'] }
+
+function routingBrief(count = 100, input = routing.input) {
+  const rows = Array.from({ length: count }, (_, i) => `T${String(i)},policy,${String(i).padStart(6, '0')},yes,no`)
+  writeFileSync(join(folder, 'routing.csv'), ['ticket,policy,retrieved,expected,route', ...rows].join('\n'))
+  writeBrief(folder, {
+    ...routing, input, goal: 'Route tickets', data: 'routing.csv', split_by_time: 'retrieved',
+    main: { metric: 'wrong' }, limits: [{ metric: 'wrong', max: 20, chosen_by: 'user' }],
+  })
+}
+
+it.each([
+  ['unchanged source', { ...projected, files: ['routing.csv'] }, ''],
+  ['projected acceptance', projected, 'ticket,expected,route\nT90,yes,no'],
+  ['reordered self-test', projected, 'route,ticket,expected\nyes,T2,yes\nyes,T80,yes'],
+  ['renamed roles in a second table', { ...measured, files: ['internal/a.csv', 'copy.csv'] }, 'prediction,request,reference\nno,T90,yes'],
+  ['unselected reference in an export', { ...review, id: 'policy', files: ['copy.csv'] }, 'expected,ticket\nyes,T90'],
+] as const)('keeps %s samples out of the report card and job', async (_name, item, content) => {
+  const { plan, report, ask, commands, logs } = await host()
+  routingBrief()
+  writeBrief(folder, { minutes: 2 })
+  writeFileSync(join(folder, 'copy.csv'), content)
+  await plan({ ...data, items: [item], selectedIds: ['policy'] })
+  expect((await report()).error?.info?.code).toBe('DATA_UNREADABLE')
+  expect(ask).not.toHaveBeenCalled()
+  expect(commands).toEqual([])
+  expect(JSON.stringify(logs)).not.toMatch(/T80|T90/u)
+})
+
+it('allows train-only rows and independent pairs with a shared input or reference, then rechecks after approval', async () => {
+  const { plan, report, ask, commands } = await host()
+  routingBrief()
+  const copy = join(folder, 'copy.csv')
+  writeFileSync(copy, 'ticket,expected,route\nT2,yes,no\nnew,yes,no\nT90,no,no')
+  await plan({ ...data, items: [projected], selectedIds: ['policy'] })
+  ask.mockImplementationOnce(async () => {
+    writeFileSync(copy, 'ticket,expected,route\nT90,yes,no')
+    return 'allowed-once'
+  })
+  expect((await report()).error?.info?.code).toBe('DATA_UNREADABLE')
+  expect(ask).toHaveBeenCalledOnce()
+  expect(commands).toEqual([])
+})
+
+it('checks the full input tuple across reordered columns and report rows', async () => {
+  const { plan, report, ask, commands } = await host(1024 * 1024)
+  routingBrief(10_000, ['ticket', 'policy'])
+  const copy = join(folder, 'copy.csv')
+  const rows = Array.from({ length: 10_000 }, (_, i) => `other,T${String(i)},yes,no`)
+  const independent = ['policy,ticket,expected,route', ...rows].join('\n')
+  writeFileSync(copy, independent)
+  await plan({ ...data, items: [{ ...projected, input: ['policy', 'ticket'] }], selectedIds: ['policy'] })
+  ask.mockResolvedValueOnce('rejected')
+  expect((await report()).error?.info?.code).toBe('APPROVAL_REJECTED')
+  writeFileSync(copy, independent + '\npolicy,T9999,yes,no')
+  expect((await report()).error?.info?.code).toBe('DATA_UNREADABLE')
+  expect(ask).toHaveBeenCalledOnce()
+  expect(commands).toEqual([])
+})
+
+it('requires the missing original for matching fields without blocking an unrelated report', async () => {
+  const { plan, report, ask, commands } = await host()
+  routingBrief()
+  rmSync(join(folder, 'routing.csv'))
+  writeFileSync(join(folder, 'copy.csv'), 'ticket,expected,route\nT90,yes,no')
+  await plan({ ...data, items: [projected, { ...measured, id: 'other' }], selectedIds: ['policy', 'other'] })
+  expect((await report()).error?.info?.code).toBe('DATA_UNREADABLE')
+  expect(ask).not.toHaveBeenCalled()
+  ask.mockResolvedValueOnce('rejected')
+  expect((await report({ ...start, id: 'other' })).error?.info?.code).toBe('APPROVAL_REJECTED')
+  expect(ask).toHaveBeenCalledOnce()
   expect(commands).toEqual([])
 })
 
@@ -375,7 +451,10 @@ it('requires the unique user-sent project and revision and retains immutable dec
   expect((await plan({ ...data, ...target })).error?.info).toEqual(denied)
   select()
   expect((await plan({ ...data, ...target })).error).toBeUndefined()
-  expect(logs.at(-1)?.meta).toEqual({ eidolonTraining: { projectId: a.projectId, version: 1, plan: true } })
+  expect(logs.at(-1)?.meta).toEqual({
+    eidolonTraining: { projectId: a.projectId, version: 1, plan: true },
+    eidolonArtifacts: { format: 1, commitId: store.get(a.projectId)?.commitId, kinds: ['plan'] },
+  })
   expect((await plan({ revision: 1, goal: 'Second', ...target })).error?.info).toEqual(denied)
   const previous = store.get(a.projectId)!
   expect((await plan({ revision: 1, goal: 'Second', ...select() })).error).toBeUndefined()
@@ -385,6 +464,31 @@ it('requires the unique user-sent project and revision and retains immutable dec
   registry.archivedSessionIds.push(sessionId)
   expect((await plan({ ...select() })).error?.info).toEqual(denied)
   expect(existsSync(join(folder, '.eidolon'))).toBe(false)
+})
+
+it('delivers a single baseline from a new plan in the same turn without a training brief or split', async () => {
+  const { a, store, plan, report, select, prompt, session, jobs, commands, ask } = await playground()
+  ctx.provide('agents', { turnBoundaryOf: () => ({ openTurnStartSeq: 1 }) })
+  Object.assign(session, {
+    deriveMessages: () => [{ role: 'user', id: 'first', source: { kind: 'user' }, content: [{ type: 'text', text: prompt.text }] }],
+  })
+  prompt.text = 'Compare the recorded predictions.'
+  expect((await plan()).error?.info).toMatchObject({ code: 'BRIEF_OUTDATED' })
+  expect(store.get(a.projectId)?.entries).toEqual([])
+  expect(ask).not.toHaveBeenCalled()
+  const target = select()
+  expect((await plan(target)).error).toBeUndefined()
+  const baseline = {
+    ...measured, files: ['internal/a.csv'], unit: 'request', question: 'How often do predictions agree?',
+    criteria: 'Count matches and mismatches on retained requests.',
+  }
+  expect((await plan({ ...target, revision: 0, goal: 'Measure agreement', items: [baseline], selectedIds: [baseline.id] })).error).toBeUndefined()
+  expect((await report({ ...start, ...target })).error).toBeUndefined()
+  expect(await jobs.outcomes[0]).toMatchObject({ status: 'completed' })
+  expect(ask).toHaveBeenCalledOnce()
+  expect(commands).toEqual(['start'])
+  expect(store.get(a.projectId)?.entries.map(row => row.kind)).toEqual(['plan', 'report', 'report-end'])
+  expect((await plan({ revision: 1, goal: 'Second', ...target })).error?.info).toMatchObject({ code: 'BRIEF_OUTDATED' })
 })
 
 it('publishes the approved report order once and pins its receipt even after unlinking', async () => {

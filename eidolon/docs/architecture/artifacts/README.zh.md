@@ -41,7 +41,7 @@
 <a id="chat"></a>
 ## 在对话的正确位置展示
 
-**可复用入口。** [工具输出](../../../packages/infra/src/train/output.ts)只向根调用附加定位，`render` 生成模型可见正文，`presentationMeta` 留下展示信息。当前[结果入口](../../../packages/infra/src/client/TrainingAction.tsx)按轮次匹配并合并目标，显示在 `conversation.chat.turnTail`。现有[定位解析](../../../packages/infra/src/client/target.ts)识别项目、局部版号、任务或 `run-N`，无法区分一轮内同一次运行产生的多份成果。
+**已有入口。** [工具输出](../../../packages/infra/src/train/output.ts)向根调用附加定位，`render` 生成模型可见正文，`presentationMeta` 留下展示信息。[定位读取](../../../packages/infra/src/shared/artifacts.ts)与[成果解码](../../../packages/infra/src/shared/artifact-metadata.ts)保留确切发布位置。当前[界面](../../../packages/infra/src/client/TrainingAction.tsx)仍按轮次合并，显示在 `conversation.chat.turnTail`。[装配测试](../../../packages/infra/tests/artifacts.client.spec.tsx)验证先收到结果、补入调用以及增量追加时，一次任务书发布可以在原轮挂两个目的。以下各步描述目标界面。
 
 1. **扩展结果。** 在 `tool/result.data.meta` 为已确认的根工具结果增加带格式版本的可选成果引用列表。保留原 `eidolonTraining` 字段供旧读者使用。所有引用由 Host 根据实际结果生成，校验种类、版本、归属和数量。展示字段只含可公开给该会话的最小定位，受限样本按需读取。模型需要的事实必须在用户发送的消息或已记录的工具正文中。
 2. **按结果落位。** 参照[原生问题回复](../../../../packages/client/ui-user-questions/src/client/question-reply.ts)与[注册方式](../../../../packages/client/ui-user-questions/src/client/index.ts)，在 Eidolon 客户端通过 `ctx.uiConversation.events.register` 注册非独占的 `target: 'chat'` 定义。将支持的根 `tool/call` 与追加且成功的 `tool/result` 按调用 ID 配对。由 `buildViewNode` 使用调用位置和结果的 `anchorSeq`，以 [`groupTree: 'turn'`](../../../../packages/client/ui-chat/src/client/contract/group-tree.ts) 放在本轮过程折叠区外。一个结果中的多份成果按原顺序展示，后续消息仍在原位。
@@ -51,7 +51,7 @@
 <a id="projection"></a>
 ## 如何恢复一张画布
 
-**归属。** Chat 的已加载窗口只决定当前展示的消息。整张画布还要能发现尚未加载的旧成果。拟在训练插件注册一个仅 Host 可读的 [Session Projection](../../../../packages/session/session-projection/README.zh.md)，由领域服务向授权查询提供真实消息位置。复用[轮次大纲](../../../../packages/session/session-turn-outline/README.zh.md)的起始序号语义。大纲本身仅含轮次预览，不能解析成果。
+**归属。** [训练插件](../../../packages/infra/src/train/index.ts)注册[仅 Host 可读的会话投影](../../../packages/infra/src/train/artifacts.ts)。[授权查询](../../../packages/infra/src/train/projects/board-remote.ts)按当前主会话和关联项目分页读取真实位置。恢复后须先由 DSH 准备会话，未激活时返回不可用。Chat 的已加载消息窗口不限制结果范围。[轮次大纲](../../../../packages/session/session-turn-outline/README.zh.md)只含轮次预览，不能代替成果定位。
 
 **合并本地方案。** 从[会话方案域](../persistence/README.zh.md#proposals)另取用户明确保存的方案版本，在授权查询中按成果 ID 和版本合并。点击“确认保存方案”不会制造消息。没有消息的本地版本显示“已保存在本会话”和“带回对话”，隐藏“回到消息”。发送引用后只新增定位。来源是项目版本时重查项目权限。旧对话保持原样。
 
@@ -74,7 +74,9 @@
 | 阅读与操作 | 使用 [DSH 的响应式能力](../../../../packages/client/ui-responsive/README.zh.md)与原生焦点管理，按实际面板可用宽度切换排版 | 窄栏可直接使用单列列表，键盘能定位与重排。切换视图保留同一选择。视口之外的成果只取索引，保留聚焦项挂载，避免采样或曲线重绘导致焦点丢失 |
 | 导出文件 | 现有[文件交付](../../../../packages/client/ui-deliverables/README.zh.md)处理明确交付的工作区文件 | 报告、曲线和服务可以没有本地文件。只有确实导出并获准交付的文件才走文件入口。模型正文、文件名和可选[操作卡](../../../../packages/client/ui-action-cards/README.zh.md)都不能证明执行事实 |
 
-**A0 验证范围。** [文档预览视口](../../../../packages/client/ui-sidebar-documentpreview/src/client/zoom/ZoomViewport.tsx)处理单份文档手势，未作为公共多卡画布导出。先验证公开缩放控件、焦点、触控板和右栏快捷键能否共存。需要额外的视口或拖放能力时，比较维护中的轻量依赖与提取通用能力的改动量、键盘支持和包体积，记录实测再选型。避免跨包引用私有组件或把[演示页](../../prototype/index.html)里的手势脚本复制进产品。
+**A0 复用检查。** [原生缩放控件测试](../../../../packages/client/ui-primitives/tests/zoom-controls.client.spec.tsx)覆盖自定义适配比例、菜单、焦点与手势期间的即时显示。[文档视口测试](../../../../packages/client/ui-sidebar-documentpreview/tests/zoom-viewport.client.spec.tsx)覆盖滚轮增量、锚点与缩放时的尺寸变化。两者都没有处理多卡碰撞和键盘重排。保留公共 `ZoomControls`，由画布决定适配范围。禁止跨包引用私有视口或复制[演示页](../../prototype/index.html)手势。
+
+**视口选型。** 用插件的 esbuild 对 [DSH 单文档视口](../../../../packages/client/ui-sidebar-documentpreview/src/client/zoom/ZoomViewport.tsx)和[网站依赖](../../../../website/package.json) `@panzoom/panzoom` 4.6.2 的 `dist/panzoom.es.js` 分别按 ES2022、ESM、自动 JSX、压缩和移除许可证注释测量，不打包依赖。两者分别为 4,571 与 9,699 字节，`gzip -9cn` 后为 1,941 与 3,689 字节。数字只衡量单个模块。前者需要抽取手势并扩展双轴适配，后者需要隔离卡内操作并与 DSH 快捷键协调。先用可聚焦列表保证访问。在实际右栏完成触控板、卡内滚动、键盘与焦点验收后再决定是否引入视口依赖。
 
 <a id="navigation"></a>
 ## 双向定位与草稿
@@ -87,6 +89,8 @@
 | --- | --- |
 | [会话焦点](../../../../packages/client/ui-conversation/src/client/contract/views.ts)支持一次性请求。[轨迹](../../../../packages/client/ui-trajectory/src/client/trajectory-snapshot-builder.ts)接受工具与请求定位 | 为 Chat 增加通用的按会话事件定位，供右栏经会话绑定的公开入口发起。传会话、轮次起点、目标事件序号和可核验的调用或消息 ID。消费后确认并清除。多成果卡内的细项由 Eidolon 聚焦。DSH 无需理解成果类型 |
 | [Chat 导航](../../../../packages/client/ui-chat/src/client/chat/use-chat-navigation.ts)按轮次滚动，找不到时允许落到后续轮次 | 沿用 [`loadThrough`](../../../../packages/api/session-controller/src/client/contract/session.ts) 加载至轮次起点，等 [Chat 流](../../../../packages/client/ui-chat/src/client/chat/ChatFlow.tsx)挂载目标，通过原生视口展开必要层级、滚动并聚焦。验证命中目标才报告成功。禁止由插件查询 DOM、推算高度或回落邻轮 |
+
+**A0 定位结论。** [视口测试](../../../../packages/client/ui-chat/tests/chat-viewport.client.spec.ts)覆盖隐藏成员和备用轮次。标准导航在目标缺失时可调用 `scrollToTurnAtOrAfter`。用户点“回到消息”时不能采用这个结果。现阶段保留原轮尾入口。接入精确定位前，须分别验证有缺口的历史、折叠、补页后切换会话及最终焦点，不能将事件序号已恢复当成界面已命中。
 
 未提供精确定位的 DSH 版本仅提供明确标注的“查看轨迹”或轮次提示。历史截断时保留版本详情，未加载时可继续加载，失权时停止读取，超时可重试。用户正在输入时保留草稿与附件。
 

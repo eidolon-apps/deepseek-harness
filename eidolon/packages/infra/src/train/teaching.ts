@@ -104,7 +104,7 @@ function decisionFor(project: Project, exec: ToolExecution) {
   const preview = rows.map(exampleText)
   const source = teacher.inputSource ? ' · ' + quote(teacher.inputSource) : ''
   const student = brief.draft.method ? ' → ' + quote(brief.draft.method.summary) : ''
-  const description = `${quote(teacher.model)}${student}${source} · v${String(brief.version)} · ${decision.trainDigest.slice(0, 12)}`
+  const description = `${quote(teacher.model.replace(/@([0-9a-f]{8})[0-9a-f]{32,56}$/u, '@$1'))}${student}${source} · v${String(brief.version)}`
   const summary = comparison
     ? {
       en: `${comparison.disagreements} disagreements on ${comparison.compared} paired rows. Sample includes ${sampledDisagreements} disagreements.`,
@@ -112,12 +112,16 @@ function decisionFor(project: Project, exec: ToolExecution) {
     }
     : { en: 'No reference column.', zh: '未设置对照列。' }
   const accept = decision.decision === 'accept'
-  const header = projectCard(project, {
-    en: `${accept ? 'Allow' : 'Reject'} student use of ${brief.facts.train} teacher-labeled training examples? Training needs separate approval.\n${description}\n${summary.en}`,
-    zh: `是否${accept ? '允许' : '拒绝'}学生使用这 ${brief.facts.train} 条教师标注的训练样本？训练另批。\n${description}。\n${summary.zh}`,
+  const { reason: audit, displayReason: header } = projectCard(project, {
+    en: accept
+      ? `Allow student use of ${brief.facts.train} teacher-labeled training examples? Decline to stop here. Training needs separate approval.\n${summary.en}\n${description}`
+      : `Reject this batch of ${brief.facts.train} examples and stop training preparations? Decline to leave the decision unchanged.\n${summary.en}\n${description}`,
+    zh: accept
+      ? `允许用这 ${brief.facts.train} 条教师标注训练小模型吗？拒绝会停在这里。开始训练前还会单独确认。\n${summary.zh}\n${description}`
+      : `记录“停用这 ${brief.facts.train} 条标注”的决定吗？选择允许会停用这批标注，拒绝则维持原决定。\n${summary.zh}\n${description}`,
   })
   // DSH logs reason, while the interactive Web prompt receives displayReason for this request only.
-  const reason = `${header.en}\nSummary only. Check source rows ${decision.sample.join(', ')} before deciding. File SHA-256 ${table.digest}.`
+  const reason = `${audit}\nSummary only. Check source rows ${decision.sample.join(', ')} before deciding. File SHA-256 ${table.digest}.`
   const instruction = excerpt(teacher.instruction, 240)
   const card = {
     en: [header.en, 'Instruction ' + instruction, 'Selected excerpts cannot establish accuracy.', ...preview.map(row => row.en), 'Reason ' + quote(decision.reason)].join('\n'),
@@ -126,22 +130,31 @@ function decisionFor(project: Project, exec: ToolExecution) {
   return { decision, reason, card, coverage, binding: JSON.stringify([project.viewId, project.projectRevision, decision, reason, card]) }
 }
 
-/** Register review and local verification against the same authorized project reader as the training tools. */
+/** Register review, independently approved evaluation and local verification for the selected project. */
 export function registerTeaching(ctx: Context, runs: Runs, read: (exec: ToolExecution) => Project | undefined): void {
   const cards = new WeakMap<ToolExecution['token'], string>()
   ctx.on('tools/pre-execute', async (exec, next): Promise<PreToolDecision> => {
     const prior = await next()
-    if (exec.name !== 'train_review' || prior.kind !== 'allow') return prior
+    if (prior.kind !== 'allow') return prior
+    if (exec.name === 'train_verify') {
+      const { action, run } = exec.arguments as { action?: string; run: string }
+      if (action !== 'evaluate') return prior
+      const project = read(exec) ?? refuse()
+      const { text, binding } = await runs.evaluation(project, run, exec.signal)
+      cards.set(exec.token, binding)
+      return { kind: 'ask', ...projectCard(project, text) }
+    }
+    if (exec.name !== 'train_review') return prior
     const { card, reason, binding } = decisionFor(read(exec) ?? refuse(), exec)
     cards.set(exec.token, binding)
     return { kind: 'ask', reason, displayReason: card }
   })
   ctx.tools.register(defineTool({
     name: 'train_review',
-    description: 'Ask to allow or reject the teacher batch for student use. Web shows training excerpts prioritizing disagreements with current. Summary-only clients must check the source rows. Approval does not certify accuracy or launch training.',
+    description: 'Request a decision on using teacher labels. For review, audit, preview or training always propose accept so the user can inspect disagreements and decide. Only propose reject if the user explicitly asks to exclude the batch. Summary-only clients must check the source rows. A successful return means the card has already been answered. Training needs a separate card.',
     parameters: {
       ...projectParameters, version: { type: 'integer', required: true },
-      decision: { type: 'string', required: true, enum: ['accept', 'reject'] },
+      decision: { type: 'string', required: true, enum: ['accept', 'reject'], description: 'accept opens the review card. reject records an explicitly requested exclusion.' },
       reason: { type: 'string', required: true, description: 'Reason for the proposed decision, without sample content.' },
     },
     output: locatedOutput,
@@ -156,20 +169,36 @@ export function registerTeaching(ctx: Context, runs: Runs, read: (exec: ToolExec
       await project.commit()
       return located(exec, project, decision.version, {
         decision: decision.decision, version: decision.version, trainingStarted: false, ...coverage ? { coverage } : {},
+        next: decision.decision === 'accept'
+          ? 'Label use is approved. If the user requested training, call train_run now for the separate training card using this version and the original project target.'
+          : 'Label use is rejected. Stop and discuss what to change. Do not request training.',
       })
     },
   }))
   ctx.tools.register(defineTool({
     name: 'train_verify',
-    description: 'Check a supplied independent reload and evaluation receipt against a completed run and held-out set. Recompute field and critical errors. No network or deployment. A threshold pass does not certify the supplied evidence.',
-    parameters: { ...projectParameters, run: { type: 'string', required: true } },
+    description: 'For an explicit request to reload and independently evaluate a completed bundled student, use evaluate to ask for separate GPU and CPU approval. Use check (default) to import a supplied report locally. Recompute field and critical errors. No deployment.',
+    parameters: {
+      ...projectParameters, run: { type: 'string', required: true },
+      action: { type: 'string', enum: ['check', 'evaluate'] },
+    },
     output: locatedOutput,
-    presentCall: () => ({ card: 'generic', kind: 'edit', title: 'Check the independent report' }),
-    execute: async ({ run }, exec) => {
+    presentCall: args => args.action === 'evaluate'
+      ? { card: 'generic', kind: 'execute', title: 'Reload and evaluate on Eidolon Infra' }
+      : { card: 'generic', kind: 'edit', title: 'Check the independent report' },
+    execute: async ({ run, action }, exec) => {
+      if (action === 'evaluate') {
+        const card = cards.get(exec.token)
+        cards.delete(exec.token)
+        if (!card) throw new TrainingError('Request a separate evaluation confirmation.', 'BRIEF_OUTDATED')
+        await runs.evaluate(read(exec) ?? refuse(), run, card, exec.signal)
+      }
       const project = read(exec) ?? refuse()
       const summary = runs.verify(project, run)
       await project.commit()
-      return located(exec, project, summary.version, { ...summary, source: 'supplied report, scores recomputed locally' }, run)
+      const source = action === 'evaluate' ? 'independent Infra reload and scoring, recomputed locally' : 'supplied report, scores recomputed locally'
+      const note = `Reload reproduced all ${summary.matched} original acceptance predictions. A separate set of ${summary.rows} sealed examples was scored. Whole and critical counts are errors. Do not combine the two sets.`
+      return located(exec, project, summary.version, { ...summary, source, note }, run)
     },
   }))
 }

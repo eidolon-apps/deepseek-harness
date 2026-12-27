@@ -113,7 +113,7 @@ An empty session keeps the native DSH composer. Type “Check refund promises in
 
 **Retain choices across both directions.** Search, materials, stage and locks stay in the same plan. A scenario narrows method suggestions. A method changes scenario ranking and explanations of missing inputs. Keep conflicts inspectable. Clearing filters affects the list only. Changing a lock requires confirmation. Offer free entry or code when no candidates match. Report offline sites and access failures separately. See [filtering and recommendations](../capabilities/README.md#discovery).
 
-**Current scope.** The plugin’s [Specify a scenario and method](../../packages/infra/src/client/Playground.tsx) adds preferences for scenario, method, weight updates, base and materials to the chat draft. See the [development plan](../roadmap/README.md#stages) for both exploration actions, combined filters and plan revisions. The figure shows the intended placement in DSH. The [offline prototype in Chinese](../prototype/index.html) keeps both actions at the top for comparison. The conversation, evidence and saved plans use local examples and reset on reload.
+**Current scope.** The [plugin](../../packages/infra/src/client/Playground.tsx) exposes both actions in the blank session’s Train & evaluate menu and in the sidebar. Users can search, choose, lock and append to the composer. See the [development plan](../roadmap/README.md#stages) for manual version controls and references back to Chat. The figure shows the intended placement. The [offline prototype](../prototype/index.html) keeps both actions at the top for comparison. The conversation, evidence and saved plans use local examples and reset on reload.
 
 ### Check three paths in the prototype
 

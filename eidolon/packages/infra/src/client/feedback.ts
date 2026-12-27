@@ -1,19 +1,20 @@
 /** Session-scoped review actions. The caller supplies only an editable suggestion and record numbers. */
 import type { Context } from '@deepseek-ai/cordis'
-import type {} from '@deepseek-ai/dsh-api-session-controller/client'
 import type { ConnectionGenerationState } from '@deepseek-ai/dsh-client-connection/client'
 import type { ResourceOpenContext, ResourceProvider } from '@deepseek-ai/dsh-client-resources/client'
-import type {} from '@deepseek-ai/dsh-client-ui-session/client'
 import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
-import type {} from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
 import type {} from '@eidolon-apps/dsh-infra/remote'
-import type { EidolonTrainingErrors, EidolonTrainingErrorsInput, EidolonTrainingTarget } from '../shared/training.ts'
+import type { EidolonTrainingErrors, EidolonTrainingErrorsInput, EidolonTrainingTarget, PlaygroundProject } from '../shared/training.ts'
+import { isProjectId, parseProjectTarget } from '../shared/project-target.ts'
+import { currentBinding } from './binding.ts'
+import { writable } from './projects.ts'
 import { readTarget, targetKey } from './target.ts'
 
 export type RunTarget = EidolonTrainingTarget & { readonly runId: string }
 export type DraftResult = 'added' | 'duplicate' | 'blocked' | 'mismatch' | 'forbidden' | 'failed' | 'errorsFailed'
+  | 'feedbackNeedsProject' | 'feedbackOtherProject' | 'targetExpired'
 /** Only identifiers survive paging. Source text and model predictions stay in the visible resource. */
 export interface MarkedRow { readonly row: number; readonly offset: number }
 export interface FeedbackDraft {
@@ -101,30 +102,30 @@ export class ErrorPages implements ResourceProvider<'eidolon-training-errors'> {
 }
 
 /**
- * @param ctx - plugin scope with the visible sidebar and Session registry.
- * @param sessionId - Session owning a draft action.
- * @returns the retained, open main Session binding while it remains visible.
- */
-export function currentBinding(ctx: Context, sessionId: SessionId) {
-  if (ctx.sidebarRight.mounted.getSnapshot() !== sessionId) return
-  if (!ctx.sessions.retainInfo(sessionId).getSnapshot().retainedBy.mainView) return
-  const binding = ctx.sessions.binding(sessionId)
-  const session = binding?.session.getSnapshot()
-  if (!session || session.removed || session.openState !== 'open' || session.sessionId !== sessionId) return
-  return binding
-}
-
-/**
  * Recheck the same Host, Session generation, project and displayed page immediately before a local append.
  * The draft command works without a mounted editor, imports any saved draft and preserves references.
+ * @param ctx - client registration scope.
+ * @param sessionId - Session that owns the draft.
+ * @param connection - active Host generation.
+ * @param defaultTarget - live selection for an unmarked draft, when the composer supports automatic selection.
  * @returns an action specific to this tab's Session, with no sending capability.
  */
-export function feedbackFor(ctx: Context, sessionId: SessionId, connection: ConnectionGenerationState): AppendFeedback {
+export function feedbackFor(ctx: Context, sessionId: SessionId, connection: ConnectionGenerationState,
+  defaultTarget?: () => PlaygroundProject | undefined): AppendFeedback {
   return async ({ target, offset, recordAddress, selected, prompt }) => {
     try {
       const generation = connection.getSnapshot()
       const binding = currentBinding(ctx, sessionId)
-      if (!generation || !binding || !prompt.trim() || !selected.length) return 'blocked'
+      const input = binding?.ctx.get('conversation')?.input
+      if (!generation || !binding || !input || !prompt.trim() || !selected.length) return 'blocked'
+      const editor = input.for(binding.ctx)
+      const { draft, draftRev } = editor.state.getSnapshot()
+      const marker = parseProjectTarget(draft)
+      if (marker === null || parseProjectTarget(prompt) !== undefined) return 'feedbackOtherProject'
+      const project = marker ? { projectId: marker.id, revision: marker.revision } : defaultTarget?.()
+      if (!project && isProjectId(target.projectId)) return 'feedbackNeedsProject'
+      if (project && project.projectId !== target.projectId) return 'feedbackOtherProject'
+      if (project && !writable(ctx, sessionId, project)) return 'targetExpired'
       const page = ctx.resources.source(errorsAddress(sessionId, target, offset))
       const held = page.getSnapshot()
       const record = ctx.resources.source(recordAddress)
@@ -132,7 +133,10 @@ export function feedbackFor(ctx: Context, sessionId: SessionId, connection: Conn
       const directory = cwd.getSnapshot()
       const current = () => connection.getSnapshot()?.id === generation.id && currentBinding(ctx, sessionId) === binding
         && page.getSnapshot() === held && held.status === 'live' && record.getSnapshot().status === 'live'
-        && cwd.getSnapshot() === directory
+        && cwd.getSnapshot() === directory && binding.ctx.get('conversation')?.input === input
+        && editor.state.getSnapshot().draftRev === draftRev && editor.state.getSnapshot().phase === 'plain'
+        && (!!marker || defaultTarget?.()?.projectId === project?.projectId)
+        && editor.canInsertReferences() && (!project || writable(ctx, sessionId, project))
       // This read also checks the local training order, original table and result. No extra snapshot request.
       for (const start of new Set(selected.map(item => item.offset))) {
         if (!current()) return 'blocked'
@@ -144,11 +148,6 @@ export function feedbackFor(ctx: Context, sessionId: SessionId, connection: Conn
         if (checked.offset !== start || selected.some(item => item.offset === start && !rows.has(item.row))) return 'mismatch'
       }
       if (!current()) return 'blocked'
-      const input = binding.ctx.get('conversation')?.input
-      if (!input) return 'blocked'
-      const editor = input.for(binding.ctx)
-      const { phase, draft } = editor.state.getSnapshot()
-      if (phase !== 'plain' || !editor.canInsertReferences()) return 'blocked'
       if (draft.includes(prompt)) return 'duplicate'
       const outcome = input.requestDraftInitialization(binding, { prompt, whenDraftExists: 'append' })
       return outcome === 'applied' ? 'added' : 'blocked'

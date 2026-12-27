@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
 /** Exercise the real browser controls, Session-scoped reads and native training turns. */
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { Context, Service } from '@deepseek-ai/cordis'
 import { apply, inject } from '../src/client/index.ts'
 import type { SidebarRightTabDefinition } from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
@@ -15,11 +17,13 @@ import type { SessionEvent, SessionId } from '@deepseek-ai/dsh-session/types'
 import { RemoteError, type RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
 import { ErrorPages, errorsAddress, feedbackFor, type AppendFeedback } from '../src/client/feedback.ts'
 import { TrainingTab } from '../src/client/TrainingTab.tsx'
+import { ReportReference } from '../src/client/ReportReference.tsx'
 import { projectSource, projectRule, projectChip } from '../src/client/ProjectReference.tsx'
 import { projectReference } from '../src/shared/project-target.ts'
 import { ProjectDirectory, directoryAddress, type ProjectActions, type WorkspaceDirectory } from '../src/client/projects.ts'
 import { draftFor, draftTarget, type PrepareDraft } from '../src/client/draft.ts'
 import { TrainingHero } from '../src/client/Playground.tsx'
+import { ExplorationDrafts, type ExplorationEdit } from '../src/client/exploration-draft.ts'
 import { trainingTurn, TrainingAction, type TrainingActionInjected } from '../src/client/TrainingAction.tsx'
 import { zh, en } from '../src/client/locales.ts'
 import { TrainingResources, trainingAddress } from '../src/client/resource.ts'
@@ -81,15 +85,20 @@ afterEach(() => {
 })
 afterAll(async () => { await page.current?.dispose() })
 
+function blankExploration(): ExplorationEdit {
+  return { previous: {}, append: (_choices, text, prepareDraft) => prepareDraft(text) }
+}
+
 function renderTab(read: (address: string) => View, options: {
   page?: (address: string) => ResourceSnapshot<ResourceProtocolMap['eidolon-training-errors']>; append?: AppendFeedback
+  beginExploration?: () => ExplorationEdit | undefined
   prepareDraft?: PrepareDraft
   lang?: typeof zh; sessionId?: SessionId; directory?: string; revision?: number; visible?: boolean; params?: unknown
 } = {}) {
   const refresh = vi.fn()
   const props = {
     sessionId: options.sessionId ?? SESSION, refresh, t: translate(options.lang ?? zh), appendFeedback: options.append, retryPage: vi.fn(),
-    prepareDraft: options.prepareDraft,
+    prepareDraft: options.prepareDraft, beginExploration: options.beginExploration ?? blankExploration,
     useResource: (address: string) => address.startsWith('dsh-resource://eidolon-projects/')
       ? { status: 'live', value: { state: 'unassigned' } }
       : address.startsWith('dsh-resource://eidolon-training-errors/') ? options.page?.(address) : read(address),
@@ -119,7 +128,7 @@ const workspace: WorkspaceDirectory = {
 const commitId = '9be08649-7695-400d-b932-93ac2d7eda25'
 
 describe('Workspace projects', () => {
-  function show(current: WorkspaceDirectory = workspace, draft = projectReference(support), pinned?: PlaygroundProject, teaching = false) {
+  function show(current: WorkspaceDirectory = workspace, draft = projectReference(support), pinned?: PlaygroundProject, teaching = false, autoTarget = true) {
     const read = vi.fn((_address: string) => teaching ? live({
       ...ready, project: { ...ready.project, id: support.projectId },
       learning: { model: 'Test', callDigest: 'a'.repeat(64), sourceDigest: 'b'.repeat(64) },
@@ -136,7 +145,7 @@ describe('Workspace projects', () => {
     const prepareDraft = vi.fn<PrepareDraft>(() => 'added')
     const sessions = { byId: { [SESSION]: { title: '复核退款承诺' }, [OTHER]: { title: '定义退款承诺' } } }
     const props = {
-      sessionId: SESSION, t: translate(zh), prepareDraft, manageProject, openSession, legacyProject,
+      sessionId: SESSION, t: translate(zh), prepareDraft, manageProject, openSession, legacyProject, autoTarget,
       useInput: (get: (snapshot: { draft: string }) => string) => get({ draft }),
       useSessions: (get: (snapshot: typeof sessions) => string) => get(sessions),
       useResource: (address: string) => {
@@ -158,8 +167,65 @@ describe('Workspace projects', () => {
     return { read, openSession, prepareDraft, manageProject, legacyProject, samples }
   }
 
+  it('opens the only active linked project without asking for another click or changing the draft', () => {
+    const single = { ...workspace, projects: [{ ...routing, archived: true }, support] }
+    const { prepareDraft, read } = show(single, '')
+    expect(read).toHaveBeenLastCalledWith(trainingAddress(SESSION, '[null,null]', undefined, support))
+    expect(container.textContent).toContain(zh.defaultHint)
+    expect(container.textContent).not.toContain(zh.chooseTarget)
+    expect(container.textContent).not.toContain(zh.destinationSet)
+    click(support.title)
+    click(zh.manageLinks)
+    expect(container.textContent).toContain(zh.autoLinkHint)
+    expect(prepareDraft).not.toHaveBeenCalled()
+    show(workspace, '')
+    expect(container.textContent).toContain(zh.chooseHint)
+    expect(container.textContent).toContain(zh.chooseTarget)
+    expect(container.textContent).not.toContain(zh.defaultHint)
+    show(single, projectReference(routing))
+    expect(container.textContent).toContain(zh.targetExpired)
+    expect(container.textContent).toContain(zh.replaceTarget)
+    expect(container.textContent).not.toContain(zh.defaultHint)
+  })
+
+  it('keeps manual selection available when the composer cannot apply a default project', () => {
+    const { prepareDraft } = show({ ...workspace, projects: [support] }, '', undefined, false, false)
+    expect(container.textContent).toContain(zh.chooseHint)
+    click(zh.chooseTarget)
+    expect(prepareDraft).toHaveBeenCalledWith('', undefined, support)
+  })
+
+  it('offers discussion on an empty workspace and keeps project drafts explicit', () => {
+    const empty = show({ ...workspace, projects: [] }, '')
+    expect(container.textContent).toContain(zh.firstProject)
+    expect(container.textContent).toContain(zh.discussHint)
+    expect(container.textContent).not.toContain(zh.projectRecord)
+    expect(empty.read).not.toHaveBeenCalled()
+    click(zh.prepare)
+    expect(empty.prepareDraft).toHaveBeenCalledWith(zh.preparePrompt)
+    expect(empty.manageProject).not.toHaveBeenCalled()
+
+    const choosing = show(workspace, '')
+    expect(container.textContent).toContain(zh.pickProject)
+    expect(choosing.read).not.toHaveBeenCalled()
+    click(support.title)
+    expect(choosing.prepareDraft).not.toHaveBeenCalled()
+    expect(container.textContent).toContain(zh.chooseHint)
+    expect(container.textContent).not.toContain(zh.manageLinks)
+    click(zh.prepare)
+    expect(choosing.prepareDraft).toHaveBeenCalledWith(zh.preparePrompt, undefined, support)
+    show()
+    expect(container.textContent).toContain(zh.selectedHint)
+    expect(container.textContent).toContain(zh.destinationSet)
+    show(workspace, projectReference(routing))
+    expect(container.textContent).toContain(zh.switchHint)
+    expect(container.textContent).not.toContain(zh.chooseHint)
+  })
+
   it('only opens excerpts on demand and drops them on close or revision change without composing chat', () => {
     const { samples, prepareDraft } = show(workspace, projectReference(support), undefined, true)
+    expect(samples).not.toHaveBeenCalled()
+    click(zh.inspectLabels)
     expect(samples).not.toHaveBeenCalled()
     click(zh.learningShow)
     expect(container.textContent).toContain('Visible on demand')
@@ -176,6 +242,9 @@ describe('Workspace projects', () => {
 
   it('opens linked sessions only on confirmation and keeps the draft target while browsing other projects and versions', () => {
     const { read, openSession, prepareDraft } = show()
+    expect(container.textContent).not.toContain('定义退款承诺')
+    expect(container.textContent).not.toContain(zh.manageLinks)
+    click(support.title)
     expect(container.textContent).toContain('定义退款承诺')
     click(zh.previewSession)
     expect(openSession).not.toHaveBeenCalled()
@@ -199,6 +268,7 @@ describe('Workspace projects', () => {
 
   it('names the exact relationship and sends the displayed workspace and revision only after confirmation', async () => {
     const { manageProject } = show()
+    click(support.title)
     click(zh.manageLinks)
     click(zh.unlink)
     expect(page.current?.document.body.textContent).toContain('售后质检')
@@ -214,6 +284,7 @@ describe('Workspace projects', () => {
 
   it('inspects only on demand and transfers the reviewed decisions after explicit naming', async () => {
     const { manageProject, legacyProject, prepareDraft } = show()
+    click(support.title)
     click(zh.manageLinks)
     expect(legacyProject).not.toHaveBeenCalled()
     await act(async () => { click(zh.importRecord) })
@@ -266,6 +337,24 @@ describe('Workspace projects', () => {
     expect(draftTarget(projectReference(routing) + '\n' + projectReference(support))).toBe('')
     expect(draftTarget('projectRevision=4')).toBe('')
     expect(draftTarget('仅讨论')).toBeUndefined()
+  })
+
+  it('retains the commit when opening a specific run inside a historical project', async () => {
+    const controller = new AbortController()
+    const snapshot = vi.fn(async () => empty)
+    const source = new TrainingResources({ snapshot }, connection())
+    const target = { ...firstTarget, projectId: support.projectId }
+    const address = trainingAddress(SESSION, 'test', target, { ...support, commitId })
+    const stream = source.open(address, controller)[Symbol.asyncIterator]()
+    await stream.next()
+    expect(snapshot).toHaveBeenCalledWith({ sessionId: SESSION, ...target, commitId }, expect.any(AbortSignal))
+    for (const malformed of [address + '/extra', address.replace(commitId, 'unknown')]) {
+      const rejected = source.open(malformed, controller)[Symbol.asyncIterator]()
+      expect((await rejected.next()).value).toEqual({ ok: true, value: { state: 'unavailable' } })
+    }
+    expect(snapshot).toHaveBeenCalledOnce()
+    controller.abort()
+    expect((await stream.next()).done).toBe(true)
   })
 
   it('binds history to the exact project and the pinned commit, and releases directory observation', async () => {
@@ -343,10 +432,75 @@ describe('Training page', () => {
     expect(container.textContent).toContain(ready.project.goal)
   })
 
+  it('opens different evidence for the same run and retains native tab keyboard navigation', () => {
+    const read = vi.fn(() => live(previous))
+    const open = (focus: string, revision: number) => renderTab(read, {
+      revision, params: { sessionId: SESSION, training: { ...firstTarget, focus } },
+    })
+    const selected = () => container.querySelector<HTMLButtonElement>('[role="tab"][aria-selected="true"]')!
+    open('experiments', 1)
+    expect(selected().textContent).toBe(zh.sectionExperiments)
+    expect(container.textContent).not.toContain(zh.showErrors)
+    const address = read.mock.calls[0]
+    open('evaluation', 2)
+    expect(read.mock.calls.at(-1)).toEqual(address)
+    expect(selected().textContent).toBe(zh.sectionEvaluation)
+    expect(selected().getAttribute('aria-controls')).toBe(container.querySelector('[role="tabpanel"]')?.id)
+    expect(container.textContent).toContain(zh.showErrors)
+    expect(container.textContent).not.toContain(zh.quoteReport)
+    act(() => { selected().dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true })) })
+    expect(document.activeElement).toBe(selected())
+    expect(selected().textContent).toBe(zh.sectionOverview)
+    expect(container.textContent).toContain(previous.project.goal)
+    open('invalid', 3)
+    expect(container.textContent).toContain(zh.mismatch)
+  })
+
+  it('keeps scores on their own brief and never attaches an older experiment to the latest result', () => {
+    const read = (address: string) => live(address.endsWith('/run-1') ? previous : { ...ready, selected: historical })
+    renderTab(read)
+    expect(container.textContent).not.toContain('误报率 8%')
+    expect(container.textContent).toContain(zh.noVersionRun)
+    click(zh.openRun)
+    expect(container.textContent).toContain(previous.project.goal)
+    click(zh.sectionEvaluation)
+    expect(container.textContent).toContain('误报率 8%')
+  })
+
+  it('pairs comparable scores and drafts an independent check only for a registered, pending assessment', () => {
+    const prepareDraft = vi.fn<PrepareDraft>(() => 'added')
+    const teacher = { model: 'teacher/v1', sourceDigest: 'a'.repeat(64), callDigest: 'b'.repeat(64) }
+    const learning = { ...teacher, gate: { field: 'status', falsePositive: 'paid', maxErrors: 5 } }
+    const score = (errors: number, value: number, verdict: 'missed' | 'unclear') => ({
+      rows: 89, of: 89, errors, value, metric: 'wrong' as const, verdict,
+      limits: [{ isMain: true, metric: 'wrong' as const, max: 5, value, verdict }],
+    })
+    const selected = { ...historical, acceptance: score(8, 9, 'missed'), baseline: score(3, 3.4, 'unclear') }
+    const record = { ...previous, project: { ...previous.project, latestVersion: 1 }, selected, learning }
+    const options = { prepareDraft, params: { sessionId: SESSION, training: { ...firstTarget, focus: 'evaluation' } } }
+    renderTab(() => live(record), options)
+    expect(container.querySelector('section strong')?.textContent).toMatchInlineSnapshot('"错误率比基线高 5.6 个百分点"')
+    expect(container.textContent).toContain('9%（8/89）')
+    expect(container.textContent).toContain('3.4%（3/89）')
+    expect(container.textContent).toContain('上限 5%')
+    expect(container.textContent).toContain(zh.learningPending)
+    expect(prepareDraft).not.toHaveBeenCalled()
+    click(zh.checkVerification)
+    expect(prepareDraft.mock.calls[0]?.[0]).toContain('单独授权')
+    click(zh.quoteReport)
+    expect(prepareDraft.mock.calls[1]?.[1]).toMatchObject({ ...firstTarget, quote: expect.stringContaining('8/89') })
+    const baseline = { ...selected.baseline, of: 88 }
+    renderTab(() => live({ ...record, selected: { ...selected, baseline }, learning: teacher }), options)
+    expect(container.textContent).not.toContain('个百分点')
+    expect(container.textContent).toContain(zh.learningUnregistered)
+    expect(container.textContent).not.toContain(zh.checkVerification)
+  })
+
   it('separates teacher review, internal agreement and a blocked independent evaluation', () => {
     const draft = vi.fn<PrepareDraft>(() => 'added')
     const teacher = { model: 'teacher/v1', sourceDigest: 'a'.repeat(64), callDigest: 'b'.repeat(64) }
     renderTab(() => live({ ...ready, learning: teacher, runs: [] }), { prepareDraft: draft })
+    click(zh.inspectLabels)
     click(zh.learningAllow)
     expect(draft.mock.calls[0]?.[0]).toContain('第 3 版')
     expect(container.textContent).toContain(zh.learningReview)
@@ -363,8 +517,12 @@ describe('Training page', () => {
     } as const
     const selected = { ...historical, acceptance: { ...historical.acceptance!, limits: [], verdict: 'met' as const } }
     renderTab(() => live({ ...previous, selected, learning }))
+    expect(container.textContent).toContain(zh.learningAccepted)
+    click(zh.sectionOverview)
+    expect(container.textContent).toContain(zh.regression)
+    click(zh.viewEvaluation)
     const text = container.textContent ?? ''
-    for (const label of [zh.learningAccepted, zh.independentAssessment, zh.learningBlocked, zh.learningEvidence,
+    for (const label of [zh.independentAssessment, zh.learningBlocked, zh.learningEvidence,
       zh.learningInternal, '内部验收 · 达标']) expect(text).toContain(label)
     expect(text).not.toContain('综合判定')
     expect(container.querySelector('table strong')?.textContent).toBe('5')
@@ -377,6 +535,7 @@ describe('Training page', () => {
     const show = (compared: number, disagreements: number) => {
       const learning = { ...teacher, comparison: { compared, disagreements } }
       renderTab(() => live({ ...ready, learning, runs: [] }))
+      click(zh.sectionData)
       return container.textContent ?? ''
     }
     expect(show(0, 0)).toContain('30 条缺少对照值')
@@ -399,7 +558,7 @@ describe('Training page', () => {
     const limit = { ...main, max: 5, isMain: true }
     const display = (limits: NonNullable<EidolonTrainingRunDetail['acceptance']>['limits']) => {
       const acceptance = { ...main, rows: 100, errors: 8, of: 100, limits }
-      renderTab(() => live({ ...ready, selected: { ...latest, status: 'done', acceptance } }))
+      renderTab(() => live({ ...ready, selected: { ...latest, version: ready.project.version, status: 'done', acceptance } }))
       return container.textContent ?? ''
     }
     const compact = display([limit])
@@ -424,6 +583,7 @@ describe('Training page', () => {
     expect(container.textContent).toContain('时限 7 分钟')
     expect(container.textContent).toContain('历史任务书 · 第 1 版')
     expect(container.textContent).not.toContain(ready.project.goal)
+    click(zh.sectionEvaluation)
     expect(container.textContent).toContain('0%（0/90）')
     expect(container.textContent).toContain('综合判定 · 未达标')
     expect(container.textContent).toContain('误报率 8% · 上限 5%')
@@ -483,6 +643,99 @@ const plan: EidolonPlan = {
 const currentPlan = { state: 'empty', plan } as const
 
 describe('Playground', () => {
+  it('drafts the same scoped preferences from either direction without changing projects', () => {
+    const prepareDraft = vi.fn<PrepareDraft>().mockReturnValue('added')
+    const openWorkspace = vi.fn()
+    const props = { t: translate(zh), sessionId: SESSION, prepareDraft, openWorkspace, beginExploration: blankExploration } as ComponentProps<typeof TrainingHero>
+    const modal = () => page.current!.document.querySelector<HTMLElement>('[role=dialog]')!
+    const choose = (name: string) => click(name, modal())
+    const fill = (selector: string, value: string) => {
+      const input = modal().querySelector<HTMLInputElement>(selector)!
+      const view = input.ownerDocument.defaultView!
+      act(() => {
+        Object.getOwnPropertyDescriptor(view.HTMLInputElement.prototype, 'value')!.set!.call(input, value)
+        input.dispatchEvent(new view.Event('input', { bubbles: true }))
+      })
+    }
+    act(() => { root.render(<TrainingHero {...props} />) })
+    click(zh.start)
+    click(zh.exploreMethod, page.current!.document)
+    choose(zh.dpo)
+    choose(zh.exploreUseCases)
+    expect(modal().textContent).toContain(zh.dpoHint)
+    expect(modal().textContent!.indexOf(zh.replyRewrite)).toBeLessThan(modal().textContent!.indexOf(zh.refundPromise))
+    choose(zh.refundPromise)
+    const methodLock = [...modal().querySelectorAll('label')].find(row => row.textContent === '锁定方法')!
+    act(() => { methodLock.click() })
+    choose(zh.exploreAlternatives)
+    expect([...modal().querySelectorAll('button')].find(node => node.textContent?.startsWith(zh.sft))?.disabled).toBe(true)
+    fill('input[list]', 'LoRA')
+    expect(prepareDraft).not.toHaveBeenCalled()
+    choose(zh.addPreferences)
+    expect(prepareDraft.mock.calls[0]?.[0]).toMatchInlineSnapshot(`
+      "请保留以下偏好，先核实所需条件。有冲突请和我确认，暂不执行。
+      场景 · 退款承诺抽取
+      方法 · 直接偏好优化（DPO） · 已锁定，修改前请先征得我同意
+      参数更新 · LoRA"
+    `)
+    expect(openWorkspace).not.toHaveBeenCalled()
+
+    renderTab(() => live({ state: 'empty' }), { prepareDraft })
+    click(zh.exploreScenario)
+    fill('input[type=search]', '退款')
+    expect(modal().textContent).toContain(zh.refundPolicy)
+    expect(modal().textContent).not.toContain(zh.generation)
+    choose(zh.refundPromise)
+    choose(zh.exploreAlternatives)
+    choose(zh.dpo)
+    act(() => { [...modal().querySelectorAll('label')].find(row => row.textContent === '锁定方法')!.click() })
+    fill('input[list]', 'LoRA')
+    choose(zh.addPreferences)
+    expect(prepareDraft).toHaveBeenCalledTimes(2)
+    expect(prepareDraft.mock.calls[1]?.[0]).toEqual(prepareDraft.mock.calls[0]?.[0])
+    renderTab(() => live({ state: 'empty' }), {
+      prepareDraft, beginExploration: () => ({
+        ...blankExploration(),
+        previous: { scenario: 'refundPromise', method: 'dpo', updates: 'lora', locked: ['method'] },
+      }),
+    })
+    click(zh.exploreScenario)
+    expect(modal().querySelector<HTMLInputElement>('input[list]')!.value).toBe('LoRA')
+    fill('input[type=search]', '根据门店时序预估每日订单量')
+    expect(modal().textContent).toContain(zh.exploreEmpty)
+    choose(zh.exploreCustom)
+    const stage = modal().querySelector('select')!
+    act(() => {
+      stage.value = 'compare'
+      stage.dispatchEvent(new stage.ownerDocument.defaultView!.Event('change', { bubbles: true }))
+    })
+    expect(modal().textContent).toContain(zh.exploreEval)
+    expect(modal().textContent).not.toContain(zh.dpoHint)
+    choose(zh.addPreferences)
+    const custom = prepareDraft.mock.calls[2]?.[0]
+    expect(custom).toContain('根据门店时序预估每日订单量')
+    expect(custom).toContain(zh.dpo)
+    expect(custom).toContain(zh.exploreEval)
+    expect(custom).not.toContain(zh.refundPromise)
+  })
+
+  it('can cancel exploration before drafting and cancel a native append preview without submitting', () => {
+    const confirm = vi.fn(() => 'added' as const)
+    const prepareDraft = vi.fn<PrepareDraft>(prompt => ({ prompt, confirm }))
+    renderTab(() => live({ state: 'empty' }), { prepareDraft, lang: en })
+    const choose = (name: string) => click(name, page.current!.document)
+    click(en.exploreMethod)
+    choose(en.dpo)
+    choose(en.cancel)
+    expect(prepareDraft).not.toHaveBeenCalled()
+    click(en.exploreScenario)
+    choose(en.forecast)
+    choose(en.addPreferences)
+    expect(prepareDraft.mock.calls[0]?.[0]).toBe(en.preferencePrompt + '\nScenario · ' + en.forecast)
+    choose(en.cancel)
+    expect(confirm).not.toHaveBeenCalled()
+  })
+
   it('offers six localized draft starts and opens the workspace independently', () => {
     const openWorkspace = vi.fn()
     const prepareDraft = vi.fn<PrepareDraft>().mockReturnValue('added')
@@ -534,6 +787,24 @@ describe('Playground', () => {
     renderTab(() => live({ state: 'empty', plan: { ...plan, revision: 4 } }), { prepareDraft })
     expect(boxes().map(box => box.checked)).toEqual([false, true])
     expect(container.textContent).not.toContain(zh.willSelect)
+  })
+
+  it('keeps the task report ahead of technical details and previews its latest aggregate only', () => {
+    const item = plan.items[2]!
+    const latest = { ...plan, items: [item] }
+    const prepareDraft = vi.fn<PrepareDraft>(() => 'added')
+    const params = { sessionId: SESSION, training: { projectId, itemId: first, version: 1, focus: 'data' } }
+    renderTab(() => live({ state: 'empty', plan: latest }), { prepareDraft, params })
+    const record = container.querySelector('article')!
+    expect(record.querySelector('h3')?.textContent).toBe(item.title)
+    expect(record.querySelector('strong')?.textContent).toContain('600 / 12,002')
+    expect(record.querySelector('details[open]')).toBeNull()
+    expect(record.querySelector('summary')?.textContent).not.toContain(item.id)
+    expect(prepareDraft).not.toHaveBeenCalled()
+    click(zh.analyzeReport)
+    expect(prepareDraft.mock.calls[0]?.[1]).toMatchObject({ revision: latest.revision, projectId, quote: expect.stringContaining(item.id) })
+    renderTab(() => live(currentPlan), { prepareDraft, params })
+    expect(container.textContent).not.toContain(zh.analyzeReport)
   })
 
   it('shows the exact historical result and refuses a replaced plan or version', () => {
@@ -666,18 +937,19 @@ describe('Training resource', () => {
 
 describe('Self-test review', () => {
   const sample = (row: number) => ({ row, input: 'Sensitive input', right: 'Original label', model: 'Wrong guess', confidence: 0.4 })
-  const page = (offset: number) => ({
+  const errorsPage = (offset: number) => ({
     state: 'ready' as const, total: 11, offset,
     rows: offset ? [sample(86)] : Array.from({ length: 10 }, (_, n) => sample(n + 3)),
   })
 
   it('loads only after a click, pages, previews, retries and never copies examples to a draft', async () => {
     const readPage = vi.fn((address: string) => ({
-      status: 'live' as const, failure: undefined, value: page(address.endsWith('/10') ? 10 : 0),
+      status: 'live' as const, failure: undefined, value: errorsPage(address.endsWith('/10') ? 10 : 0),
     }))
     const append = vi.fn<AppendFeedback>().mockResolvedValueOnce('blocked').mockResolvedValue('added')
     const params = { sessionId: SESSION, training: firstTarget }
     renderTab(() => live(previous), { params, page: readPage, append })
+    click(zh.sectionEvaluation)
     expect(readPage).not.toHaveBeenCalled()
     click(zh.showErrors)
     expect(readPage).toHaveBeenLastCalledWith(errorsAddress(SESSION, firstTarget, 0))
@@ -727,7 +999,7 @@ describe('Self-test review', () => {
     const frame = stream.next()
     expect(read).toHaveBeenCalledWith({ sessionId: SESSION, ...firstTarget, offset: 10 }, controller.signal)
     controller.abort()
-    pending.resolve({ ok: true, value: page(10) })
+    pending.resolve({ ok: true, value: errorsPage(10) })
     expect((await frame).done).toBe(true)
   })
 
@@ -736,11 +1008,11 @@ describe('Self-test review', () => {
     const ctx = new Context()
     const generation = connection()
     const mounted = observable<SessionId | undefined>(SESSION)
-    const held = observable({ status: 'live', value: page(0) })
+    const held = observable({ status: 'live', value: errorsPage(0) })
     const directory = observable({ status: 'live', value: workspace })
     const scope = observable({ status: 'live', value: currentPlan })
     const selfTestErrors = vi.fn(async ({ offset }: { offset: number }):
-      Promise<RemoteResult<ResourceProtocolMap['eidolon-training-errors']>> => ({ ok: true, value: page(offset) }))
+      Promise<RemoteResult<ResourceProtocolMap['eidolon-training-errors']>> => ({ ok: true, value: errorsPage(offset) }))
     const session = {
       ...observable({ openState: 'open', sessionId: SESSION, removed: false, subagent: null }),
       sessionId: SESSION, projections: { faceOf: () => observable(undefined) },
@@ -753,6 +1025,7 @@ describe('Self-test review', () => {
     ctx.provide('sidebarRight', { mounted })
     ctx.provide('sessions', {
       sessionOf: () => session, binding: () => binding, retainInfo: () => observable({ retainedBy: { mainView: 1 } }),
+      subagentAddress: () => undefined, retain: () => ({ release() {} }),
       list: observable({ byId: {} }),
     })
     ctx.provide('slots', { registerFactory: noop, inject: noop, subscribe: noop, entries: () => [] })
@@ -765,6 +1038,53 @@ describe('Self-test review', () => {
       const input = ctx.get('conversation')!.input
       const editor = input.for(ctx)
       const prepare = draftFor(ctx, SESSION, generation)
+      const drafts = new ExplorationDrafts(ctx, generation)
+      const beginExploration = () => drafts.open(SESSION)
+      const hero = { t: translate(zh), sessionId: SESSION, prepareDraft: prepare, openWorkspace: vi.fn(), beginExploration } as ComponentProps<typeof TrainingHero>
+      const dialog = () => page.current!.document.querySelector<HTMLElement>('[role=dialog]')!
+      const choose = (label: string) => click(label, dialog())
+      act(() => { root.render(<TrainingHero {...hero} />) })
+      click(zh.start)
+      click(zh.exploreMethod, page.current!.document)
+      choose(zh.dpo)
+      act(() => { [...dialog().querySelectorAll('label')].find(row => row.textContent === '锁定方法')!.click() })
+      choose(zh.exploreUseCases)
+      choose(zh.refundPromise)
+      choose(zh.addPreferences)
+      const original = editor.state.getSnapshot().draft
+      expect(original).toContain(zh.refundPromise)
+      const chosen: ExplorationEdit['previous'] = { scenario: 'refundPromise', method: 'dpo', locked: ['method'] }
+      expect(beginExploration()?.previous).toEqual(chosen)
+      renderTab(() => live({ state: 'empty' }), { prepareDraft: prepare, beginExploration })
+      click(zh.exploreScenario)
+      expect(dialog().textContent).toContain(zh.dpoHint)
+      expect(dialog().querySelector<HTMLInputElement>('input[type=checkbox]:checked')).not.toBeNull()
+      choose(zh.classification)
+      choose(zh.addPreferences)
+      choose(zh.cancel)
+      expect(editor.state.getSnapshot().draft).toBe(original)
+      expect(beginExploration()?.previous).toEqual(chosen)
+      click(zh.exploreScenario)
+      choose(zh.classification)
+      choose(zh.addPreferences)
+      choose(zh.append)
+      expect(editor.state.getSnapshot().draft).toContain(original)
+      expect(beginExploration()?.previous).toEqual({ ...chosen, scenario: 'classification' })
+      const outgoing = beginExploration()!
+      mounted.set(OTHER)
+      expect(beginExploration()).toBeUndefined()
+      expect(outgoing.append(chosen, original, prepare)).toBe('draftBlocked')
+      mounted.set(SESSION)
+      const staleEdit = beginExploration()!.append(chosen, 'Change pending', prepare)
+      if (typeof staleEdit === 'string') throw new Error('Missing exploration preview')
+      editor.setDraft('Existing text')
+      expect(staleEdit.confirm()).toBe('draftBlocked')
+      expect(editor.state.getSnapshot().draft).toBe('Existing text')
+      expect(beginExploration()?.previous).toEqual({})
+      editor.setDraft('')
+      expect(beginExploration()?.previous).toEqual({})
+      editor.setDraft(original)
+      expect(beginExploration()?.previous).toEqual({})
       const select = (project: PlaygroundProject) => {
         const preview = prepare('', undefined, project)
         if (typeof preview === 'string') throw new Error('Missing project preview')
@@ -780,6 +1100,47 @@ describe('Self-test review', () => {
       const signal = new AbortController().signal
       const ref = projectReference(support)
       expect(await source.codec?.serialize(ref, signal)).toBe(ref)
+      const attachment = 'sheet' as Parameters<typeof editor.addAttachments>[0][number]
+      expect(editor.addAttachments([attachment])).toBe(true)
+      const evidence = { projectId, revision: plan.revision, address: 'scope', quote: '数据质量报告 · 第 1 版，共 10 条' }
+      const previewQuote = prepare(zh.analyzeQuestion, evidence)
+      if (typeof previewQuote === 'string') throw new Error('Missing quote preview')
+      expect(editor.state.getSnapshot().draft).not.toContain(evidence.quote)
+      scope.set({ status: 'live', value: structuredClone(currentPlan) })
+      expect(previewQuote.confirm()).toBe('added')
+      const reviewed = editor.state.getSnapshot()
+      expect(reviewed.draft).toContain(evidence.quote)
+      expect(reviewed.draft).toContain(zh.analyzeQuestion)
+      expect(reviewed.draft).toContain('只核对规则。')
+      expect(draftTarget(reviewed.draft)).toBe(ref)
+      expect(reviewed.attachmentIds).toEqual([attachment])
+      expect(prepare('', evidence)).toBe('duplicate')
+      editor.setDraft('')
+      const linkedPlan = { ...plan, projectId: support.projectId }
+      scope.set({ status: 'live', value: { state: 'empty', plan: linkedPlan } })
+      const item = linkedPlan.items[2]!
+      const t = translate(zh) as ComponentProps<typeof ReportReference>['t']
+      act(() => { root.render(<ReportReference t={t} plan={linkedPlan} item={item} address="scope"
+        prepareDraft={(text, selection) => prepare(text, selection, support)} />) })
+      click(zh.analyzeReport)
+      const popup = page.current!.document
+      const info = popup.querySelector('details')
+      expect(info?.open).toBe(false)
+      expect(info?.textContent).toContain(support.projectId)
+      expect(info?.textContent).toContain(item.id)
+      expect(popup.body.textContent).toContain('本轮默认仅讨论')
+      expect(popup.body.textContent).toContain(projectChip(support).label)
+      expect(popup.body.textContent).toContain('12002')
+      click(zh.append, popup)
+      const quoted = editor.state.getSnapshot()
+      expect(quoted.draft).toContain(support.projectId)
+      expect(quoted.draft).toContain(item.id)
+      expect(quoted.draft).toContain(zh.analyzeQuestion)
+      expect(draftTarget(quoted.draft)).toBeUndefined()
+      scope.set({ status: 'live', value: currentPlan })
+      editor.removeAttachment(attachment)
+      editor.setDraft('只核对规则。')
+      expect(select(support).confirm()).toBe('added')
       const result = projectRule.match(ref, 0, { read: () => undefined })
       expect(result?.data).toEqual({ projectId: support.projectId, revision: support.revision })
       expect(projectRule.match(ref, 1, { read: () => undefined })).toBeUndefined()
@@ -819,6 +1180,44 @@ describe('Self-test review', () => {
       expect(editor.state.getSnapshot().draft).not.toContain('Remove every selection')
       editor.setDraft('Existing draft')
       const add = feedbackFor(ctx, SESSION, generation)
+      const correction = () => add({ prompt: 'Check these labels', target: { ...firstTarget, projectId: support.projectId },
+        recordAddress: 'record', offset: 0, selected: [{ row: 3, offset: 0 }] })
+      expect(editor.addAttachments([attachment])).toBe(true)
+      expect(await correction()).toBe('feedbackNeedsProject')
+      expect(select({ ...routing, revision: 4 }).confirm()).toBe('added')
+      expect(await correction()).toBe('feedbackOtherProject')
+      expect(selfTestErrors).not.toHaveBeenCalled()
+      expect(editor.state.getSnapshot().draft).toBe(projectReference({ ...routing, revision: 4 }) + ' Existing draft')
+      expect(select(support).confirm()).toBe('added')
+      const switching = correction()
+      expect(select({ ...routing, revision: 4 }).confirm()).toBe('added')
+      expect(await switching).toBe('blocked')
+      expect(editor.state.getSnapshot().draft).not.toContain('Check these labels')
+      expect(select(support).confirm()).toBe('added')
+      directory.set({ status: 'live', value: { ...workspace, projects: [{ ...support, revision: 5 }] } })
+      expect(await correction()).toBe('targetExpired')
+      directory.set({ status: 'live', value: workspace })
+      expect(await correction()).toBe('added')
+      expect(editor.state.getSnapshot().draft).toBe(ref + ' Existing draft\nCheck these labels')
+      expect(editor.state.getSnapshot().attachmentIds).toEqual([attachment])
+      editor.setDraft('Existing draft')
+      let selected: PlaygroundProject | undefined = support
+      directory.set({ status: 'live', value: { ...workspace, projects: [support] } })
+      const autoAdd = feedbackFor(ctx, SESSION, generation, () => selected)
+      const correctDefault = () => autoAdd({ prompt: 'Check these labels', target: { ...firstTarget, projectId: support.projectId },
+        recordAddress: 'record', offset: 0, selected: [{ row: 3, offset: 0 }] })
+      const beforeDiscussion = correctDefault()
+      selected = undefined
+      expect(await beforeDiscussion).toBe('blocked')
+      expect(await correctDefault()).toBe('feedbackNeedsProject')
+      expect(editor.state.getSnapshot().draft).toBe('Existing draft')
+      selected = support
+      expect(await correctDefault()).toBe('added')
+      expect(editor.state.getSnapshot().draft).toBe('Existing draft\nCheck these labels')
+      expect(editor.state.getSnapshot().attachmentIds).toEqual([attachment])
+      directory.set({ status: 'live', value: workspace })
+      editor.removeAttachment(attachment)
+      editor.setDraft('Existing draft')
       const append = (prompt: string) => add({ prompt, target: firstTarget, recordAddress: 'record', offset: 0,
         selected: [{ row: 3, offset: 0 }, { row: 86, offset: 10 }] })
       expect(await append('Feedback')).toBe('added')
@@ -832,8 +1231,8 @@ describe('Self-test review', () => {
       expect(await inFlight).toBe('blocked')
       selfTestErrors.mockResolvedValueOnce({ ok: true, value: { state: 'mismatch' } })
       expect(await append('Wrong project')).toBe('mismatch')
-      selfTestErrors.mockResolvedValueOnce({ ok: true, value: page(0) })
-        .mockResolvedValueOnce({ ok: true, value: { ...page(10), rows: [sample(72)] } })
+      selfTestErrors.mockResolvedValueOnce({ ok: true, value: errorsPage(0) })
+        .mockResolvedValueOnce({ ok: true, value: { ...errorsPage(10), rows: [sample(72)] } })
       expect(await append('Changed record')).toBe('mismatch')
       selfTestErrors.mockResolvedValueOnce({ ok: true, value: { state: 'unavailable' } })
       expect(await append('Changed table')).toBe('errorsFailed')
@@ -885,10 +1284,13 @@ it('publishes an action on a successful training turn through live updates and r
   try {
     registry.register(trainingTurn)
     const model = new lib.ConversationNodeAssembler(registry, { entries: () => [target] })
-    const view = () => {
+    const view = (number = 1) => {
       const timeline = model.snapshot('test') as ConversationTimelineSnapshot
-      const turn = timeline.turns.get(1)
-      const props = { turn, t: translate(zh), openTraining } as ComponentProps<typeof TrainingAction>
+      const turn = timeline.turns.get(number)
+      const props = {
+        turn, t: translate(zh), openTraining, sessionId: SESSION,
+        useResource: () => ({ status: 'live', value: workspace }),
+      } as ComponentProps<typeof TrainingAction>
       act(() => { root.render(<TrainingAction {...props} />) })
     }
     model.replaceWindow(earlier, false)
@@ -920,34 +1322,44 @@ it('publishes an action on a successful training turn through live updates and r
     view()
     expect(container.textContent).toBe('查看第 2 版任务书')
     click('查看第 2 版任务书')
-    expect(openTraining).toHaveBeenLastCalledWith(brief)
+    expect(openTraining).toHaveBeenLastCalledWith({ ...brief, focus: 'overview' })
     model.replaceWindow([...inspections, preview], false)
     model.flush()
     view()
     expect(container.textContent).toBe('查看第 2 版任务书')
 
     const exact = { eidolonTraining: { ...firstTarget, ignored: 'not for display' } }
-    for (const tool of ['train_review', 'train_verify']) {
-      model.replaceWindow([at(1, 'turn/start', { turn: 1 }), call(2, 'audit', tool), result(3, 'audit', false, exact)], false)
-      model.flush()
-      view()
-      click('run-1')
-      expect(openTraining).toHaveBeenLastCalledWith(firstTarget)
-    }
-    const linked = [...earlier, result(7, 'brief', false, exact), call(8, 'inspect', 'train_status'), result(9, 'inspect', false, exact)]
+    const linked = [
+      at(1, 'turn/start', { turn: 1 }),
+      call(2, 'audit', 'train_review'), result(3, 'audit', false, { eidolonTraining: brief }),
+      call(4, 'status', 'train_status'), result(5, 'status', false, exact),
+      call(6, 'again', 'train_status'), result(7, 'again', false, exact),
+      call(8, 'verify', 'train_verify'), result(9, 'verify', false, exact),
+    ]
     model.replaceWindow(linked, false)
     model.flush()
     view()
-    expect(container.textContent).toBe('查看 run-1 · 第 1 版')
-    click('run-1')
-    expect(openTraining).toHaveBeenLastCalledWith(firstTarget)
+    expect([...container.querySelectorAll('button')].map(button => button.textContent)).toMatchInlineSnapshot(`
+      [
+        "查看评测对比 第 1 版",
+        "查看训练记录 第 1 版",
+        "更多 · 1",
+      ]
+    `)
+    click('更多')
+    click(zh.openReview, page.current?.document)
+    expect(openTraining).toHaveBeenLastCalledWith({ ...brief, focus: 'data' })
+    click(zh.openTraining)
+    expect(openTraining).toHaveBeenLastCalledWith({ ...firstTarget, focus: 'experiments' })
+    click(zh.openEvaluation)
+    expect(openTraining).toHaveBeenLastCalledWith({ ...firstTarget, focus: 'evaluation' })
     model.append(call(10, 'next', 'train_brief'))
     model.append(result(11, 'next', false, { eidolonTraining: { projectId, version: 3 } }))
     model.flush()
     view()
-    click('查看训练记录（2）')
+    click('更多')
     click('查看第 3 版任务书', page.current?.document)
-    expect(openTraining).toHaveBeenLastCalledWith({ projectId, version: 3 })
+    expect(openTraining).toHaveBeenLastCalledWith({ projectId, version: 3, focus: 'overview' })
     model.replaceWindow([...earlier, result(7, 'brief', false, { eidolonTraining: { version: 1, runId: 'run-1' } })], false)
     model.flush()
     view()
@@ -961,12 +1373,45 @@ it('publishes an action on a successful training turn through live updates and r
     ], false)
     model.flush()
     view()
-    click('查看训练记录（2）')
+    click('更多')
     click('查看第 3 版方案', page.current?.document)
-    expect(openTraining).toHaveBeenLastCalledWith(proposal)
-    click('查看训练记录（2）')
-    click('查看 input_check · 第 1 版结果', page.current?.document)
-    expect(openTraining).toHaveBeenLastCalledWith(work)
+    expect(openTraining).toHaveBeenLastCalledWith({ ...proposal, focus: 'overview' })
+    click(zh.openReport)
+    expect(openTraining).toHaveBeenLastCalledWith({ ...work, focus: 'data' })
+    model.append(call(6, 'support', 'train_status'))
+    model.append(result(7, 'support', false, { eidolonTraining: { ...firstTarget, projectId: support.projectId } }))
+    model.append(call(8, 'routing', 'train_status'))
+    model.append(result(9, 'routing', false, { eidolonTraining: { ...firstTarget, projectId: routing.projectId } }))
+    model.flush()
+    view()
+    expect(container.textContent).toContain(routing.title)
+    click('更多')
+    click(support.title, page.current?.document)
+    expect(openTraining).toHaveBeenLastCalledWith({ ...firstTarget, projectId: support.projectId, focus: 'experiments' })
+    const teacher = readFileSync(resolve(import.meta.dirname, '../../../evals/replay/teacher/session.v4.jsonl'), 'utf8')
+    const events = teacher.trim().replaceAll('{{project:1}}', support.projectId).split('\n').flatMap((line, index) => {
+      const event: { type: string; data: object } = JSON.parse(line)
+      return ['turn/start', 'tool/call', 'tool/result'].includes(event.type) ? [at(index, event.type, event.data)] : []
+    })
+    model.replaceWindow(events, false)
+    model.flush()
+    const labels = events.filter(({ event }) => event.type === 'turn/start').map(({ event }) => {
+      if (event.type !== 'turn/start') throw new Error('Missing teacher turn')
+      view(event.data.turn)
+      return container.textContent
+    })
+    expect(labels).toMatchInlineSnapshot(`
+      [
+        "查看第 1 版任务书",
+        "",
+        "",
+        "查看标注审核 第 1 版",
+        "",
+        "查看标注审核 第 1 版",
+        "",
+        "",
+      ]
+    `)
   } finally {
     await ctx.fiber.dispose()
   }

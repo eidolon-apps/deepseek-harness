@@ -16,6 +16,53 @@ const results = {
   blocked: ['danger', 'learningBlocked'], inconclusive: ['warning', 'learningInsufficient'], passed: ['success', 'learningPassed'],
 } as const satisfies Record<Evaluation['verdict'], [TagTone, string]>
 
+/** @returns The decision and comparison counts without inferring deployment readiness. */
+export function EvaluationSummary({ t, evaluation }: Copy & { evaluation: Evaluation }) {
+  const { verdict, whole, critical, rows } = evaluation
+  const [tone, label] = results[verdict]
+  const increase = critical.candidate > critical.baseline
+  return <>
+    <div className={css.row}>
+      <h3 className={css.heading}>{t('independentAssessment')}</h3>
+      <Tag tone={tone}>{t(label)}</Tag>
+    </div>
+    <span className={css.label}>{t('comparedWith')}</span>
+    <div className={css.scores}>
+      <div className={css.field}>
+        <span>{t('totalErrors', { count: rows })}</span>
+        <span className={css.measure}>{whole.baseline} → {whole.candidate}</span>
+      </div>
+      <div className={css.field}>
+        <span>{t('learningCritical', { count: critical.eligible })}</span>
+        <span className={css.measure} data-warning={increase}>{critical.baseline} → {critical.candidate}</span>
+      </div>
+    </div>
+    <span>{t(increase ? 'regression' : 'compareAdvice')}</span>
+  </>
+}
+
+/** @returns A read-only account of the weights named in the reload report. */
+export function ModelRecord({ t, evaluation, project }: Copy & { evaluation: Evaluation; project: EidolonTrainingProject }) {
+  const [tone, label] = results[evaluation.verdict]
+  return <section className={css.group}>
+    <div className={css.row}>
+      <h3 className={css.heading}>{t('verifiedModel')}</h3>
+      <Tag tone={tone}>{t(label)}</Tag>
+    </div>
+    {project.method && <div>{project.method}</div>}
+    <div>{t('learningReloaded', { matched: evaluation.matched, rows: evaluation.rows })}</div>
+    <div className={css.label}>{t('verifiedModelHint')}</div>
+    <details className={css.details}>
+      <summary>{t('learningOrigin')}</summary>
+      <dl className={css.properties}>
+        <dt>{t('learningWeights')}</dt><dd>{evaluation.weights}</dd>
+        <dt>{t('learningReload')}</dt><dd>{evaluation.inference}</dd>
+        <dt>{t('learningScore')}</dt><dd>{evaluation.scoring}</dd>
+      </dl>
+    </details>
+  </section>
+}
+
 function ReviewCoverage({ t, data, total }: Copy & { data: LearningSummary; total: number }) {
   const { current, comparison, review } = data
   if (!current) return <span className={css.label}>{t('learningNoColumn')}</span>
@@ -57,7 +104,7 @@ function SampleRows({ t, address, useResource }: SampleProps) {
       <div className={css.goal} dir="auto">{input}</div>
       <div className={css.facts}>
         {reference && <span>{t('learningReference')} <bdi>{reference}</bdi></span>}
-        <span>{t('learningTeacher')} <bdi>{answer}</bdi></span>
+        <span>{t('teacherPrediction')} <bdi>{answer}</bdi></span>
       </div>
     </section>)}
   </div>
@@ -75,7 +122,8 @@ function ReviewSample(props: SampleProps) {
   </>
 }
 
-function Comparison({ t, evaluation }: Copy & { evaluation: Evaluation }) {
+/** @returns Independent results for the selected run, restricted to aggregate counts. */
+export function Comparison({ t, evaluation, gate }: Copy & { evaluation: Evaluation; gate: LearningSummary['gate'] }) {
   const { verdict, rows, matched, critical, fields, whole } = evaluation
   const [tone, label] = results[verdict]
   return <div className={css.report}>
@@ -98,6 +146,7 @@ function Comparison({ t, evaluation }: Copy & { evaluation: Evaluation }) {
           <td>{critical.baseline}</td><td><strong>{critical.candidate}</strong></td></tr>
       </tbody>
     </table>
+    {gate && <span>{t('learningGate', { field: gate.field, value: gate.falsePositive, limit: gate.maxErrors })}</span>}
     <span className={css.label}>{t('learningEvidence')}</span>
   </div>
 }
@@ -122,20 +171,14 @@ export function Learning({ t, project, data, prepareDraft, completed, sample, us
       {review && <Tag tone={allowed ? 'info' : 'neutral'}>{t(allowed ? 'learningAccepted' : 'learningRejected')}</Tag>}
     </div>
     <div className={css.label}>{t('learningExamples', { version, count: project.train })}</div>
-    <div className={css.roles}>
-      {data.inputSource && <><span className={css.label}>{t('learningInput')}</span><bdi>{data.inputSource}</bdi></>}
-      <span className={css.label}>{t('learningTeacher')}</span><bdi>{data.model}</bdi>
-      {project.method && <><span className={css.label}>{t('learningMethod')}</span><bdi>{project.method}</bdi></>}
-    </div>
     <ReviewCoverage t={t} data={data} total={project.train} />
     {sample && <ReviewSample key={sample} t={t} address={sample} useResource={useResource} />}
     {review && <div>{review.sampledDisagreements === undefined
       ? t('learningReviewed', { count: review.sampleSize, reason: review.reason })
       : t('learningReason', { reason: review.reason })}</div>}
     {gate && <div>{t('learningGate', { field: gate.field, value: gate.falsePositive, limit: gate.maxErrors })}</div>}
-    {evaluation && <Comparison t={t} evaluation={evaluation} />}
     {completed && !evaluation && <div className={css.label}>{t(gate ? 'learningPending' : 'learningUnregistered')}</div>}
-    {!completed && <div className={css.label}>{t(allowed ? 'learningReady' : 'learningScope')}</div>}
+    {prepareDraft && !completed && <div className={css.label}>{t(allowed ? 'learningReady' : 'learningScope')}</div>}
     {prepareDraft && !completed && <div className={css.actions}>
       {!allowed && <Button size="sm" variant="outline" onClick={() => { show(prepareDraft(t('learningAllowPrompt', { version }))) }}>
         {t('learningAllow')}
@@ -145,15 +188,15 @@ export function Learning({ t, project, data, prepareDraft, completed, sample, us
       </Button>}
     </div>}
     {prepareDraft && <DraftReview draft={draft} report={show} t={t} />}
-    <details className={css.label}>
+    <div className={css.roles}>
+      {data.inputSource && <><span className={css.label}>{t('learningInput')}</span><bdi>{data.inputSource}</bdi></>}
+      <span className={css.label}>{t('learningTeacher')}</span><bdi>{data.model}</bdi>
+      {project.method && <><span className={css.label}>{t('learningMethod')}</span><bdi>{project.method}</bdi></>}
+    </div>
+    <details className={css.details}>
       <summary>{t('learningOrigin')}</summary>
       <div>{t('learningSource')} · {data.sourceDigest}</div>
       <div>{t('learningCall')} · {data.callDigest}</div>
-      {evaluation && <>
-        <div>{t('learningWeights')} · {evaluation.weights}</div>
-        <div>{t('learningReload')} · {evaluation.inference}</div>
-        <div>{t('learningScore')} · {evaluation.scoring}</div>
-      </>}
     </details>
   </section>
 }

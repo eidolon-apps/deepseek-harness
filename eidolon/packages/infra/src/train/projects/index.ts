@@ -3,8 +3,10 @@ import { lstat, mkdir, realpath } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import { FileLockError, withFileLock } from '@deepseek-ai/dsh-atomic-write'
+import { DomainError, type Domain, type DomainSpec } from '@deepseek-ai/dsh-storage-domain'
 import * as Sqlite from '@deepseek-ai/dsh-storage-sqlite'
 import type { PlaygroundProjectId } from '../../shared/training.ts'
+import { BoardStore, layoutDomain, proposalDomain } from './board.ts'
 import { ProjectStoreError } from './error.ts'
 import { projectDomain } from './schema.ts'
 import { ProjectStore } from './store.ts'
@@ -34,6 +36,17 @@ export interface Config extends Sqlite.Config {}
 /** Use the native backend configuration and journal mode defaults. */
 export const Config = Sqlite.Config
 
+async function openBoardDomain<S extends DomainSpec>(ctx: Context, spec: S): Promise<Domain<S> | undefined> {
+  try {
+    return await ctx.storageDomain.open(spec)
+  } catch (error) {
+    if (!(error instanceof DomainError) || error.code !== 'invalid-record') throw error
+    // Preserve the damaged domain. Other valid domains remain available for reads.
+    ctx.logger.warn('Cannot load ' + spec.name + '. Check the local project database before restoring this domain.')
+    return undefined
+  }
+}
+
 async function mount(ctx: Context, path: string): Promise<void> {
   if (ctx.storage.domain !== ctx.storageDomain || ctx.storage.backend.names().join() !== 'sqlite') {
     throw new ProjectStoreError('PROJECT_UNAVAILABLE')
@@ -41,9 +54,16 @@ async function mount(ctx: Context, path: string): Promise<void> {
   const ready = Promise.withResolvers<ProjectStore>()
   const release = Promise.withResolvers<void>()
   const locked = withFileLock(path, async () => {
-    const domain = await ctx.storageDomain.open(projectDomain)
-    const store = new ProjectStore(domain)
+    const handles = new AsyncDisposableStack()
+    let store: ProjectStore | undefined
     try {
+      const domain = await ctx.storageDomain.open(projectDomain)
+      handles.defer(() => domain.close())
+      const proposals = await openBoardDomain(ctx, proposalDomain)
+      if (proposals) handles.defer(() => proposals.close())
+      const layouts = await openBoardDomain(ctx, layoutDomain)
+      if (layouts) handles.defer(() => layouts.close())
+      store = new ProjectStore(domain, new BoardStore(domain, proposals, layouts), handles)
       await verifyFile(path)
       ctx.on('domain/changed', change => {
         if (change.domain !== domain.name || change.table !== 'projects' || change.operation !== 'put') return
@@ -52,7 +72,10 @@ async function mount(ctx: Context, path: string): Promise<void> {
       })
       ready.resolve(store)
       await release.promise
-    } finally { await store.close() }
+    } finally {
+      if (store) await store.close()
+      else await handles.disposeAsync()
+    }
   }, { waitMs: 0 })
   locked.catch(ready.reject)
   const store = await ready.promise

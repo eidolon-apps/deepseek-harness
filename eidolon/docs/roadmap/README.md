@@ -8,12 +8,13 @@ English | [中文](README.zh.md)
 
 **The first delivery helps people decide what to do next.** Newcomers can turn a request into a proposal they can check. Practitioners can choose a method first, see missing inputs and edit that same proposal. A report may be the end. To continue, start from an artifact, try another method and request training and evaluation.
 
-[Existing P0 through P3 work](../README.md#implementation) provides the foundation. C1 through C4 describe outcomes. A0 through A5 sequence discovery, proposals and integration. The current preferences control appends text to a draft. Both discovery paths, session proposal versions and feasibility checks are design targets needing verification in DSH and on connected Infra.
+[Current progress](../README.md#implementation) covers the P0–P3 foundation and C1–C4 outcomes. A0–A5 cover exploration, proposals and integration. Both entry points can fill a draft. The host stores proposals and placements per Session. [Observed behavior](#observed) distinguishes browser actions, verified API operations and remaining checks.
 
 ## Contents
 
 - [Monostate screens and video](#evidence)
-- [Owners and dependencies](#stages)
+- [Ownership and dependencies](#stages)
+- [A0 and A1 observations](#observed)
 - [Acceptance for both entry points](#paths)
 - [One conversation from start to finish](#walkthrough)
 - [Release and rollback](#release)
@@ -49,7 +50,19 @@ Work on `eidolon_dev`, primarily in `eidolon/`. The coordinator owns [product se
 | A4 · Live C1 and C2 acceptance | After A3 use real chat and Connect identity. Deliver a report first, then compare student methods on the verified review classification task. Check extraction, DPO and other combinations independently | Reconcile [live records](#release) for model input, task version, approval, GPU call and reload. With missing pairs, verify zero DPO submissions. Reconnect to the original job. A declined approval leaves existing artifacts available |
 | A5 · C3 and further coverage | Run comparable trials and new scenario adaptation in parallel. Check sample units and scores for extraction, retrieval or temporal tasks. Stage [additional methods](../capabilities/README.md#methods), batch and service delivery | Keep inputs, counterexamples, reload and regression evidence for each combination. Verify batch retry. With separate authorization check private endpoint invocation, rollback and release. Extend C4 coverage per scenario |
 
-### Parallel A2 development and integration
+<a id="observed"></a>
+### A0 and A1 observations
+
+| Path | Observations and limits |
+| --- | --- |
+| Chrome conversation and result | A Session with one linked project requested evaluation only for synthetic ticket handoffs, naming the input, reference and prediction columns. The live model requested approval for one baseline report. The site retained 12,002 of 12,007 rows and found 600 differences. Chat opened the report. The side pane previewed a version reference and added it to a draft that survived a Session switch. No training was submitted |
+| Chrome method selection | Lock DPO in an empty Session, choose LoRA, then search by scenario in the side pane. Cancelling an append preserved the original choices. A separate Session inherited none. Checks covered desktop, narrow and dark views. Saving Session proposals from this UI is pending |
+| [Host and storage](../../evals/live/projects.mjs) | Two Sessions shared a project. One saved DPO and needed explicit confirmation to change the locked method to SFT. A retry returned the original version. Both versions and the placement survived restart. The other Session had no local proposals. An unlinked Session could not read result locations |
+| [Connected site](../../README.md) | SDK scripts separately checked two reports and a single GPU run. Both report digests matched the earlier build. After independent reload on synthetic refunds, whole-record errors fell from 21 to 12 across 36 examples. False claims of payment rose from 3 to 6 across 24 cases without confirmed payment. The candidate failed acceptance. Scripted approval leaves human review untested |
+
+**Next checks.** [Returning to an exact message](../architecture/artifacts/README.md#navigation) still needs native navigation and consumer tests. Check two results in one turn, loading collapsed history, cancellation on Session switch and staying in place on a missing target. In parallel, connect proposal versions and authorized material and site evidence. Keep unverified requirements open and prevent execution based on them. Test multi-card gestures and interactions inside cards in the real side pane.
+
+### A2 parallel development and integration
 
 | Owner | Reuse and changes | Demonstrate before integration |
 | --- | --- | --- |

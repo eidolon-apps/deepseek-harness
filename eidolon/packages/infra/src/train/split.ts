@@ -144,7 +144,13 @@ function checkHistory(table: Table, data: Draft['data'], current: ReturnType<typ
   }
 }
 
-function recordedSplit(table: Table, brief: Brief, project: Project): ReturnType<typeof divide> {
+/**
+ * @param table - the original table.
+ * @param brief - one recorded selection.
+ * @param project - owner of the deterministic split.
+ * @returns rows checked against that selection's file, counts and digests. Use verifiedParts before training.
+ */
+export function recordedSplit(table: Table, brief: Brief, project: Project): ReturnType<typeof divide> {
   if (table.digest !== brief.facts.file) {
     throw new TrainingError(`the table changed after version ${String(brief.version)}; call train_brief again`, 'BRIEF_OUTDATED')
   }

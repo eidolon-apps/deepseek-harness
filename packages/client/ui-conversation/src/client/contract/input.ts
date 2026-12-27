@@ -323,6 +323,8 @@ export interface InputState {
   readonly attachmentIds: readonly DraftAttachmentId[]
   /** Monotonic editor revision (span CAS compares against this). */
   readonly draftRev: number
+  /** Present when the current draft contains at least one atomic quote. */
+  readonly hasQuotes?: true
   /**
    * Submit plane: `adjudicating` while a `/` line is checked against the
    * commands, `submitting` while a claimed command runs, and `sending` while

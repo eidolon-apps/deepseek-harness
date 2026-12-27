@@ -18,15 +18,15 @@ function title(value: string): string {
 /**
  * @param project - a Host-resolved project and its Workspace.
  * @param text - action, recipient and limits shown for the operation.
- * @returns the same card with an explicit target when operating in Playground.
+ * @returns the exact target for the audit log and a compact target for the confirmation dialog.
  */
-export function projectCard(project: Project, text: { en: string; zh: string }): { en: string; zh: string } {
+export function projectCard(project: Project, text: { en: string; zh: string }) {
   const { names } = project
-  if (!names) return text
-  const target = `${project.viewId} · r${String(project.projectRevision)}`
+  if (!names) return { reason: text.en, displayReason: text }
+  const target = `${title(names.workspace)} / ${title(names.project)} · ${project.viewId.slice(0, 8)} · r${String(project.projectRevision)}`
   return {
-    en: `Workspace ${title(names.workspace)} · Project ${title(names.project)} · ${target}. ${text.en}`,
-    zh: `工作区 ${title(names.workspace)} · 项目 ${title(names.project)} · ${target}。${text.zh}`,
+    reason: `Workspace ${title(names.workspace)} · Project ${title(names.project)} · ${project.viewId} · r${String(project.projectRevision)}. ${text.en}`,
+    displayReason: { en: `${text.en}\n${target}`, zh: `${text.zh}\n${target}` },
   }
 }
 
@@ -68,7 +68,6 @@ export function registerApproval(ctx: Context, runs: Runs, folderOf: (agent: Age
     const project = toolProject(ctx, exec, folder, () => Project.read(folder))
     if (project === undefined) throw new TrainingError('write the brief before starting training', 'BRIEF_NOT_READY')
     const { brief, identity } = await runs.forApproval(project, Number(version), exec)
-    const text = projectCard(project, approvalText(brief, identity))
-    return { kind: 'ask', reason: text.en, displayReason: text }
+    return { kind: 'ask', ...projectCard(project, approvalText(brief, identity)) }
   })
 }

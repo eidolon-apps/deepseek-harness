@@ -56,8 +56,12 @@ export function teacherReview(cwd, projectId, teacher) {
       }
       for (const i of [2, 6]) assert.equal(results[i].error.code, 'APPROVAL_REJECTED')
       const batch = { version: 1, trainingStarted: false, coverage: { ...coverage, sampledDisagreements: 2 } }
-      assert.deepEqual(result(3), { ...batch, decision: 'reject' })
-      assert.deepEqual(result(5), { ...batch, decision: 'accept' })
+      const { next: reject, ...denied } = result(3)
+      const { next: accept, ...allowed } = result(5)
+      assert.deepEqual(denied, { ...batch, decision: 'reject' })
+      assert.deepEqual(allowed, { ...batch, decision: 'accept' })
+      assert.match(reject, /Do not request training/u)
+      assert.match(accept, /separate training card/u)
       assert(results[7].message.isError)
       assert.match(results[7].message.content[0].text, /no run "run-1"/u)
     },

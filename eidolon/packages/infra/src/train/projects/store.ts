@@ -2,9 +2,12 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { HarnessError } from '@deepseek-ai/dsh-error'
+import { StorageError } from '@deepseek-ai/dsh-storage'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
 import type { PlaygroundProjectId, PlaygroundReference } from '../../shared/training.ts'
+import type { BoardSnapshot, LayoutInput, ProposalInput, SavedProposal } from '../../shared/board.ts'
+import { BoardStore, type BoardAccess, type LayoutAccess } from './board.ts'
 import type { Entry } from '../record.ts'
 import { ProjectStoreError } from './error.ts'
 import { ProjectHistory } from './history.ts'
@@ -109,15 +112,48 @@ function summary(projectId: PlaygroundProjectId, row: ProjectRow, id: CommitId, 
 export class ProjectStore {
   private tail: Promise<void> = Promise.resolve()
   private stopping = false
+  private quarantine?: ProjectStoreError
   private readonly importing = new Set<string>()
 
-  constructor(private readonly domain: ProjectDomain) {}
+  constructor(
+    private readonly projects: ProjectDomain, private readonly board: BoardStore, private readonly handles: AsyncDisposableStack,
+  ) {}
+
+  private get domain(): ProjectDomain {
+    if (this.quarantine) throw this.quarantine
+    return this.projects
+  }
+
+  /** @param session - authorized main Session. @param workspace - verified Workspace.
+   * @returns currently visible proposals and manual positions.
+   */
+  readBoard(session: SessionId, workspace: WorkspaceId): BoardSnapshot {
+    if (this.quarantine) throw this.quarantine
+    if (this.stopping) throw new ProjectStoreError('PROJECT_UNAVAILABLE')
+    return this.board.read(session, workspace)
+  }
+
+  /** @param request - reviewed proposal. @param access - living owner and Workspace checks.
+   * @returns the published version, after pending project changes.
+   */
+  saveProposal(request: ProposalInput, access: BoardAccess): Promise<SavedProposal> {
+    const copy = structuredClone(request)
+    return this.serial(access, () => this.board.save(copy, access))
+  }
+
+  /** @param request - touched placements. @param access - living owner and Workspace checks.
+   * @returns layout revision independent of project and proposal revisions.
+   */
+  saveLayout(request: LayoutInput, access: LayoutAccess): Promise<number> {
+    const copy = structuredClone(request)
+    return this.serial(access, () => this.board.arrange(copy, access))
+  }
 
   /** Drain all accepted operations before the Host releases the domain and its writer lock. */
   async close(): Promise<void> {
     this.stopping = true
     await this.tail
-    await this.domain.close()
+    await this.handles.disposeAsync()
   }
 
   /** @param workspaceId - current Workspace. @param sessionId - optional membership filter.
@@ -235,17 +271,27 @@ export class ProjectStore {
   }
 
   private write(access: Access, perform: () => Promise<PlaygroundProjectId>): Promise<ProjectSnapshot> {
-    if (this.stopping) return Promise.reject(new ProjectStoreError('PROJECT_UNAVAILABLE'))
-    const result = this.tail.then(async () => {
-      access.checkAccess?.()
+    return this.serial(access, async () => {
       const id = await perform()
       access.checkAccess?.()
       const current = this.get(id)
       if (!current) throw new ProjectStoreError('PROJECT_DAMAGED')
       return current
+    })
+  }
+
+  private serial<T>(access: Access, perform: () => Promise<T>): Promise<T> {
+    if (this.stopping) return Promise.reject(new ProjectStoreError('PROJECT_UNAVAILABLE'))
+    const result = this.tail.then(async () => {
+      if (this.quarantine) throw this.quarantine
+      access.checkAccess?.()
+      return perform()
     }).catch((cause: unknown) => {
       if (cause instanceof HarnessError) throw cause
-      throw new ProjectStoreError('PROJECT_UNAVAILABLE', { cause })
+      const error = new ProjectStoreError('PROJECT_UNAVAILABLE', { cause })
+      // A failed SQLite rollback makes every domain sharing that backend unreliable, including cached reads.
+      if (cause instanceof StorageError && cause.code === 'unknown-state') this.quarantine = error
+      throw error
     })
     this.tail = result.then(() => {}, () => {})
     return result

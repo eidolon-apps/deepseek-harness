@@ -1,6 +1,6 @@
 /** Submits approved runs to Eidolon Infra, follows them, and records how they end. */
 
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { isAbsolute, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -14,8 +14,8 @@ import { answerWith, checkBaseline } from './baseline.ts'
 import { openPoints, type Brief } from './brief.ts'
 import { readCode, type Code } from './code.ts'
 import { TrainingError } from './error.ts'
-import { predictionDigest, verifyReport } from './verification.ts'
-import { destination, type Identity } from './identity.ts'
+import { evaluationScope, predictionDigest, verifyReport } from './verification.ts'
+import { destination, destinationLabel, type Identity } from './identity.ts'
 import { Project, type Run, type RunResult } from './record.ts'
 import { releaseDigest } from './release.ts'
 import { handOverBelow, judge, report, type Judged, type Prediction } from './score.ts'
@@ -28,6 +28,8 @@ declare module '@deepseek-ai/dsh-jobs' {
 }
 
 const LAUNCHER = fileURLToPath(new URL('../../train/launch.py', import.meta.url))
+const PLUGIN = fileURLToPath(new URL('../../', import.meta.url))
+const EVALUATOR = join(PLUGIN, 'skills/eidolon-training/student/verify.py')
 const PYTHON = '3.13'
 const STOP_TIMEOUT_MS = 120_000
 /**
@@ -61,6 +63,8 @@ export interface RunSettings {
   readonly gpuMemoryMiB: number
   /** Replaces huggingface.co inside the containers. */
   readonly modelHub?: string | undefined
+  /** Sealed inputs, answers and comparison labels. Never chosen by a tool argument. */
+  readonly holdoutFile?: string | undefined
 }
 
 /** Who follows a run. */
@@ -433,6 +437,55 @@ export class Runs {
     const limit = this.settings.maxViewBytes
     if (!limit) throw new TrainingError('Set a local verification size limit.', 'BRIEF_NOT_READY')
     return verifyReport(project, project.run(id), this.orderPath(project, id), limit)
+  }
+
+  /**
+   * @param project - target selected by the initiating Session.
+   * @param id - local run to evaluate.
+   * @param signal - cancellation during account lookup.
+   * @returns a fresh scope and fixed evaluator request. Only the confirmation text may be displayed.
+   */
+  async evaluation(project: Project, id: string, signal: AbortSignal) {
+    const { holdoutFile, maxViewBytes } = this.settings
+    if (!holdoutFile || !maxViewBytes) {
+      throw new TrainingError('No sealed set configured. The Host operator can configure holdoutFile outside the workspace or supply an independent report. Do not ask for the answers.', 'BRIEF_NOT_READY')
+    }
+    const run = project.run(id)
+    const path = this.orderPath(project, id)
+    const identity = await destination(this.infra, signal)
+    const { rows, matched, orderDigest, fileDigest, matches } = evaluationScope(project, run, path, holdoutFile, maxViewBytes)
+    if (!matches(identity)) throw new TrainingError('Reconnect to the original Infra destination for this student.', 'BRIEF_OUTDATED')
+    const target = destinationLabel(identity)
+    const text = {
+      en: `Reload ${id} on Eidolon Infra (${target})? Send ${matched} acceptance inputs and ${rows} sealed inputs for inference on 1 GPU (up to ${run.minutes} min). A separate CPU scorer receives predictions, baseline and answers (up to 120 s). No training or publication.`,
+      zh: `在 Eidolon Infra（${target}）重载并复测 ${id} 吗？用 1 张显卡复现 ${matched} 条验收结果、预测 ${rows} 条封存输入，最多 ${run.minutes} 分钟。仅独立 CPU 评分任务接收预测、对照和答案，最多 120 秒。不训练或发布。`,
+    }
+    const args = [EVALUATOR, path, PLUGIN, holdoutFile, orderDigest, fileDigest] as const
+    const binding = JSON.stringify([project.viewId, project.sessionId, project.projectRevision, args, identity])
+    return { text, binding, args, path, orderDigest }
+  }
+
+  /**
+   * @param project - selected project, rechecked after approval.
+   * @param id - run named by the confirmation.
+   * @param card - private scope of the one-use confirmation.
+   * @param signal - cancellation of this invocation.
+   */
+  async evaluate(project: Project, id: string, card: string, signal: AbortSignal): Promise<void> {
+    const { binding, args, path, orderDigest } = await this.evaluation(project, id, signal)
+    if (card !== binding) throw new TrainingError('The evaluation changed. Review the latest scope before proceeding.', 'BRIEF_OUTDATED')
+    project.checkDispatch()
+    const request = randomUUID()
+    const onLine = () => {} // The Host reads only the bounded report after confirmed release.
+    const result = await this.infra.python([...args, request], { signal, onLine }).catch(() => undefined)
+    if (result?.exitCode === 0) return
+    const stop = [EVALUATOR, '--stop', path, PLUGIN, orderDigest, request] as const
+    const release = await this.infra.python(stop, { signal: AbortSignal.timeout(STOP_TIMEOUT_MS), onLine }).catch(() => undefined)
+    if (release?.exitCode !== 0) {
+      throw new TrainingError('Independent evaluation release unknown. Check the original Infra app. Do not resubmit.', 'INFRA_FAILED')
+    }
+    signal.throwIfAborted()
+    throw new TrainingError('Independent evaluation unconfirmed. Check the original report and site. Do not resubmit.', 'INFRA_FAILED')
   }
 
   /** Score a finished run and record it. */

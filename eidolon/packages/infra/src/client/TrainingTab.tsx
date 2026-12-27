@@ -1,19 +1,22 @@
 /** Session workspace for training records and user-authored draft feedback. */
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import {
   Button, FailureNotice, IconChevronDownOutlineRegular, IconGaugeOutlineRegular, IconLoadingOutlineRegular,
-  IconRefreshOutlineRegular, Menu, Tag, type TagTone,
+  IconRefreshOutlineRegular, Menu, SegmentedTabs, Tag, type SegmentedTab, type TagTone,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type {} from '@deepseek-ai/dsh-client-ui-session/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
-import type { EidolonTrainingProject, EidolonTrainingReport, EidolonTrainingRun, EidolonTrainingRunDetail, EidolonTrainingSnapshot, EidolonTrainingTarget, PlaygroundProject } from '../shared/training.ts'
+import type { EidolonTrainingProject, EidolonTrainingRun, EidolonTrainingRunDetail, EidolonTrainingSnapshot, EidolonTrainingTarget, PlaygroundProject } from '../shared/training.ts'
 import type {} from '@deepseek-ai/dsh-working-directory/types'
-import { StartMenu, Starters, Preferences } from './Playground.tsx'
+import { DraftReview, StartMenu, Starters, Preferences, type StarterHint } from './Playground.tsx'
 import { Plan } from './Plan.tsx'
-import { Learning } from './Learning.tsx'
+import { Scores } from './Scores.tsx'
+import { Comparison, EvaluationSummary, Learning, ModelRecord } from './Learning.tsx'
+import { ReportReference } from './ReportReference.tsx'
 import { reviewAddress } from './projects.ts'
 import type { PrepareDraft } from './draft.ts'
+import type { ExplorationAction } from './exploration-draft.ts'
 import type { NS } from './locales.ts'
 import { ErrorReview, type ReviewActions } from './ErrorReview.tsx'
 import { ProjectBrowser } from './ProjectBrowser.tsx'
@@ -25,7 +28,8 @@ import css from './TrainingTab.module.css'
 
 type Copy = PropsLocale<typeof NS>
 /** Requests another snapshot of an already-held address. */
-export interface TrainingInjected extends ReviewActions, ProjectActions {
+export interface TrainingInjected extends ReviewActions, ProjectActions, ExplorationAction {
+  autoTarget?: boolean
   prepareDraft: PrepareDraft
   refresh(address: string): void
 }
@@ -34,10 +38,6 @@ type Props = PropsRuntime<'sidebar.right.pane.tab'> & Copy & InjectFace<Training
 const STATUS: Record<EidolonTrainingRun['status'], TagTone> = {
   pending: 'warning', active: 'info', done: 'neutral', stopped: 'neutral', failed: 'danger',
 }
-const VERDICT: Record<EidolonTrainingReport['verdict'], TagTone> = {
-  met: 'success', missed: 'danger', unclear: 'warning',
-}
-
 function statusLabel(status: EidolonTrainingRun['status'], t: Copy['t']): string {
   return t(status === 'failed' ? 'runFailed' : status)
 }
@@ -52,48 +52,21 @@ function Limits({ limits, t }: Copy & { limits: Pick<EidolonTrainingProject, 'mi
   </div>
 }
 
-function Brief({ project, t, learning }: Copy & { project: EidolonTrainingProject; learning: boolean }) {
+function Brief({ project, t, run }: Copy & { project: EidolonTrainingProject; run?: EidolonTrainingRunDetail | undefined }) {
   const { version, standardVersion, goal, method, train, dev, test } = project
   return <section className={css.group}>
     <h3 className={css.heading}>{t(version === project.latestVersion ? 'brief' : 'historical', { version })}</h3>
     <div className={css.goal}>{goal}</div>
-    {method && !learning && <div><span className={css.label}>{t('method')}</span> {method}</div>}
+    {method && <div><span className={css.label}>{t('method')}</span> {method}</div>}
     <div className={css.label}>{t('standard', { version: standardVersion })}</div>
     <div>{t('counts', { train, dev, test })}</div>
-    <Limits limits={project} t={t} />
+    {(!run || run.minutes !== project.minutes || run.gpus !== project.gpus || run.memoryGiB !== project.memoryGiB)
+      && <Limits limits={project} t={t} />}
   </section>
 }
 
-function Report({ label, report, t, synthetic }: Copy & { label: string; report: EidolonTrainingReport; synthetic: boolean }) {
-  const { rows, verdict, metric, value, errors, of, limits } = report
-  const [only] = limits
-  const sameMeasure = limits.length === 1 && only?.isMain === true && only.metric === metric
-    && only.value === value && only.verdict === verdict
-  return <section className={css.report}>
-    <div className={css.row}>
-      <h4 className={css.heading}>{label}</h4>
-      <Tag tone={VERDICT[verdict]}>{t(synthetic ? 'learningVerdict' : 'verdict', { verdict: t(verdict) })}</Tag>
-    </div>
-    <div className={css.row}>
-      <span className={css.label}>{t(metric)}</span>
-      <span>{value === null ? t('unmeasured') : t('value', { value, errors, of })}</span>
-    </div>
-    <div className={css.facts}>
-      <span>{t('rows', { count: rows })}</span>
-      {sameMeasure && <span>{t('maximum', { max: only.max })}</span>}
-    </div>
-    {!sameMeasure && limits.map((limit, index) => {
-      const amount = limit.value === null ? t('unmeasured') : t('percent', { value: limit.value })
-      return <div className={css.row} key={index}>
-        <span>{t('bound', { metric: t(limit.metric), value: amount, max: limit.max })}</span>
-        <Tag tone={VERDICT[limit.verdict]}>{t(limit.verdict)}</Tag>
-      </div>
-    })}
-  </section>
-}
-
-function RunDetails({ run, t, synthetic }: Copy & { run: EidolonTrainingRunDetail; synthetic: boolean }) {
-  const { stage, status, seconds, created, acceptance, baseline, selfTest, acceptanceUse } = run
+function Progress({ run, t }: Copy & { run: EidolonTrainingRunDetail }) {
+  const { stage, status, seconds, created } = run
   const showStage = stage !== undefined && stage !== 'unreachable'
   const date = new Date(created)
   return <>
@@ -102,15 +75,11 @@ function RunDetails({ run, t, synthetic }: Copy & { run: EidolonTrainingRunDetai
       {showStage && <span>{t(stage === 'acceptance' ? 'evaluating' : stage)}</span>}
       {seconds !== undefined && <span>{t('elapsed', { count: seconds })}</span>}
     </div>
+    {status === 'active' && <div>{t('activeHint')}</div>}
     {status === 'pending' && stage !== 'unreachable' && <div className={css.label}>{t('pendingHint')}</div>}
     {stage === 'unreachable' && <FailureNotice message={t('unreachable')} role="status" />}
     <time className={css.label} dateTime={created}>{Number.isNaN(date.valueOf()) ? created : date.toLocaleString()}</time>
     <Limits limits={run} t={t} />
-    {acceptance && <Report label={t(synthetic ? 'learningInternal' : 'acceptance')} report={acceptance} t={t} synthetic={synthetic} />}
-    {!acceptance && <div className={css.label}>{t('noReport')}</div>}
-    {acceptanceUse !== undefined && <div className={css.label}>{t('acceptanceUse', { count: acceptanceUse })}</div>}
-    {baseline && <Report label={t('baseline')} report={baseline} t={t} synthetic={synthetic} />}
-    {selfTest && <Report label={t('selfTest')} report={selfTest} t={t} synthetic={synthetic} />}
   </>
 }
 
@@ -150,22 +119,24 @@ export function TrainingTitle({ t }: PropsRuntime<'sidebar.right.pane.tab.title'
  * @param props - Session scope, resource hook, manual refresh and locale.
  * @returns the current workspace, or nothing in a hidden tab.
  */
-export function TrainingTab({ useTabInfo, useProjection, sessionId, useResource, refresh, retryPage, appendFeedback,
-  useInput, useSessions, legacyProject, manageProject, refreshProjects, startSession, openSession, prepareDraft, t }: Props) {
+export function TrainingTab({ useTabInfo, useProjection, sessionId, useResource, refresh, retryPage, appendFeedback, autoTarget,
+  useInput, useSessions, legacyProject, manageProject, refreshProjects, startSession, openSession, prepareDraft, beginExploration, t }: Props) {
   const { tab } = useTabInfo()
   const directory = useProjection('workingDirectory')
   const host = useProjection('workingDirectoryHost')
   if (!tab.visible) return null
   const scope = JSON.stringify([directory, host])
   const { params, revision } = tab.navigation
-  return <TrainingWorkspace key={JSON.stringify([sessionId, scope, revision])} directory={scope}
+  return <TrainingWorkspace key={JSON.stringify([sessionId, scope, revision])} directory={scope} autoTarget={!!autoTarget}
     useInput={useInput} useSessions={useSessions} legacyProject={legacyProject} manageProject={manageProject} refreshProjects={refreshProjects}
     startSession={startSession} openSession={openSession} prepareDraft={prepareDraft} initial={navigationTarget(sessionId, params)} sessionId={sessionId} useResource={useResource} refresh={refresh}
-    retryPage={retryPage} appendFeedback={appendFeedback} t={t} />
+    beginExploration={beginExploration} retryPage={retryPage} appendFeedback={appendFeedback} t={t} />
 }
 
 type WorkspaceProps = Pick<Props, 'sessionId' | 'useResource' | 'useInput' | 'useSessions' | 't'> & TrainingInjected & { directory: string }
 type Selection = EidolonTrainingTarget | undefined
+type Focus = NonNullable<EidolonTrainingTarget['focus']>
+type Training = Extract<EidolonTrainingSnapshot, { state: 'ready' }>
 
 function TrainingWorkspace({ initial, ...props }: WorkspaceProps & { initial: Selection | null }) {
   const [target, select] = useState(initial)
@@ -173,10 +144,12 @@ function TrainingWorkspace({ initial, ...props }: WorkspaceProps & { initial: Se
   if (target === null) return <Mismatch t={props.t} current={current} />
   if (target && !isProjectId(target.projectId)) return <RecordView {...props} target={target} choose={select} current={current} />
   const id = initial?.projectId
-  return <ProjectBrowser {...props} initial={id && isProjectId(id) ? id : undefined}
-    record={(project, commitId) => <RecordView {...props} key={JSON.stringify([project?.projectId, commitId])}
-      project={project} commitId={commitId} target={!commitId && target?.projectId === project?.projectId ? target : undefined}
-      current={current} choose={select} />} />
+  return <ProjectBrowser {...props} reset={select} initial={id && isProjectId(id) ? id : undefined}
+    record={(project, commitId, hint) => {
+      const record = target?.projectId === project?.projectId ? target : undefined
+      return <RecordView {...props} key={JSON.stringify([project?.projectId, commitId, record && targetKey(record)])}
+        project={project} commitId={commitId} hint={hint} target={record} current={current} choose={select} />
+    }} />
 }
 
 function Mismatch({ t, current, planVersion }: Copy & { current(): void; planVersion?: number | undefined }) {
@@ -188,11 +161,13 @@ function Mismatch({ t, current, planVersion }: Copy & { current(): void; planVer
 
 /** Resolve the matching brief and run together. Never fall back across projects or versions. */
 function RecordView({ directory, target, sessionId, useResource, refresh, retryPage, appendFeedback,
-  prepareDraft: edit, t, current, choose, project, commitId }:
+  prepareDraft: edit, beginExploration, t, current, choose, project, commitId, hint }:
   WorkspaceProps & {
     project?: PlaygroundProject | undefined; commitId?: string | undefined
+    hint?: StarterHint | undefined
     target: Selection; current(): void; choose(target: EidolonTrainingTarget): void
   }) {
+  const [section, change] = useState<Focus>(target?.focus ?? (target?.runId ? 'experiments' : 'overview'))
   const address = trainingAddress(sessionId, directory, target, project && { ...project, commitId })
   const writable = !project || (!commitId && project.linkedSessionIds.includes(sessionId) && !project.archived)
   const prepareDraft: PrepareDraft = (text, selection) => edit(text, selection, project)
@@ -218,61 +193,214 @@ function RecordView({ directory, target, sessionId, useResource, refresh, retryP
   const empty = value.state === 'empty' && !plan
   if (project && ((value.state === 'ready' && value.project.id !== project.projectId)
     || (value.plan && value.plan.projectId !== project.projectId))) return <FailureNotice message={t('mismatch')} />
+  const live = writable && status === 'live'
+  const training = value.state === 'ready' && !target?.plan && !target?.itemId ? value : undefined
+  const focus = training ? section : 'overview'
+  const back = () => {
+    change('overview')
+    current()
+  }
   return <div className={project ? css.record : css.pane}>
-    <header className={css.row}>
-      <h2 className={css.heading}>{t(project ? 'projectRecord' : 'workspace')}</h2>
+    {!empty && <header className={css.row}>
+      {target && <Button size="sm" onClick={back}>{t(commitId ? 'backToVersion' : 'current')}</Button>}
+      {training && training.runs.length > 0 && <RunMenu runs={training.runs} selected={training.selected} t={t}
+        choose={run => { choose({ projectId: training.project.id, runId: run.id, version: run.version }) }} />}
+      {!target && !training?.runs.length && <h2 className={css.heading}>{t(project ? 'projectRecord' : 'workspace')}</h2>}
       <div className={css.actions}>
-        {writable && !empty && <StartMenu t={t} prepareDraft={prepareDraft} />}
+        {writable && <StartMenu t={t} prepareDraft={prepareDraft} />}
         <Button size="sm" icon={<IconRefreshOutlineRegular size={14} />} onClick={reload}>{t('refresh')}</Button>
       </div>
-    </header>
+    </header>}
     {status === 'failed' && <FailureNotice message={t('stale')} retryLabel={t('retry')} onRetry={reload} />}
-    {target && <div><Button size="sm" variant="outline" onClick={current}>{t('current')}</Button></div>}
     {empty && !writable && <span className={css.label}>{t('noRecords')}</span>}
-    {empty && writable && <Starters t={t} prepareDraft={prepareDraft} />}
-    {plan && <Plan key={JSON.stringify([plan.projectId, plan.revision, target?.itemId, target?.version])}
-      plan={plan} address={address} live={writable && status === 'live'} target={target} t={t}
-      choose={choose} prepareDraft={prepareDraft} />}
-    {writable && !target?.itemId && <Preferences t={t} prepareDraft={prepareDraft} />}
-    {value.state === 'ready' && !target?.plan && !target?.itemId &&
-      <TrainingHistory value={value} address={address} target={target} choose={choose} live={writable && status === 'live'} prepareDraft={prepareDraft}
-        linked={project}
-        t={t} sessionId={sessionId} useResource={useResource} retryPage={retryPage} appendFeedback={appendFeedback} />}
+    {empty && writable && <Starters t={t} prepareDraft={prepareDraft}
+      hint={hint ?? 'emptyHint'} />}
+    {training && <TrainingHistory value={training} address={address} target={target} focus={focus} change={change} choose={choose}
+      live={live} prepareDraft={prepareDraft} linked={project}
+      t={t} sessionId={sessionId} useResource={useResource} retryPage={retryPage} appendFeedback={appendFeedback} />}
+    {plan && <div hidden={focus !== 'overview'}>
+      <Plan key={JSON.stringify([plan.projectId, plan.revision, target?.itemId, target?.version])}
+        plan={plan} address={address} live={live} target={target} t={t}
+        choose={choose} prepareDraft={prepareDraft} />
+    </div>}
+    {writable && !target?.itemId && <div hidden={focus !== 'overview'}>
+      <Preferences t={t} prepareDraft={prepareDraft} beginExploration={beginExploration} />
+    </div>}
   </div>
 }
 
-function TrainingHistory({ value, address, target, choose, live, t, sessionId, useResource, retryPage, appendFeedback, prepareDraft, linked }:
-  Pick<WorkspaceProps, 'sessionId' | 'useResource' | 't'> & ReviewActions & {
+const sections = {
+  overview: 'sectionOverview', data: 'sectionData', experiments: 'sectionExperiments',
+  evaluation: 'sectionEvaluation', models: 'sectionModels',
+} as const satisfies Record<Focus, keyof typeof import('./locales.ts').zh>
+
+type Navigation = { focus: Focus; change(focus: Focus): void }
+
+function TrainingHistory({ value, address, target, focus, change, choose, live, t, sessionId, useResource, retryPage, appendFeedback, prepareDraft, linked }:
+  Pick<WorkspaceProps, 'sessionId' | 'useResource' | 't'> & ReviewActions & Navigation & {
     prepareDraft: PrepareDraft
     linked: PlaygroundProject | undefined
-    value: Extract<EidolonTrainingSnapshot, { state: 'ready' }>
+    choose(target: EidolonTrainingTarget): void
+    value: Training
     address: string
     target: Selection
-    choose(target: EidolonTrainingTarget): void
     live: boolean
   }) {
-  const { project, runs, selected } = value
-  const sample = linked && live && project.version === project.latestVersion && project.train > 0
+  const id = useId()
+  const { selected: latest, ...brief } = value
+  const previous = latest && latest.version !== value.project.version ? latest : undefined
+  const matching = previous ? brief : value
+  const { project, selected, learning }: Training = matching
+  const { train, dev, test } = project
+  const current = live && project.version === project.latestVersion
+  const sample = linked && current && project.train > 0
     ? reviewAddress({ sessionId, projectId: linked.projectId, revision: linked.revision, version: project.version }) : undefined
   const review = live && selected?.selfTest
     ? { projectId: project.id, version: selected.version, runId: selected.id }
     : undefined
+  const completed = selected?.status === 'done'
+  const evaluation = completed && learning?.evaluation?.run === selected.id ? learning.evaluation : undefined
+  const tab = (value: Focus): SegmentedTab<Focus> => ({
+    value, label: t(sections[value]), id: id + value, panelId: id + value + '-panel',
+  })
+  const tabs: [SegmentedTab<Focus>, ...SegmentedTab<Focus>[]] = [tab('overview'), tab('data'), tab('experiments')]
+  if (selected?.acceptance || selected?.selfTest || evaluation || focus === 'evaluation') tabs.push(tab('evaluation'))
+  if (evaluation || focus === 'models') tabs.push(tab('models'))
+  const active = tab(focus)
+  const reference = current && selected?.acceptance &&
+    <ReportReference t={t} address={address} prepareDraft={prepareDraft} value={value} />
   return <>
-    <section className={css.group}>
-      <h3 className={css.heading}>{t('runs')}</h3>
-      {runs.length > 0 && <div className={css.row}>
-        <RunMenu runs={runs} selected={selected} t={t}
-          choose={run => { choose({ projectId: project.id, runId: run.id, version: run.version }) }} />
-      </div>}
-      {value.learning && <Learning key={address} data={value.learning} project={project} t={t}
-        useResource={useResource} sample={sample}
-        completed={selected?.version === project.version && selected.status === 'done'}
-        prepareDraft={live && project.version === project.latestVersion ? prepareDraft : undefined} />}
-      {selected && <RunDetails run={selected} t={t} synthetic={!!value.learning && selected.version === project.version} />}
-      {review && <ErrorReview key={targetKey(review)} recordAddress={address} sessionId={sessionId} target={review} useResource={useResource}
-        retryPage={retryPage} appendFeedback={appendFeedback} t={t} />}
-      {!selected && <div className={css.label} role="status">{t(target ? 'noVersionRun' : 'noRuns')}</div>}
-    </section>
-    <Brief project={project} t={t} learning={!!value.learning} />
+    <div className={css.tabStrip}>
+      <SegmentedTabs items={tabs} value={focus} label={t('projectRecord')} size="sm" onChange={change} />
+    </div>
+    <div className={css.group} role="tabpanel" tabIndex={0} id={active.panelId} aria-labelledby={active.id}>
+      {previous && <section className={css.group}>
+        <div className={css.row}>
+          <span className={css.warning}>{t('runMismatch', { version: previous.version })}</span>
+          <Button size="sm" variant="outline" onClick={() => {
+            choose({ projectId: project.id, runId: previous.id, version: previous.version })
+          }}>{t('openRun')}</Button>
+        </div>
+        {(previous.status === 'active' || previous.status === 'pending') && <Progress t={t} run={previous} />}
+      </section>}
+      {focus === 'overview' && <>
+        <section className={css.group}>
+          <h3 className={css.heading}>{t('trainingGoal')}</h3>
+          <div className={css.goal}>{project.goal}</div>
+          <div className={css.facts}>
+            <span>{t(project.version === project.latestVersion ? 'brief' : 'historical', { version: project.version })}</span>
+            {project.method && <span>{project.method}</span>}
+          </div>
+        </section>
+        <section className={css.highlight}>
+          {evaluation && <EvaluationSummary t={t} evaluation={evaluation} />}
+          {!evaluation && <Summary value={matching} target={target} t={t} />}
+          <NextAction key={address} value={matching} t={t} change={change}
+            prepareDraft={current && previous?.status !== 'active' && previous?.status !== 'pending' ? prepareDraft : undefined} />
+        </section>
+        <div className={css.row}>
+          <span className={css.label}>{t('counts', { train, dev, test })}</span>
+          {learning?.comparison && learning.comparison.compared > 0 && <Button size="sm" onClick={() => { change('data') }}>
+            {t('reviewDifferences', { count: learning.comparison.disagreements })}
+          </Button>}
+        </div>
+      </>}
+      {focus === 'data' && <>
+        {learning && <Learning key={address} data={learning} project={project} t={t}
+          useResource={useResource} sample={sample} completed={completed}
+          prepareDraft={current && !selected ? prepareDraft : undefined} />}
+        {learning && <div className={css.row}>
+          <h3 className={css.heading}>{t('sampleSplit')}</h3>
+          <span>{t('counts', { train, dev, test })}</span>
+        </div>}
+        {!learning && <Brief project={project} t={t} />}
+      </>}
+      {focus === 'experiments' && <>
+        <h3 className={css.heading}>{t('runSummary')}</h3>
+        {selected && <Progress run={selected} t={t} />}
+        {!selected && <div className={css.label}>{t(target || value.runs.length ? 'noVersionRun' : 'noRuns')}</div>}
+        <Brief project={project} t={t} run={selected} />
+        {selected?.acceptance && <div>
+          <Button size="sm" variant="outline" onClick={() => { change('evaluation') }}>{t('reviewResults')}</Button>
+        </div>}
+      </>}
+      {focus === 'evaluation' && <>
+        {evaluation && <Comparison t={t} evaluation={evaluation} gate={learning?.gate} />}
+        {evaluation && reference}
+        {selected && <Scores run={selected} t={t} synthetic={!!learning} actions={!evaluation && reference} />}
+        {!selected && <div className={css.label}>{t('noSnapshot')}</div>}
+        {review && <ErrorReview key={targetKey(review)} recordAddress={address} sessionId={sessionId} target={review} useResource={useResource}
+          retryPage={retryPage} appendFeedback={appendFeedback} t={t} />}
+        {completed && learning && !evaluation && <AssessmentRequest key={address} t={t} value={value}
+          prepareDraft={current ? prepareDraft : undefined} />}
+      </>}
+      {focus === 'models' && (evaluation ? <ModelRecord project={project} evaluation={evaluation} t={t} />
+        : <div className={css.label}>{t('noSnapshot')}</div>)}
+    </div>
+  </>
+}
+
+function AssessmentRequest({ value, prepareDraft, t }: Copy & { value: Training; prepareDraft: PrepareDraft | undefined }) {
+  const [draft, report] = useState<ReturnType<PrepareDraft>>()
+  const gate = value.learning?.gate
+  const run = value.selected
+  return <section className={css.group}>
+    <h3 className={css.heading}>{t('independentAssessment')}</h3>
+    <span className={css.label}>{t(gate ? 'learningPending' : 'learningUnregistered')}</span>
+    {gate && <div>{t('learningGate', { field: gate.field, value: gate.falsePositive, limit: gate.maxErrors })}</div>}
+    {gate && run && prepareDraft && <div>
+      <Button size="sm" variant="outline" onClick={() => {
+        report(prepareDraft(t('verifyPrompt', { version: run.version, run: run.id })))
+      }}>{t('checkVerification')}</Button>
+    </div>}
+    <DraftReview t={t} draft={draft} report={report} />
+  </section>
+}
+
+function Summary({ value, target, t }: Copy & { value: Training; target: Selection }) {
+  const { selected, learning } = value
+  if (selected) return <>
+    <h3 className={css.heading}>{t('runSummary')}</h3>
+    <Progress run={selected} t={t} />
+    <Scores run={selected} t={t} synthetic={!!learning} summary />
+    {learning && selected.status === 'done' && <span className={css.label}>
+      {t(learning.gate ? 'learningPending' : 'learningUnregistered')}
+    </span>}
+  </>
+  const rejected = learning?.review?.decision === 'reject'
+  if (learning && learning.review?.decision !== 'accept') return <>
+    <h3 className={css.heading}>{t(rejected ? 'learningRejected' : 'learningReview')}</h3>
+    <span>{t(rejected ? 'rejectedHint' : 'reviewHint')}</span>
+  </>
+  return <>
+    <h3 className={css.heading}>{t(target || value.runs.length ? 'noVersionRun' : 'noRuns')}</h3>
+    <span>{t(learning ? 'learningReady' : 'noDecision')}</span>
+  </>
+}
+
+function NextAction({ value, t, change, prepareDraft }: Copy & Pick<Navigation, 'change'> & {
+  value: Training; prepareDraft: PrepareDraft | undefined
+}) {
+  const [draft, report] = useState<ReturnType<PrepareDraft>>()
+  const { selected, project, learning } = value
+  const checkLabels = learning && learning.review?.decision !== 'accept'
+  const pending = selected?.status === 'active' || selected?.status === 'pending'
+  const canReview = selected?.acceptance || selected?.selfTest
+  const prepare = !selected && !checkLabels
+  return <>
+    <div className={css.actions}>
+      {canReview && <Button size="sm" variant="primary" onClick={() => { change('evaluation') }}>
+        {t(learning?.evaluation ? 'viewEvaluation' : 'reviewResults')}
+      </Button>}
+      {checkLabels && <Button size="sm" variant="primary" onClick={() => { change('data') }}>{t('inspectLabels')}</Button>}
+      {prepare && prepareDraft && <Button size="sm" variant="primary" onClick={() => {
+        report(prepareDraft(t('prepareRunPrompt', { version: project.version })))
+      }}>{t('requestTraining')}</Button>}
+      {pending && prepareDraft && <Button size="sm" variant="outline" onClick={() => {
+        report(prepareDraft(t('askProgressPrompt', { run: selected.id, version: selected.version })))
+      }}>{t('askProgress')}</Button>}
+      <Button size="sm" onClick={() => { change('experiments') }}>{t('viewExperiment')}</Button>
+    </div>
+    <DraftReview draft={draft} report={report} t={t} />
   </>
 }

@@ -45,6 +45,8 @@ export interface SessionInputDeps {
   submissionState?: () => MessageSubmissionState
   /** Notify one ordinary message attempt before reference serialization. */
   messageSubmitted?: (submission: MessageSubmission) => void
+  /** Capture visible context before reference serialization. Without a contribution, send the draft alone. */
+  messageContext?: (signal: AbortSignal, hasQuotes: boolean) => Promise<string> | undefined
   /** Enter adjudication face resolver; absent/undefined answer = every '/' line falls to the default sink. */
   inputTriggers?: (() => InputTriggerController | undefined) | undefined
   /** PopupSelect shell face resolver (dismissal on submit lock / escape). */
@@ -811,8 +813,8 @@ export class SessionInputShell implements SessionInput {
    * sent draft to its owner's model form via the session controller's codec
    * routing and format each quote as Markdown, then send it with the
    * attachments captured at Enter. Owner missing or serialization failure
-   * settles the send as failed, which keeps the draft. Chip-free drafts skip
-   * the async detour.
+   * settles the send as failed, which keeps the draft. Message context is
+   * captured with that same attempt, outside the editable text and undo history.
    */
   private sinkSerialized(
     attempt: SubmitAttempt,
@@ -822,10 +824,14 @@ export class SessionInputShell implements SessionInput {
     this.notifySubmission(attempt.submission)
     const { occurrences, quotes, attachmentIds } = attempt
     const inputTriggers = this.deps.inputTriggers?.()
-    const prompt = serializeDraftPrompt(snapshotDraft(draft, occurrences, undefined, quotes), async (source, ref) => {
+    const line = draft.trimStart()
+    const contribution = line && !line.startsWith('/') ? this.deps.messageContext?.(attempt.signal, quotes.length > 0) : undefined
+    const body = serializeDraftPrompt(snapshotDraft(draft, occurrences, undefined, quotes), async (source, ref) => {
       if (inputTriggers === undefined) throw new Error(`no serializer for reference source "${source}"`)
       return inputTriggers.serializeReference(source, ref, attempt.signal)
     })
+    const prompt = contribution === undefined ? body : Promise.all([contribution, body]).then(([context, text]) =>
+      context && text ? text + '\n\n' + context : text)
     const send = (text: string): void => {
       if (this.dead(attempt)) return
       if (text === '' && draft !== '' && attachmentIds.length === 0) {
@@ -954,6 +960,7 @@ export class SessionInputShell implements SessionInput {
       draft: this.projection.clipboardText,
       attachmentIds: this.attachmentIds,
       draftRev: this.rev,
+      ...this.projection.quotes.length > 0 ? { hasQuotes: true } : {},
       phase: core.phase,
       ...(core.claim !== undefined ? { claim: core.claim } : {}),
       occurrences: this.projection.occurrences,

@@ -5,7 +5,7 @@
  */
 
 import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { isAbsolute, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parse as parseYaml } from 'yaml'
 import type { Context } from '@deepseek-ai/cordis'
@@ -18,18 +18,19 @@ import type {} from '@deepseek-ai/dsh-system-prompt'
 import type {} from '@deepseek-ai/dsh-working-directory'
 import type {} from '../service.ts'
 import { registerApproval } from './approval.ts'
+import { ArtifactLocations } from './artifacts.ts'
 import { describeProject } from './context.ts'
 import { TrainingError } from './error.ts'
 import { keepFolder } from './kept.ts'
 import { usesPlayground } from './project-target.ts'
 import { Project } from './record.ts'
-import { EidolonTraining } from './remote.ts'
+import { EidolonBoard, EidolonTraining } from './remote.ts'
 import { Reports } from './reports.ts'
 import { Runs } from './runs.ts'
 import { registerTools } from './tools.ts'
 import { registerWorkTools } from './work-tools.ts'
 
-export { EidolonTraining }
+export { EidolonBoard, EidolonTraining }
 
 /** Plugin name. */
 export const name = 'eidolon-train'
@@ -57,6 +58,8 @@ export interface Config {
   gpuMemoryMiB: number
   /** Address that replaces huggingface.co inside the containers, for a site that cannot reach it. */
   modelHub?: string
+  /** Absolute path to a sealed evaluation set outside the training workspace. */
+  holdoutFile?: string
 }
 
 /** Validates {@link Config}. */
@@ -70,16 +73,19 @@ export const Config: z<Partial<Config>, Config> = z.object({
   gpuCores: z.number().min(0.125).max(64).default(4),
   gpuMemoryMiB: z.natural().min(128).default(24576),
   modelHub: z.string(),
+  holdoutFile: z.string(),
 })
 
 const SKILL = fileURLToPath(new URL('../../skills/eidolon-training/', import.meta.url))
 const RULES = `# Model evaluation and training
 
-When the user wants to define or diagnose a learning task, prepare examples, reproduce an experiment, evaluate existing results or train, improve or try a model, load the eidolon-training skill before replying or looking at their files. In such a conversation:
-- The message that ends your turn has at most four short sentences in the user's own words, together at most 150 Chinese characters or 90 English words, without headings, lists, or tables: answer what they just said, say the one or two findings that matter now, and give one next step. Leave the rest out and give it when they ask.
-- In a Workspace, use only the projectId and projectRevision explicitly sent together in the current user message. Pass both to every training tool. Never infer them from the working directory or past messages. When a change advances the project revision, ask the user to send the new target before further work. A plan has its own revision.
+For learning tasks, data preparation, reproduction, evaluation, training or trials, load the eidolon-training skill before replying or inspecting files.
+- End with at most four short sentences in the user's language, up to 150 Chinese characters or 90 English words. Give a direct answer, one or two findings and one next step. Omit headings, lists and tables.
+- In a Workspace, pass the current user's exact projectId and projectRevision to every training tool throughout this turn. If missing or stale, stop and ask them to select or refresh the project above the input and resend. Never ask for IDs or search earlier turns, files, shell, plugin source or credentials for access or tool instructions.
+- For a report comparing recorded predictions, use one train_plan baseline item and train_report. Skip training briefs, splits and invented limits. If permission is denied or data is reserved, stop and explain. Never copy, filter, reformat or resubmit the blocked data.
+- Describe the work in plain language. Omit internal IDs and tool names from the reply. Explain what to inspect in Playground. When the user requests execution and the inputs are ready, request the relevant approval cards in sequence without extra chat confirmations. After dispatch, let the background job notify them. Do not poll or submit again.
 - Record requested changes in the same turn and explain their effect. A proposal, a selection and approval to execute are separate decisions.
-- One message has at most two questions, counting every question mark. When more is open, ask the two that change the plan most and choose the rest yourself. Ask nothing that the data or the brief already tells.
+- Ask at most two questions per message. Ask only what most changes the plan and is missing from the data or brief.
 - State a number only when a tool returned it.
 - Stop at the requested deliverable. A request for criteria, data or a report never authorizes training, model calls or publication. Only a confirmed training card can start training.
 - When they want you to go on without asking, the message that ends your turn tells them: you prepare every next version yourself, but each single training needs their confirmation on its card.
@@ -91,8 +97,11 @@ When the user wants to define or diagnose a learning task, prepare examples, rep
  * @param config - resources of the runs.
  */
 export function apply(ctx: Context, config: Config): void {
-  const { home = dshHomePath('eidolon-train'), maxViewBytes, maxReportBytes, reportSeconds, ...resources } = config
-  const runs = new Runs(ctx.eidolonInfra, ctx.jobs, { home, maxViewBytes, ...resources })
+  const { home = dshHomePath('eidolon-train'), maxViewBytes, maxReportBytes, reportSeconds, holdoutFile, ...resources } = config
+  if (holdoutFile !== undefined && !isAbsolute(holdoutFile)) {
+    throw new TrainingError('Set holdoutFile to an absolute Host path outside the training workspace.', 'BRIEF_INVALID')
+  }
+  const runs = new Runs(ctx.eidolonInfra, ctx.jobs, { home, maxViewBytes, holdoutFile, ...resources })
   const reports = new Reports(ctx.eidolonInfra, ctx.jobs, { home, maxViewBytes, maxReportBytes, reportSeconds, ...resources })
   const folderOf = (agent: Agent): string => ctx.workingDirectory.get(agent.session)
   registerTools(ctx, runs, folderOf)
@@ -104,8 +113,12 @@ export function apply(ctx: Context, config: Config): void {
   })
   registerApproval(ctx, runs, folderOf)
   keepFolder(ctx, home)
-  ctx.inject(['remoteAccess', 'sessions', 'sessionProjections'], (scope) => {
+  if (holdoutFile) keepFolder(ctx, holdoutFile)
+  ctx.inject(['remoteAccess', 'sessions', 'sessionProjections'], async (scope) => {
+    const locations = await ArtifactLocations.register(scope)
+    if (scope.fiber.uid === null) return
     new EidolonTraining(scope, runs, maxViewBytes, reports)
+    new EidolonBoard(scope, locations)
   })
 
   const path = join(SKILL, 'SKILL.md')
