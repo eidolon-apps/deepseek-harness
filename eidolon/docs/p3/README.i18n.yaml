@@ -1,0 +1,31 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write eidolon/docs/p3/README.md
+/vibe-training-p3-discussion-can-an-agent-handle-an-unfamiliar-study-independently:
+  en: 5479afb066451286
+  zh: e15d53323af001f2
+/vibe-training-p3-discussion-can-an-agent-handle-an-unfamiliar-study-independently/summary:
+  en: 5bd2d0a2f910000a
+  zh: 5c50af6ec6a8e6d2
+/vibe-training-p3-discussion-can-an-agent-handle-an-unfamiliar-study-independently/contents:
+  en: a09ee911490dfb1f
+  zh: 5f76d2f411b6bd60
+/vibe-training-p3-discussion-can-an-agent-handle-an-unfamiliar-study-independently/how-users-direct-a-study:
+  en: 03a56eccb86791b3
+  zh: d567d93bab4e40e4
+/vibe-training-p3-discussion-can-an-agent-handle-an-unfamiliar-study-independently/what-p3-has-revealed:
+  en: 30c0b8e5f50ca892
+  zh: 1a51cc9d5f7dc488
+/vibe-training-p3-discussion-can-an-agent-handle-an-unfamiliar-study-independently/responsibilities-of-dsh-and-eidolon:
+  en: 76e5755528f0bc96
+  zh: f17205ce6cdb661e
+/vibe-training-p3-discussion-can-an-agent-handle-an-unfamiliar-study-independently/how-to-isolate-causes:
+  en: da1f03b18fd9bd29
+  zh: ad3483b6de1e6170
+/vibe-training-p3-discussion-can-an-agent-handle-an-unfamiliar-study-independently/how-to-judge-task-success:
+  en: 9ee9c487397282e0
+  zh: c77a8768fc4a5b62
+/vibe-training-p3-discussion-can-an-agent-handle-an-unfamiliar-study-independently/assignments-and-decisions-for-discussion:
+  en: 33ee5cbc3f12151e
+  zh: 4ccbdfe9fc91fbbe
