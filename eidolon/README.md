@@ -6,6 +6,8 @@ Eidolon lets you describe a task, ask for a clean dataset or an evaluation repor
 
 Start in **Standard** and describe the task in chat. Each main Session has its own [Playground](docs/playground/README.md#entry) in the right sidebar. This folder contains the plugins and evaluations for the fork.
 
+To get started, [sign in to Eidolon Infra and check your workspace](docs/infra/connect/README.md).
+
 ## Contents
 
 | Path | What it is |
@@ -51,7 +53,7 @@ Run `pnpm install` and `pnpm run build` in the repository root to prepare DSH We
 
 The [development launcher](dev/web.sh) uses `~/.dsh/eidolon-dev` by default. If you set `DSH_HOME`, use the same absolute directory in every terminal. Keep it across restarts to reuse the Web profile, Sessions, Playgrounds and login signing key.
 
-Create the directory and put your site’s DSH patch in `infra.yml` inside it. Follow **Configuration** in the [plugin README](packages/infra/README.md). Set `eidolon-infra.config.serverUrl` for the site. To reuse an existing connection, point `eidolon-infra.config.home` at the connected account directory. Keep credentials there and outside the repository.
+First launch creates the directory and installs and enables the plugin. Sign in under **Plugins → Eidolon Infra** to use `https://api.eidolon.internal`. To change sites, override `serverUrl` in `$DSH_HOME/infra.yml` as described in the [plugin settings](packages/infra/README.md).
 
 | When | Command | Result |
 | --- | --- | --- |

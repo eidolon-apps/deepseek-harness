@@ -236,7 +236,7 @@ Eidolon Infra 与 Modal 客户端兼容，因此 `eidolon` 运行的是 Python �
 
 | 设置 | 含义 |
 | --- | --- |
-| `serverUrl` | Eidolon Infra 站点的 API 地址。必填：没有它时，页面会提示还没有设置地址 |
+| `serverUrl` | 插件默认连接 `https://api.eidolon.internal`。其他站点填对应的 HTTPS API 地址 |
 | `python` | 用来安装命令的 Python，3.11 到 3.15。默认使用 DSH 桌面应用自带的 Python，其次是 `PATH` 中第一个合适的 Python |
 | `home` | 存放命令、命令设置和登录信息的文件夹。默认是 DSH home 中的 `eidolon-infra` |
 | `consoleUrl` | 供开发使用：浏览器通过本地端口访问控制台时的控制台地址 |

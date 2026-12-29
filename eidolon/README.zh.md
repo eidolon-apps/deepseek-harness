@@ -6,6 +6,8 @@
 
 在**标准模式**下直接说出需求。每个主会话在右侧栏都有自己的[训练场](docs/playground/README.zh.md#entry)。插件和评测集中在这个目录，便于同步上游更新。
 
+首次使用请看[连接 Eidolon Infra](docs/infra/connect/README.zh.md)，登录并核对工作空间。
+
 ## 内容
 
 | 路径 | 说明 |
@@ -51,7 +53,7 @@ uv pip install --python .venv/bin/python pytest
 
 [开发启动脚本](dev/web.sh)默认使用 `~/.dsh/eidolon-dev`。如果设置了 `DSH_HOME`，请在每个终端使用同一个绝对路径。重启时保留该目录，即可沿用 Web profile、会话、训练场和登录签名密钥。
 
-创建该目录，将站点的 DSH 补丁保存为其中的 `infra.yml`。参考[插件说明](packages/infra/README.zh.md)的「配置」一节，填写站点的 `eidolon-infra.config.serverUrl`。要复用已有连接，将 `eidolon-infra.config.home` 指向已连接的账号目录。凭据留在该目录中，不要放进仓库。
+首次启动会自动创建目录、安装并启用插件。默认连接 `https://api.eidolon.internal`，在**插件 → Eidolon Infra** 登录即可。需要更换站点时，可在 `$DSH_HOME/infra.yml` 覆盖[插件配置](packages/infra/README.zh.md)中的 `serverUrl`。
 
 | 使用场景 | 命令 | 结果 |
 | --- | --- | --- |

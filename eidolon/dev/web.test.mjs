@@ -132,12 +132,24 @@ test('reload refuses to replace a linked plugin with a packed installation', t =
   assert.deepEqual(result.calls, [])
 })
 
-test('a missing patch or plugin blocks launch without opening the browser', t => {
+test('a fresh Web profile uses the bundled Infra site without a local patch', t => {
   const { home, run } = fixture(t)
-  const missingPatch = run('dev', { DSH_HOME: join(home, 'empty') })
-  assert.equal(missingPatch.status, 1)
-  assert.match(missingPatch.stderr, /empty\/infra\.yml/)
-  assert.deepEqual(missingPatch.calls, [])
+  const fresh = join(home, 'fresh')
+  const result = run('dev', { DSH_HOME: fresh }, '--no-open')
+  assert.equal(result.status, 0, result.stderr)
+  assert.match(result.calls[2], /dsh plugin --profile web add .*\/infra\.tgz$/)
+  assert.equal(result.calls[3], `${fresh} dsh web --patch apps/web/tests/pin-browse-picker.overlay.yml`
+    + ` --patch ${fresh}/eidolon-web.generated.yml --host 127.0.0.1 --port 3104 --no-open`)
+})
+
+test('an invalid site override or missing plugin blocks launch without opening the browser', t => {
+  const { home, run } = fixture(t)
+  const invalid = join(home, 'invalid')
+  mkdirSync(join(invalid, 'infra.yml'), { recursive: true })
+  const invalidPatch = run('dev', { DSH_HOME: invalid })
+  assert.equal(invalidPatch.status, 1)
+  assert.match(invalidPatch.stderr, /invalid\/infra\.yml/)
+  assert.deepEqual(invalidPatch.calls, [])
   const missingPlugin = run('start')
   assert.equal(missingPlugin.status, 1)
   assert.match(missingPlugin.stderr, /dev:web/)

@@ -3,8 +3,8 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write eidolon/README.md
 /eidolon-on-dsh:
-  en: 1141bdc521db7026
-  zh: 0a80648a1a778215
+  en: 7d54ae3975ab6a62
+  zh: a995178463e87e00
 /eidolon-on-dsh/contents:
   en: 0b4594728032d619
   zh: cdd7a69d23d33d02
@@ -15,8 +15,8 @@
   en: d8cc249f573eb990
   zh: 9b4d4b387c086238
 /eidolon-on-dsh/try-the-plugin-in-dsh/keep-one-local-web-server:
-  en: a8df1db426a4c269
-  zh: 15027720e32396d9
+  en: fc67578c818b53d8
+  zh: b345a3e29c3948bd
 /eidolon-on-dsh/try-the-plugin-in-dsh/test-a-separate-installation:
   en: cbe056893b62bb07
   zh: be7b9d5b5e227ccc

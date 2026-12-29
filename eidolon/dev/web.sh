@@ -13,8 +13,9 @@ if [ "$#" -gt 0 ] && { [ "$mode" = reload ] || [ "$#" -ne 1 ] || [ "$1" != --no-
 fi
 node eidolon/dev/prepare.mjs "$mode" "$host" "$port"
 if [ "$mode" != reload ]; then
-  exec pnpm dsh web \
-    --patch apps/web/tests/pin-browse-picker.overlay.yml \
-    --patch "$DSH_HOME/infra.yml" --patch "$DSH_HOME/eidolon-web.generated.yml" \
-    --host "$host" --port "$port" "$@"
+  set -- --patch "$DSH_HOME/eidolon-web.generated.yml" --host "$host" --port "$port" "$@"
+  if [ -f "$DSH_HOME/infra.yml" ]; then
+    set -- --patch "$DSH_HOME/infra.yml" "$@"
+  fi
+  exec pnpm dsh web --patch apps/web/tests/pin-browse-picker.overlay.yml "$@"
 fi

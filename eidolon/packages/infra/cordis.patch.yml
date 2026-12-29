@@ -19,5 +19,7 @@
             path: !!js dshPath('data', 'eidolon', 'playgrounds.sqlite')
     - id: eidolon-infra
       name: '@eidolon-apps/dsh-infra'
+      config:
+        serverUrl: https://api.eidolon.internal
     - id: eidolon-train
       name: '@eidolon-apps/dsh-infra/train'

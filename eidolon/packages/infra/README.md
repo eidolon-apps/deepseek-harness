@@ -236,7 +236,7 @@ Set these for the `eidolon-infra` entry in the profile's `cordis.patch.yml`:
 
 | Setting | Meaning |
 | --- | --- |
-| `serverUrl` | API address of the Eidolon Infra site. Required: without it the page says that no address is set |
+| `serverUrl` | The bundle defaults to `https://api.eidolon.internal`. To switch sites, supply the HTTPS API address |
 | `python` | Python 3.11 to 3.15 to install the command with. Default: the one in the DSH desktop app, then the first suitable one on `PATH` |
 | `home` | Folder for the command, its settings, and the sign-in. Default: `eidolon-infra` in the DSH home |
 | `consoleUrl` | For development: address of the console when the browser reaches it through a local port |
