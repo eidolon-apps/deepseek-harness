@@ -1,0 +1,147 @@
+{
+  "cs229": {
+    "name": "Stanford CS229 · Course description",
+    "url": "https://cs229.stanford.edu/",
+    "use": "监督、无监督、强化学习与控制是学习问题的分类依据。语音等应用可以跨越这些分类。"
+  },
+  "d2l": {
+    "name": "Dive into Deep Learning · Sequence models, Optimization algorithms, Transformers, Pretraining",
+    "url": "https://d2l.ai/",
+    "use": "分开模型架构、优化算法、预训练和下游应用。指定语言模型不能推出具体架构或优化器。"
+  },
+  "sklearn": {
+    "name": "scikit-learn · User guide §§1–3, 8",
+    "url": "https://scikit-learn.org/stable/user_guide.html",
+    "use": "监督和无监督估计器、缺失值处理、阈值与评分分别索引。分类不限定用线性模型、支持向量机还是树。"
+  },
+  "splits": {
+    "name": "scikit-learn · Cross-validation, groups and time series",
+    "url": "https://scikit-learn.org/stable/modules/cross_validation.html",
+    "use": "按实体隔离与按时间外推回答不同问题。按组报告结果也不意味着按组划分。"
+  },
+  "intervals": {
+    "name": "scikit-learn · Prediction intervals for gradient boosting regression",
+    "url": "https://scikit-learn.org/stable/auto_examples/ensemble/plot_gradient_boosting_quantile.html",
+    "use": "把分位数拟合与区间覆盖评估分开。检查区间宽度和独立样本覆盖时，无需预设拟合算法。"
+  },
+  "ndcg": {
+    "name": "scikit-learn · ndcg_score",
+    "url": "https://scikit-learn.org/stable/modules/generated/sklearn.metrics.ndcg_score.html",
+    "use": "同一查询下的相关性、候选分数与截断位置共同定义排序评分。"
+  },
+  "openml": {
+    "name": "OpenML · Concepts, datasets, tasks, flows and runs",
+    "url": "https://docs.openml.org/concepts/",
+    "use": "同一份材料可关联不同目标和评估方法。算法实现、一次运行与任务可分别标识。"
+  },
+  "fsdl": {
+    "name": "Full Stack Deep Learning 2022 · Lectures 1–6 and labs",
+    "url": "https://fullstackdeeplearning.com/course/2022/",
+    "use": "是否需要学习、实验管理、数据标注、故障诊断、部署和监控都可以单独出题。课程次序不约束对话。"
+  },
+  "mlperf-train": {
+    "name": "MLCommons · MLPerf Training, Benchmarks and Scenarios & Metrics",
+    "url": "https://mlcommons.org/benchmarks/training/",
+    "use": "在指定数据和质量目标下比较达标耗时。此处只借用可比性原则，不继承榜单门槛。"
+  },
+  "mlperf-infer": {
+    "name": "MLCommons · MLPerf Inference Datacenter, Scenarios & Metrics",
+    "url": "https://mlcommons.org/benchmarks/inference-datacenter/",
+    "use": "负载情形、延迟限制和吞吐口径共同约束推理性能比较。"
+  },
+  "ogb": {
+    "name": "Open Graph Benchmark · Link property prediction, ogbl-collab",
+    "url": "https://ogb.stanford.edu/docs/linkprop/",
+    "use": "同一个链接预测任务可有不同划分和指标。未来连边问题要保留图快照时点。"
+  },
+  "econml": {
+    "name": "EconML · Heterogeneous treatment effects and A/B testing",
+    "url": "https://www.pywhy.org/EconML/",
+    "use": "估计不同人群的干预效果与预测个体结果可使用相同的结果列，目标不同。"
+  },
+  "clip": {
+    "name": "Radford et al. · Learning Transferable Visual Models From Natural Language Supervision",
+    "url": "https://proceedings.mlr.press/v139/radford21a.html",
+    "use": "图文配对能提供学习信号。图文检索这一目标本身不指定双编码器。"
+  },
+  "simclr": {
+    "name": "Chen et al. · SimCLR",
+    "url": "https://proceedings.mlr.press/v119/chen20j.html",
+    "use": "区分自监督信号、对比学习和下游表征评测。原文讨论图像，传感器视图的有效性仍待论证。"
+  },
+  "rag": {
+    "name": "Lewis et al. · Retrieval-Augmented Generation",
+    "url": "https://arxiv.org/abs/2005.11401",
+    "use": "检索与生成可以分别定位错误。更新知识库是本地对照选项，原论文也包含模型训练。"
+  },
+  "sft": {
+    "name": "Hugging Face TRL · SFT Trainer, dataset formats and loss",
+    "url": "https://huggingface.co/docs/trl/sft_trainer",
+    "use": "区分监督微调的序列或示范、损失计算范围与权重更新范围。"
+  },
+  "dpo": {
+    "name": "Rafailov et al. · Direct Preference Optimization",
+    "url": "https://arxiv.org/abs/2305.18290",
+    "use": "直接偏好优化利用相对偏好改变策略。指定该目标不决定哪些权重可训练。"
+  },
+  "trl-pairs": {
+    "name": "Hugging Face TRL · DPO Trainer, expected dataset type",
+    "url": "https://huggingface.co/docs/trl/dpo_trainer",
+    "use": "标准配对数据需要同一上下文及有优劣关系的回答。两个未排序的候选只证明候选存在。"
+  },
+  "lora": {
+    "name": "Hu et al. · LoRA",
+    "url": "https://arxiv.org/abs/2106.09685",
+    "use": "冻结原权重，学习低秩更新。原文以语言模型为例，不能据此假定用户的图像模型受支持。"
+  },
+  "qlora": {
+    "name": "Dettmers et al. · QLoRA",
+    "url": "https://arxiv.org/abs/2305.14314",
+    "use": "量化基座与低秩适配可以组合。分别记录基座精度和更新范围。"
+  },
+  "adam": {
+    "name": "Kingma & Ba · Adam",
+    "url": "https://arxiv.org/abs/1412.6980",
+    "use": "一阶随机优化算法与损失函数可分别选择。"
+  },
+  "distill": {
+    "name": "Hinton et al. · Distilling the Knowledge in a Neural Network",
+    "url": "https://arxiv.org/abs/1503.02531",
+    "use": "教师向学生转移知识可用于压缩。拿到蒸馏权重不意味着持有教师输出。"
+  },
+  "quantize": {
+    "name": "Jacob et al. · Quantization and Training of Neural Networks",
+    "url": "https://arxiv.org/abs/1712.05877",
+    "use": "推理数值表示、设备开销和任务质量分别记录。已有 int8 权重不能反推出量化训练过程。"
+  },
+  "offline-rl": {
+    "name": "Farama Foundation · D4RL",
+    "url": "https://github.com/Farama-Foundation/D4RL",
+    "use": "将固定轨迹数据与可交互环境分开。离线轨迹不能自动证明新策略上线后的收益。"
+  },
+  "ppo": {
+    "name": "Schulman et al. · Proximal Policy Optimization Algorithms",
+    "url": "https://arxiv.org/abs/1707.06347",
+    "use": "PPO 是策略梯度方法的一种。只提到策略或仿真时不能代填 PPO。"
+  },
+  "federated": {
+    "name": "McMahan et al. · Communication-Efficient Learning of Deep Networks from Decentralized Data",
+    "url": "https://proceedings.mlr.press/v54/mcmahan17a.html",
+    "use": "区分数据留在各方与更新通信。原文的模型平均不等同于案例要求的实时梯度交换。"
+  },
+  "checklist": {
+    "name": "Ribeiro et al. · CheckList §2.2",
+    "url": "https://aclanthology.org/2020.acl-main.442/",
+    "use": "借用最小功能、不变性与方向变化三种试题设计。具体能力和反例由本地场景定义。"
+  },
+  "tau": {
+    "name": "Yao et al. · τ-bench",
+    "url": "https://arxiv.org/abs/2406.12045",
+    "use": "对照目标状态和实际状态，另看多次尝试的一致性。本地的权限和副作用约束还需要逐轮证据。"
+  },
+  "mle": {
+    "name": "OpenAI · MLE-bench, Grading Submissions",
+    "url": "https://github.com/openai/mle-bench",
+    "use": "借用独立核验产物的做法。交付物由用户决定，方案与拒绝越权也能完成请求。"
+  }
+}

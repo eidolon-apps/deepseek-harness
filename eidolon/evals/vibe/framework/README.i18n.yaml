@@ -1,0 +1,25 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write eidolon/evals/vibe/framework/README.md
+/vibe-training-case-taxonomy-and-contrast-designs:
+  en: dd5c67a4ff8a022e
+  zh: 25141891829baca0
+/vibe-training-case-taxonomy-and-contrast-designs/summary:
+  en: 98376427c865bf20
+  zh: a3df92de2746ae5e
+/vibe-training-case-taxonomy-and-contrast-designs/table-of-contents:
+  en: 231b153a38e68661
+  zh: c15fce6999f2cb86
+/vibe-training-case-taxonomy-and-contrast-designs/find-cases-by-turn:
+  en: 1063538f1d3117ef
+  zh: 1b1bcc3d5f813683
+/vibe-training-case-taxonomy-and-contrast-designs/what-the-dimensions-describe:
+  en: 799c7ee8abb9cfbc
+  zh: 90c7bfd73574b525
+/vibe-training-case-taxonomy-and-contrast-designs/use-one-question-for-guidance-and-evaluation:
+  en: a8f51f1a17044f13
+  zh: 74919157f8370e47
+/vibe-training-case-taxonomy-and-contrast-designs/extend-and-check-the-catalog:
+  en: e981770f35db99a4
+  zh: 3f7e03aa218bcfbb

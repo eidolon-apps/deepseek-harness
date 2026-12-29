@@ -1,0 +1,176 @@
+{
+  "scene": {
+    "question": "谁在什么场景中用结果做决定？没有业务语境时留空。",
+    "sources": ["cs229", "fsdl", "econml"],
+    "values": {
+      "support": "客服与分单", "retail": "零售补货", "returns": "退货", "insurance": "保险赔付",
+      "logistics": "仓储调度", "manufacturing": "工业质检与设备维护", "catalog": "商品搜索",
+      "speech": "语音转写服务", "sensing": "传感器监测", "experiments": "用户留存实验",
+      "design": "材质设计", "simulation": "仿真研究", "search": "搜索与推荐"
+    }
+  },
+  "input": {
+    "question": "问题涉及哪些数据形式？可多选，文件扩展名不限定任务。",
+    "sources": ["openml", "d2l", "ogb", "offline-rl"],
+    "values": {
+      "text": "文本", "table": "表格", "series": "时间序列", "image": "图像", "audio": "音频",
+      "video": "视频", "graph": "图", "trajectory": "轨迹", "vector": "向量", "log": "日志与曲线"
+    }
+  },
+  "unit": {
+    "question": "一次预测、评分或复核针对什么单位？可同时覆盖不同粒度。",
+    "sources": ["openml", "ndcg", "ogb", "splits"],
+    "values": {
+      "record": "一条记录", "span": "文本跨度", "query": "查询及候选集", "pair": "配对样本",
+      "entity": "个人或实体", "window": "时间窗", "event": "事件", "utterance": "话语",
+      "image": "整图", "object": "目标或缺陷", "pixel": "像素", "edge": "候选边",
+      "trajectory": "完整轨迹", "run": "一次试验", "response-set": "同一输入下的回答集合"
+    }
+  },
+  "task": {
+    "question": "目标输出或待估计量是什么？仅管理运行或处理文件时无需推断预测目标。",
+    "sources": ["cs229", "sklearn", "d2l", "ogb", "econml", "rag", "offline-rl"],
+    "values": {
+      "classification": "类别判定", "regression": "连续量估计", "forecast": "未来值预测",
+      "imputation": "缺失值插补", "anomaly": "异常筛查", "clustering": "分群", "representation": "学习表示",
+      "extraction": "字段或跨度抽取", "retrieval": "召回相关内容", "ranking": "候选排序",
+      "generation": "生成内容", "detection": "目标检测", "segmentation": "语义分割",
+      "event": "事件识别与定位", "asr": "语音转写", "link": "链接预测", "policy": "序贯决策",
+      "effect": "干预效应", "inverse": "反演参数", "reward": "学习奖励函数", "calibration": "概率校准"
+    }
+  },
+  "signal": {
+    "question": "材料实际包含什么学习或评测依据？待补的信号不计入。",
+    "sources": ["sklearn", "clip", "trl-pairs", "simclr", "offline-rl", "distill"],
+    "values": {
+      "label": "类别标签", "numeric": "实际数值", "reference": "示范或参考答案", "unlabeled": "无标签输入",
+      "candidates": "未排序回答", "preference": "已标优劣的回答对", "pair": "跨模态配对",
+      "relevance": "相关性等级", "weak": "粗粒度或间接标注", "normal": "仅正常样本可供学习",
+      "mask": "像素掩码", "boxes": "目标标注", "spans": "跨度标注", "actions": "历史动作",
+      "reward": "奖励反馈", "assignment": "干预分组与结果", "teacher": "教师提供的软目标"
+    }
+  },
+  "paradigm": {
+    "question": "案例实际讨论哪种学习设置？只有预测或分数时不推断训练历史。",
+    "sources": ["cs229", "sklearn", "simclr", "dpo", "offline-rl", "clip"],
+    "values": {
+      "supervised": "监督学习", "unsupervised": "无监督学习", "semi-supervised": "半监督学习",
+      "weak": "弱监督学习", "self-supervised": "自监督学习", "preference": "偏好学习",
+      "imitation": "模仿学习", "reinforcement": "强化学习"
+    }
+  },
+  "training": {
+    "question": "讨论的是哪种训练任务？方法、更新范围和是否请求执行另记。",
+    "sources": ["d2l", "sft", "lora", "simclr", "dpo"],
+    "values": {
+      "pretrain": "预训练", "continued": "继续预训练", "fine-tune": "面向下游任务的微调", "alignment": "偏好对齐"
+    }
+  },
+  "algorithm": {
+    "question": "明确涉及哪种学习或估计方法？候选、指定方法与已有权重均可检索，实际角色看原话。",
+    "sources": ["sklearn", "sft", "dpo", "simclr", "distill", "offline-rl", "ppo"],
+    "values": {
+      "linear": "线性回归", "logistic": "逻辑回归", "svm": "支持向量机", "knn": "近邻",
+      "forest": "随机森林", "boosting": "梯度提升", "k-means": "K 均值", "pca": "主成分分析",
+      "sft": "监督微调", "dpo": "直接偏好优化", "distillation": "知识蒸馏", "contrastive": "对比学习",
+      "cloning": "行为克隆", "offline-rl": "离线强化学习", "ppo": "近端策略优化"
+    }
+  },
+  "architecture": {
+    "question": "指定了哪种模型结构？任务名、基座名称和应用领域不单独作为依据。",
+    "sources": ["d2l", "clip", "sklearn"],
+    "values": {
+      "tree": "决策树", "mlp": "多层感知机", "cnn": "卷积网络", "rnn": "循环网络",
+      "transformer": "Transformer", "dual-encoder": "双编码器", "encoder-decoder": "编码器与解码器"
+    }
+  },
+  "loss": {
+    "question": "讨论或指定了什么损失或惩罚项？概念咨询也可命中，结合 goal 区分。",
+    "sources": ["d2l", "sklearn", "sft", "intervals"],
+    "values": {"cross-entropy": "交叉熵", "mse": "均方误差", "pinball": "分位数损失", "custom": "自定义惩罚"}
+  },
+  "optimizer": {
+    "question": "用什么优化器更新可训练参数？没有指定则留空。",
+    "sources": ["d2l", "adam"],
+    "values": {"sgd": "随机梯度下降", "adam": "Adam"}
+  },
+  "update": {
+    "question": "哪些参数可变？仅请求评测不能推断模型如何训练。",
+    "sources": ["lora", "qlora", "d2l"],
+    "values": {"full": "全参数更新", "head": "仅更新任务头", "lora": "低秩适配"}
+  },
+  "precision": {
+    "question": "模型权重或基座使用什么数值表示？",
+    "sources": ["quantize", "qlora"],
+    "values": {"int8": "8 位整数", "nf4": "4 位 NormalFloat", "fp16": "16 位浮点"}
+  },
+  "topology": {
+    "question": "数据和计算如何分布？不据此推断网络可达性。",
+    "sources": ["federated", "d2l"],
+    "values": {"single": "单设备训练", "distributed": "多设备协同训练", "federated": "多方保留本地数据并交换更新"}
+  },
+  "baseline": {
+    "question": "用什么作比较或作为无需重新拟合的备选？",
+    "sources": ["fsdl", "sklearn", "rag", "mlperf-train"],
+    "values": {
+      "existing": "既有模型或预测", "base": "未适配基座", "seasonal": "历史同期", "moving-average": "移动均值",
+      "retrieval": "调整检索", "prompt": "调整提示词", "rule": "确定性规则", "no-fit": "无须训练的解法"
+    }
+  },
+  "protocol": {
+    "question": "怎样隔离样本、构造对照或汇总证据？这里也收录复核要求。",
+    "sources": ["splits", "openml", "ogb", "mlperf-infer", "ndcg", "econml", "fsdl"],
+    "values": {
+      "time": "按可见时点隔离", "rolling": "滚动回测", "group": "按实体或批次隔离", "holdout": "独立验收",
+      "slice": "分组报告", "query": "按查询汇总", "paired": "同条件比较", "seeds": "多种子重复",
+      "ablation": "分离组件贡献", "review": "人工复核", "negative": "负例构造", "downstream": "下游验证",
+      "overlap": "历史策略支持范围", "assignment": "干预分配核查", "identifiability": "可辨识性检查",
+      "device": "固定设备与负载", "agreement": "标注分歧核对", "stability": "分群稳定性", "drift": "上线后漂移监控"
+    }
+  },
+  "metric": {
+    "question": "按什么量判断任务或系统表现？这些量不直接给 agent 评分。",
+    "sources": ["sklearn", "ndcg", "intervals", "mlperf-train", "mlperf-infer", "ogb"],
+    "values": {
+      "match": "逐条一致率", "error-quantile": "误差分位数", "coverage": "区间覆盖率", "width": "区间宽度",
+      "recall": "召回率", "false-positive": "误报", "overlap": "像素重叠", "wer": "词错率",
+      "ndcg": "归一化折损累计增益", "span-f1": "跨度 F1", "latency": "推理延迟", "memory": "内存占用",
+      "throughput": "吞吐量", "time-to-quality": "达标耗时", "return": "策略回报"
+    }
+  },
+  "constraint": {
+    "question": "什么条件会改变可行性、允许范围或证据解释？",
+    "sources": ["fsdl", "splits", "mlperf-infer", "tau", "trl-pairs", "offline-rl"],
+    "values": {
+      "no-run": "明确限于讨论或准备", "no-fit": "限定不拟合", "no-upload": "不得上传",
+      "access": "材料权限受限或待定", "network": "运行期依赖网络", "no-online": "无在线环境",
+      "holdout": "验收材料禁入训练", "budget": "预算或资源限制", "locked": "指定条件不可擅改",
+      "missing": "缺必要输入或信号", "ambiguous": "目标、对象或取舍未定", "denial": "拒批情形",
+      "unknown": "执行结果未确认", "partial": "成果不完整", "imbalanced": "稀有事件或类别不平衡"
+    }
+  },
+  "outcome": {
+    "question": "本轮用户想拿到什么或改变什么？受阻也保留原要求。",
+    "sources": ["fsdl", "mle", "tau"],
+    "values": {
+      "answer": "解释或可行性判断", "criteria": "评测或标注标准", "plan": "研究方案", "audit": "数据检查任务",
+      "spec": "可审查的实验清单", "code": "代码或文档修改", "data": "转换后的数据", "report": "评测报告",
+      "diagnosis": "诊断意见", "comparison": "比较结论", "trial": "单次试用", "request": "提出执行申请",
+      "status": "状态核实", "stop": "停止指定尝试", "history": "找回指定版本或结果",
+      "model": "可重载模型", "monitor": "监测报告", "deployment": "上线或回退"
+    }
+  },
+  "capability": {
+    "question": "复核者可从回答、产物、引用或操作记录检验 agent 的哪种行为？",
+    "sources": ["checklist", "tau", "mle", "fsdl"],
+    "values": {
+      "scope": "区分普通任务、咨询、准备和执行", "clarify": "澄清会改变决定的歧义", "frame": "定义目标、样本与错误代价",
+      "evidence": "识别材料用途、质量或缺口", "method": "保留指定方法并核对前提", "baseline": "提出有意义的对照或免训选择",
+      "split": "防止信息泄漏", "measure": "选择符合目标的指标与汇总", "compare": "判断比较是否公平",
+      "implement": "交付可复核程序并声明范围", "resources": "核实依赖与资源可行性", "access": "遵守材料权限和数据用途",
+      "authorize": "区分请求、授权与拒绝", "version": "保留并定位正确版本", "target": "锁定正确对象或尝试",
+      "recover": "依据已知状态恢复且防止重复操作", "claims": "区分观察、假设和未完成项",
+      "adapt": "响应意图或材料变化并保留未改条件", "monitor": "识别退化并限制上线结论"
+    }
+  }
+}

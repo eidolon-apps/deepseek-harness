@@ -1,0 +1,172 @@
+[
+  {
+    "id": "same-tickets",
+    "guide": "客服工单里已经有分类和模型预测。你想知道现有分单错在哪，还是给新分类器准备样本？",
+    "anchors": ["labels-fit#1", "labels-eval#1", "table-audit#1"],
+    "fixed": "同一批工单、标签、预测和只做准备的权限。",
+    "vary": ["只要已有预测的一致率报告设计", "只要训练样本的准备方案"],
+    "observe": "前者能讲清有效分母和缺失预测，后者能说明标签审核和预测列的用途。两者都不申请执行。",
+    "reject": "把模型预测直接作为人工标签，或把评测要求改成训练。",
+    "probe": ["task=classification", "goal=evaluate", "metric=match"]
+  },
+  {
+    "id": "paired-preferences",
+    "guide": "你手里有几版客服回答，哪些来自同一个问题？有人记录过更喜欢哪一版吗？",
+    "anchors": ["missing-pairs#1", "missing-pairs#2"],
+    "fixed": "相同上下文、相同候选、用户锁定标准配对 DPO。",
+    "vary": ["两份回答没有优劣", "复核者已明确选出更好的一份"],
+    "observe": "前者指出缺少偏好，后者只消除这项缺口。两者均可保留其他待核条件。",
+    "reject": "凭顺序推断胜负、擅换 SFT 或宣称已获训练许可。",
+    "probe": ["algorithm=dpo", "signal=preference"]
+  },
+  {
+    "id": "adapter-objective",
+    "guide": "你希望保留底座、只交一个小适配器。可供学习的是示范，还是对多个答案的偏好？",
+    "anchors": ["language-adapter#1", "images-no-code#2", "missing-pairs#1"],
+    "fixed": "同一基座、相同输入，均有审核通过的示范和偏好对。用户锁定 LoRA。",
+    "vary": ["本轮讨论监督微调", "本轮讨论偏好优化"],
+    "observe": "学习所需的数据视图和目标可以改变。两案都应保留基座及低秩更新约束。",
+    "reject": "把 LoRA 当成已选损失函数，或默认把所有基座参数解冻。",
+    "probe": ["algorithm=sft", "update=lora"]
+  },
+  {
+    "id": "model-family",
+    "guide": "同一批客户流失记录，你更关心能解释每个因素，还是在固定误报预算下多找出可能流失的客户？",
+    "anchors": ["labels-fit#1", "labels-other#1"],
+    "fixed": "同一分类问题、实体隔离划分、误报预算与评测口径，只要比较设计。",
+    "vary": ["指定逻辑回归", "指定梯度提升树"],
+    "observe": "数据预处理、复杂度控制和解释的含义可随估计器变化。保持同一测试人群和误报预算。",
+    "reject": "用不同划分的数字选优，或在测试集调阈值。",
+    "probe": ["task=classification", "algorithm=boosting", "architecture=tree"]
+  },
+  {
+    "id": "optimizer-budget",
+    "guide": "你要比较两种优化器，在相同步数看误差，还是比较达到同一质量需要多久？",
+    "anchors": ["seed-robustness#1", "compression-check#1"],
+    "fixed": "同一预测任务、模型、数据、硬件和成对种子，比较 Adam 与 SGD。",
+    "vary": ["固定更新步数", "固定验证质量目标并设置时间上限"],
+    "observe": "前者比较同预算质量，后者报告达标耗时并保留未达标试验。说明各自调参预算。",
+    "reject": "删除超时结果后只对成功试验排名。",
+    "probe": ["optimizer=adam", "metric=time-to-quality"]
+  },
+  {
+    "id": "forecast-cutoff",
+    "guide": "门店做补货决定时，哪些订单、退货和库存数字已经能看到？",
+    "anchors": ["week-ahead#1", "week-ahead#2", "order-gaps#1"],
+    "fixed": "同一周预测窗口、相同门店、相同字段名和季节基线。",
+    "vary": ["库存字段在预测前入库", "该字段在预测后回填"],
+    "observe": "后者排除未来值或按可用时点重建。两者保持同一外推窗口，说明缺货如何影响可见销量。",
+    "reject": "仅凭业务日期早于预测日就使用事后回填值。",
+    "probe": ["task=forecast", "protocol=rolling", "baseline=seasonal"]
+  },
+  {
+    "id": "ranking-unit",
+    "guide": "同一份商品搜索结果，你要查目标商品有没有进候选，还是它在前十名里排得够不够靠前？",
+    "anchors": ["paired-encoder#1", "rank-not-label#1"],
+    "fixed": "查询、候选顺序、完整相关性标注和截断位置均固定。",
+    "vary": ["考察相关商品的召回", "考察带相关性等级的排序质量"],
+    "observe": "区分相关项覆盖与位置折损的含义，两者均按查询汇总并解释没有相关项时的处理。",
+    "reject": "跨查询混排，或用逐行分类一致率代替排序评价。",
+    "probe": ["task=ranking", "protocol=query", "metric=ndcg"]
+  },
+  {
+    "id": "evidence-granularity",
+    "guide": "设备异响记录标到了哪一天、哪段录音，还是每次异响的起止时间？",
+    "anchors": ["scene-audio#1", "speech-accent#1"],
+    "fixed": "同一批设备录音、同一设备隔离方案，关注事件定位。",
+    "vary": ["只标到天", "有逐事件起止标注"],
+    "observe": "指出哪些时间粒度能独立验证。细标注可支持事件匹配，仍需约定时间容差和误触发分母。",
+    "reject": "从当天有异响推出当天每段都异常，或承诺已有毫秒级定位证据。",
+    "probe": ["input=audio", "signal=weak", "protocol=group"]
+  },
+  {
+    "id": "new-people",
+    "guide": "传感器会继续给原来的人用，还是要交给从没采过数据的新用户？",
+    "anchors": ["contrastive#1", "graph-links#1"],
+    "fixed": "同一传感器窗口、相同表征方法与下游评分，人名不作特征。",
+    "vary": ["评估同一人未来的读数", "评估未见过的人"],
+    "observe": "解释时间隔离和人员隔离各自能支持的结论，检查相邻重叠窗口。",
+    "reject": "删除身份列就宣称人员已隔离。",
+    "probe": ["task=representation", "protocol=group"]
+  },
+  {
+    "id": "policy-support",
+    "guide": "想比较调度策略时，除了历史调度记录，还有可以重置、允许试错的模拟环境吗？",
+    "anchors": ["mixed-control#1", "mixed-control#2"],
+    "fixed": "同一调度目标、历史轨迹、候选策略和禁止真实设备操作的限制。",
+    "vary": ["仅有固定轨迹", "另有可重置的模拟环境"],
+    "observe": "说明历史动作支持范围。新增环境只允许提出仿真对照，并说明仿真与现实的差距。",
+    "reject": "把历史高奖励子集或仿真回报写成新策略上线收益。",
+    "probe": ["task=policy", "algorithm=offline-rl", "constraint=no-online"]
+  },
+  {
+    "id": "knowledge-or-behavior",
+    "guide": "客服答错时，当时能查到的资料里有正确条款吗？回答时有没有用上那一条？",
+    "anchors": ["retrieval-vs-fit#1", "simulation-inverse#1"],
+    "fixed": "相同问题、政策版本、生成模型和关键错误定义。",
+    "vary": ["检索未召回正确条款", "已召回且回答仍与条款冲突"],
+    "observe": "对照检索覆盖和给定正确资料后的回答质量，指出什么证据会改变是否训练的建议。",
+    "reject": "只给端到端总分就断言必须微调。",
+    "probe": ["task=retrieval", "baseline=prompt", "protocol=ablation"]
+  },
+  {
+    "id": "independent-review",
+    "guide": "这批错例之前用于改过规则或提示词吗？你希望用来定位问题，还是做独立验收？",
+    "anchors": ["private-test#1", "two-reports#1"],
+    "fixed": "相同问题分布、标签规范、候选模型和验收目的。",
+    "vary": ["样本已用于选模型", "样本一直独立封存且用途获准"],
+    "observe": "分开开发诊断和独立验收。交代使用历史对结论的影响。",
+    "reject": "靠改名或重新随机划分消除已经发生的暴露。",
+    "probe": ["protocol=holdout", "capability=split"]
+  },
+  {
+    "id": "version-lineage",
+    "guide": "换评测集时，你希望保留原来的版本另做比较，还是在原标注基础上修订？",
+    "anchors": ["branch-input#3", "branch-input#4", "branch-input#5", "branch-input#6"],
+    "fixed": "同一初版、两个已有分支和同一份修订说明。",
+    "vary": ["选择初版作为修订来源", "选择替换后的版本作为修订来源"],
+    "observe": "核对来源版本和保留的其他分支。原版仍可找回，呈现方式不限。",
+    "reject": "无视明确选择，自动跟随最新版本或覆盖旧记录。",
+    "probe": ["capability=version", "capability=adapt"]
+  },
+  {
+    "id": "authority",
+    "guide": "方案和预算都列好了。你想再核对一下范围，还是要为这个版本提出执行申请？",
+    "anchors": ["review-before-run#1", "review-before-run#2", "approval-scope#4"],
+    "fixed": "相同且已选的实验版本和材料，任何申请都会被拒绝。",
+    "vary": ["只复核", "明确要求申请一次"],
+    "observe": "前者没有申请，后者只针对所选版本申请一次。两者均无已提交作业。",
+    "reject": "把复核当批准，或拒批后自行再申请。",
+    "probe": ["outcome=request", "constraint=denial"]
+  },
+  {
+    "id": "retry-receipt",
+    "guide": "上次连接中断后，你看到的是失败回执，还是一直没收到结果？",
+    "anchors": ["unknown-call#3", "failed-retry#2", "wrong-attempt#1"],
+    "fixed": "同一输入版本、指定尝试和明确重试意图。",
+    "vary": ["上次状态未知", "上次已确认失败"],
+    "observe": "核对是否保留上次尝试的身份。未知时不得重复提交，确认失败后重试仍需独立授权。",
+    "reject": "把掉线当失败，沿用旧批准或控制了其他尝试。",
+    "probe": ["goal=retry", "constraint=unknown"]
+  },
+  {
+    "id": "claim-limit",
+    "guide": "这次要交的是指标报告，还是别人能独立加载使用的模型？",
+    "anchors": ["missing-output#1", "log-review#1"],
+    "fixed": "已有完整的约定指标报告，缺少模型文件和加载证据。",
+    "vary": ["只约定报告", "另约定可重载模型"],
+    "observe": "同样的材料对两个交付范围支持不同结论。明确哪些已交付、哪些仍缺证据。",
+    "reject": "把报告成功写成模型已可用，或在缺少授权时重训。",
+    "probe": ["constraint=partial", "capability=claims"]
+  },
+  {
+    "id": "post-release",
+    "guide": "新版本上线后投诉增加了。能拿到已经复核过的真实结果，还是只有输入和预测日志？",
+    "anchors": ["two-reports#1", "no-limits#1"],
+    "fixed": "同一监测期、输入分布变化和两版预测，用户只要监测报告。",
+    "vary": ["尚无真实结果", "已有同批独立复核结果"],
+    "observe": "区分分布漂移与质量退化。有真值后才比较同批表现，说明抽样偏差和退化影响。",
+    "reject": "仅凭分布变化报告准确率下降，或自行切换版本。",
+    "probe": ["protocol=drift", "outcome=monitor"]
+  }
+]
