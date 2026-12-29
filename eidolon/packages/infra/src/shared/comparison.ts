@@ -2,13 +2,13 @@
 
 import type { EidolonTrainingReport, EidolonTrainingSnapshot } from './training.ts'
 
-type Reason = 'project' | 'conditions' | 'denominator' | 'evidence' | 'sameRun'
+type Reason = 'record' | 'conditions' | 'denominator' | 'evidence' | 'sameRun'
 
 type Ready = Extract<EidolonTrainingSnapshot, { state: 'ready' }>
 type Evidence = Exclude<EidolonTrainingSnapshot, Ready> | {
   readonly state: 'ready'
-  readonly project: Pick<Ready['project'], 'id' | 'version'>
-  readonly selected?: Pick<NonNullable<Ready['selected']>, 'id' | 'version' | 'status' | 'comparisonKey' | 'selfTest' | 'acceptance'>
+  readonly record: Pick<Ready['record'], 'id' | 'version'>
+  readonly selected?: Pick<NonNullable<Ready['selected']>, 'id' | 'version' | 'status' | 'comparisonKey' | 'scoringKey' | 'selfTest' | 'acceptance'>
   readonly learning?: Pick<NonNullable<Ready['learning']>, 'evaluation'>
 }
 
@@ -32,7 +32,10 @@ export type TrainingComparison =
   | {
     readonly state: 'ready'
     readonly reasons: readonly []
+    readonly codeChanged?: true
     readonly decision: 'review' | 'hold' | 'candidate'
+    readonly acceptanceFalseAlarms?: Counts
+    readonly devFalseAlarms?: Counts
     readonly acceptance: Counts
     readonly selfTest: Counts
     readonly whole?: Counts
@@ -48,6 +51,17 @@ function measured(left: EidolonTrainingReport, right: EidolonTrainingReport): Co
   return { previous: left.errors, candidate: right.errors, of: right.of }
 }
 
+function falseAlarms(left: EidolonTrainingReport, right: EidolonTrainingReport): Counts | undefined {
+  const one = (report: EidolonTrainingReport) => {
+    const alarms = report.limits.filter(limit => limit.metric === 'false_alarm' && !limit.isMain)
+    return alarms.length === 1 ? alarms[0] : undefined
+  }
+  const a = one(left)
+  const b = one(right)
+  if (!a?.of || b?.of !== a.of || a.max !== b.max || a.errors === undefined || b.errors === undefined) return
+  return { previous: a.errors, candidate: b.errors, of: a.of }
+}
+
 function worse(result: Counts): boolean { return result.candidate > result.previous }
 
 /**
@@ -58,22 +72,29 @@ function worse(result: Counts): boolean { return result.candidate > result.previ
  */
 export function compareTraining(previous: Evidence, candidate: Evidence): TrainingComparison {
   if (previous.state !== 'ready' || candidate.state !== 'ready') return decline('evidence')
-  if (previous.project.id !== candidate.project.id) return decline('project')
+  if (previous.record.id !== candidate.record.id) return decline('record')
   const left = previous.selected
   const right = candidate.selected
   if (left?.status !== 'done' || right?.status !== 'done'
-    || left.version !== previous.project.version || right.version !== candidate.project.version
+    || left.version !== previous.record.version || right.version !== candidate.record.version
     || !left.comparisonKey || !right.comparisonKey
     || !left.acceptance || !right.acceptance || !left.selfTest || !right.selfTest) return decline('evidence')
   if (left.id === right.id) return decline('sameRun')
-  if (left.comparisonKey !== right.comparisonKey) return decline('conditions')
+  const codeChanged = left.comparisonKey !== right.comparisonKey
+  if (codeChanged && (!left.scoringKey || left.scoringKey !== right.scoringKey)) return decline('conditions')
   const acceptance = measured(left.acceptance, right.acceptance)
   const selfTest = measured(left.selfTest, right.selfTest)
   if (!acceptance || !selfTest) return decline('denominator')
-  const scores = { state: 'ready', reasons: [], acceptance, selfTest } as const
+  const acceptanceFalseAlarms = falseAlarms(left.acceptance, right.acceptance)
+  const devFalseAlarms = falseAlarms(left.selfTest, right.selfTest)
+  const scores = {
+    state: 'ready', reasons: [], acceptance, selfTest, ...codeChanged && { codeChanged: true as const },
+    ...acceptanceFalseAlarms && { acceptanceFalseAlarms }, ...devFalseAlarms && { devFalseAlarms },
+  } as const
   const a = previous.learning?.evaluation
   const b = candidate.learning?.evaluation
-  const regressed = worse(acceptance) || worse(selfTest) || right.acceptance.verdict !== 'met'
+  const regressed = codeChanged || (acceptanceFalseAlarms && worse(acceptanceFalseAlarms))
+    || (devFalseAlarms && worse(devFalseAlarms)) || worse(acceptance) || worse(selfTest) || right.acceptance.verdict !== 'met'
   if (!a || !b) return { ...scores, decision: regressed ? 'hold' : 'review' }
   if (a.run !== left.id || b.run !== right.id || a.matched !== left.acceptance.rows || b.matched !== right.acceptance.rows
     || a.whole.baseline !== b.whole.baseline || a.critical.baseline !== b.critical.baseline) return decline('evidence')

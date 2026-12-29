@@ -6,38 +6,47 @@
   en: 4841416c3bbca4ba
   zh: 72de592d6a2b9028
 /eidolon-playground-in-dsh/summary:
-  en: 5ba626a68cfe7c59
-  zh: 79114f48fc9e1123
+  en: 42d2037e9d64fcc3
+  zh: aab955caa7a0978e
 /eidolon-playground-in-dsh/contents:
-  en: dcf5433555de04a3
-  zh: 06ec69f273c49828
+  en: 257a958c6e807449
+  zh: 55df074af7220291
+/eidolon-playground-in-dsh/a-task-from-start-to-reuse:
+  en: 755501f345e1aec5
+  zh: 58bc95a8bead2f2e
+/eidolon-playground-in-dsh/a-task-from-start-to-reuse/from-a-comment-table-to-a-private-trial:
+  en: 9d206f37653ca69c
+  zh: 2bc9ff216039a259
 /eidolon-playground-in-dsh/from-a-request-to-an-informed-decision:
-  en: 77e9fc2918c180a7
-  zh: 4ce0a7349ed970b0
+  en: 6ca182f89ff9fd45
+  zh: 121b81c622df7d96
 /eidolon-playground-in-dsh/locate-an-artifact-from-chat:
-  en: 79f8acba5e07b016
-  zh: b0c80354376552fc
+  en: d468efd2b7d479b1
+  zh: 61ce080949964fd3
 /eidolon-playground-in-dsh/locate-an-artifact-from-chat/two-views-of-one-artifact:
-  en: 4115f9384a0f55a5
-  zh: 1954a68ea152527b
-/eidolon-playground-in-dsh/locate-an-artifact-from-chat/from-canvas-to-conversation:
-  en: 3540fba73d0c540f
-  zh: 985ca07ff54ed3b7
-/eidolon-playground-in-dsh/manage-links-and-the-edit-target:
-  en: e2b702758613e360
-  zh: a3b5ba92829f27d9
+  en: 1b5a5e3dbe3fb094
+  zh: b15407635c0a76ba
+/eidolon-playground-in-dsh/locate-an-artifact-from-chat/from-playground-to-conversation:
+  en: bf65700e45db3fc8
+  zh: 5ab0893ae65750a9
+/eidolon-playground-in-dsh/revisit-one-step-or-rethink-the-plan:
+  en: a3b6c24b0557fe48
+  zh: c0df86174fbd7628
+/eidolon-playground-in-dsh/reuse-across-sessions:
+  en: e89578a76b270181
+  zh: d2dad8225b948fb8
 /eidolon-playground-in-dsh/explore-by-scenario-or-training-method:
-  en: 6702bbec857bcff7
-  zh: 3840c30550d61e92
-/eidolon-playground-in-dsh/explore-by-scenario-or-training-method/check-three-paths-in-the-prototype:
-  en: 9310be90ec21ffef
-  zh: c110907d61eed16b
-/eidolon-playground-in-dsh/explore-by-scenario-or-training-method/six-optional-stage-entries:
-  en: afdfa7d8c369d3f0
-  zh: 4364b2109bb0acdb
+  en: 1791b7a0f10c840c
+  zh: fa9150bf714e521b
+/eidolon-playground-in-dsh/explore-by-scenario-or-training-method/check-paths-in-the-prototype:
+  en: 8f7fb8a74866fb77
+  zh: 19aa06d2de3f714c
+/eidolon-playground-in-dsh/explore-by-scenario-or-training-method/identify-the-deliverable-from-the-request:
+  en: 7103eab5eb23b122
+  zh: ffddbf7ee67d6915
 /eidolon-playground-in-dsh/from-conversation-to-an-editable-plan:
-  en: 5461d0e5b6c7875a
-  zh: 39a5be19a66117a9
+  en: b46d5d8d8a6ade49
+  zh: bb8968cf14f8f0b9
 /eidolon-playground-in-dsh/from-conversation-to-an-editable-plan/start-from-the-desired-outcome:
   en: b84b54f1d9894cac
   zh: ce102b5c8e3e0f14
@@ -45,20 +54,20 @@
   en: a8325dc27a960f7d
   zh: 8aac4a6b029177eb
 /eidolon-playground-in-dsh/from-conversation-to-an-editable-plan/edit-the-same-plan-from-either-side:
-  en: 7f06ce408e6a3057
-  zh: 241d87426bc37115
+  en: b969d67a843b1040
+  zh: 475be8dd2dcd1fd2
 /eidolon-playground-in-dsh/one-request-can-lead-to-several-tasks:
-  en: 06050cd86cf6497d
-  zh: 0ade1ecf31efaf7e
-/eidolon-playground-in-dsh/canvas-layout-and-live-progress:
-  en: c4b3aaa2da8781a1
-  zh: 8c1e687f637fba1a
-/eidolon-playground-in-dsh/canvas-layout-and-live-progress/from-preparation-to-delivery:
-  en: 4f10be1b5223d8e4
-  zh: 325d4ac0463c95d8
+  en: b92fb896296c4e74
+  zh: 712dfaf1c04a0094
+/eidolon-playground-in-dsh/card-layout-and-live-progress:
+  en: 42a1c34b1f9f042c
+  zh: 32f5e8c0cdf168cc
+/eidolon-playground-in-dsh/card-layout-and-live-progress/from-preparation-to-delivery:
+  en: 5defa090fae7dda2
+  zh: 82de7fc4706d16b6
 /eidolon-playground-in-dsh/compare-correct-and-deliver:
-  en: a20219c8098cdbd5
-  zh: 4e857ac2116b50fc
+  en: f2761d784ff40fe5
+  zh: 0bc3ac59354dc85c
 /eidolon-playground-in-dsh/visual-and-interaction-checks:
-  en: 3185ccbe1ede1809
-  zh: 703e252e83cedc2e
+  en: f36548bfef6d83fe
+  zh: cd2a0b3a0e4b2c34

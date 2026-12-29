@@ -7,7 +7,6 @@ import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
 import type { ArtifactCitation } from '../shared/artifacts.ts'
 import type { BoardSnapshot, ExplorationPreview, ExplorationResult, ProposalInput, ProposalResult, SavedProposal } from '../shared/board.ts'
-import { parseProjectTarget } from '../shared/project-target.ts'
 import { boardAddress, openProposal } from './canvas.ts'
 import type { NS } from './locales.ts'
 import { proposalPrompt, proposalChip } from './ProposalReference.ts'
@@ -36,7 +35,7 @@ export interface ExplorationEdit {
   append(choices: Exploration, text: string, prepareDraft: PrepareDraft): ReturnType<PrepareDraft>
 }
 
-/** The editor resolver is injected into the hero and sidebar of the same window. */
+/** The editor resolver is injected into the chat and sidebar of the same window. */
 export interface ExplorationAction {
   beginExploration(): ExplorationEdit | undefined
 }
@@ -94,7 +93,7 @@ export class ExplorationDrafts {
       },
       cite: (t, version, revise = false) => {
         const chip = proposalChip(t, version, revise)
-        if (!current() || !visible(version) || !editor.canInsertReferences() || parseProjectTarget(chip.ref) !== undefined) return 'draftBlocked'
+        if (!current() || !visible(version) || !editor.canInsertReferences()) return 'draftBlocked'
         if (state.draft.includes(chip.ref)) return 'duplicate'
         if (state.occurrences.some(row => row.source === chip.source)) return 'draftBlocked'
         return {
@@ -111,7 +110,7 @@ export class ExplorationDrafts {
       ...remote ? { proposal } : {},
       previous: this.applied.get(editor)?.choices ?? {},
       append: (choices, text, prepareDraft) => {
-        if (!current() || parseProjectTarget(text) !== undefined) return 'draftBlocked'
+        if (!current()) return 'draftBlocked'
         const accept = (result: Extract<ReturnType<PrepareDraft>, string>) => {
           if (result === 'added') {
             const revision = editor.state.getSnapshot().draftRev

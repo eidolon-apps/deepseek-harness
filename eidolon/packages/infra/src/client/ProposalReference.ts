@@ -10,9 +10,7 @@ import { proposalReference, type SavedProposal } from '../shared/board.ts'
 import type { Exploration } from '../shared/exploration.ts'
 import { latestProposal } from '../shared/revision.ts'
 import { explorationCatalog } from '../shared/exploration-catalog.ts'
-import { parseProjectTarget } from '../shared/project-target.ts'
 import { draftSubmission } from './binding.ts'
-import { currentLink } from './projects.ts'
 import { NS } from './locales.ts'
 
 type Translate = PropsLocale<typeof NS>['t']
@@ -54,7 +52,7 @@ export function preferencePrompt(t: Translate, choices: Exploration): string {
 }
 
 /** @param t - active locale. @param target - fixed decision selected as the starting point.
- * @returns a source description without project identifiers or authorization claims.
+ * @returns a source description without record identifiers or authorization claims.
  */
 export function proposalOrigin(t: Translate, target: EidolonTrainingTarget): string {
   if (target.runId) return t('proposalSourceRun', { run: target.runId.slice(4), version: target.version })
@@ -112,7 +110,7 @@ export function proposalSource(ctx: Context, connection: ConnectionGenerationSta
       async serialize(ref, signal) {
         const fail = () => new Error(t('proposalExpired'))
         const attempt = draftSubmission(ctx, connection, signal)
-        if (!attempt || parseProjectTarget(ref) !== undefined) throw fail()
+        if (!attempt) throw fail()
         const { sessionId, before } = attempt
         const result = await ctx.remote.eidolonBoard.board({ sessionId }, signal)
         if (!attempt.current() || !result.ok || result.value.state !== 'ready') throw fail()
@@ -120,7 +118,7 @@ export function proposalSource(ctx: Context, connection: ConnectionGenerationSta
         const version = result.value.versions.find(item => item.versionId === marker?.versionId)
         if (!version || (marker?.revise && latestProposal(result.value.versions, version) !== version)) throw fail()
         const chip = proposalChip(t, version, marker?.revise)
-        if (version.source && !currentLink(ctx, sessionId, version.source.projectId)) throw fail()
+        if (version.source && version.source.ownerId !== sessionId) throw fail()
         const sent = before.occurrences.filter(row => row.source === SOURCE)
         if (chip.ref !== ref || sent.length !== 1
           || sent[0]?.label !== chip.label || sent[0].ref !== ref || sent[0].clipboardText !== ref) throw fail()

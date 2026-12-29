@@ -1,11 +1,11 @@
 /** Presentation-only, versioned destinations shared by recorded results and the Chat reader. */
 
+import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { Branded } from '@deepseek-ai/dsh-brand'
 import type { ToolCallId, MessageId } from '@deepseek-ai/dsh-llm'
 import type { SessionSeq } from '@deepseek-ai/dsh-session/types'
 import type { ProposalVersionId } from './board.ts'
-import type { EidolonTrainingProjectId, EidolonTrainingTarget, EidolonWorkId } from './training.ts'
-import { isProjectId } from './project-target.ts'
+import type { EidolonTrainingTarget, EidolonWorkId } from './training.ts'
 
 /**
  * Narrow persisted metadata to a single brief, run, plan or work item.
@@ -13,33 +13,35 @@ import { isProjectId } from './project-target.ts'
  * @returns the validated reference, or nothing for malformed input.
  */
 export function readTarget(value: unknown): EidolonTrainingTarget | undefined {
-  if (!value || typeof value !== 'object' || !('projectId' in value) || !('version' in value)) return
-  const { projectId: id, version } = value
-  if (typeof id !== 'string' || (!isProjectId(id) && !/^[0-9a-f]{64}$/u.test(id))
+  if (!value || typeof value !== 'object' || !('ownerId' in value) || !('version' in value)) return
+  const { ownerId: id, version } = value
+  if (typeof id !== 'string' || !id.trim()
     || typeof version !== 'number' || !Number.isSafeInteger(version) || version < 1) return
-  const projectId = id as EidolonTrainingProjectId
+  const ownerId = id as SessionId
   if ('plan' in value) {
     if (value.plan !== true || 'runId' in value || 'itemId' in value) return
-    return { projectId, version, plan: true }
+    return { ownerId, version, plan: true }
   }
   if ('itemId' in value) {
     if ('runId' in value || typeof value.itemId !== 'string' || !/^[a-z][a-z0-9_-]{0,63}$/u.test(value.itemId)) return
-    return { projectId, version, itemId: value.itemId as EidolonWorkId }
+    return { ownerId, version, itemId: value.itemId as EidolonWorkId }
   }
-  if (!('runId' in value)) return { projectId, version }
+  if (!('runId' in value)) return { ownerId, version }
   const { runId } = value
-  if (typeof runId === 'string' && /^run-[1-9]\d*$/u.test(runId)) return { projectId, version, runId }
+  if (typeof runId === 'string' && /^run-[1-9]\d*$/u.test(runId)) return { ownerId, version, runId }
 }
 
-const TOOLS = new Set([
+/** Tools publishing or inspecting Session records. Revision suggestions have their own projection. */
+export const recordTools = [
   'train_inspect', 'train_brief', 'train_run', 'train_status', 'train_errors', 'train_stop',
   'train_baseline', 'train_plan', 'train_report', 'train_review', 'train_verify', 'train_deliver',
-])
+] as const
+const TOOLS = new Set<string>(recordTools)
 
 /** @param name - root tool name. @returns whether this plugin owns its navigation. */
 export function trainingTool(name: string): boolean { return TOOLS.has(name) }
 
-/** A single project commit may publish several independently focusable results. */
+/** A single record commit may publish several independently focusable results. */
 export const artifactKinds = ['brief', 'data', 'baseline', 'plan', 'report', 'review', 'run', 'evaluation', 'delivery'] as const
 /** A kind selects the relevant part of a committed record. */
 export type ArtifactKind = typeof artifactKinds[number]
@@ -98,7 +100,7 @@ export function firstPublication(entry: ArtifactOccurrence, previous: Iterable<A
     if (prior.citation) continue
     if (prior.turnSeq !== turnSeq) break
     const other = prior.target
-    if (prior.commitId !== commitId || other.projectId !== target.projectId || other.version !== target.version
+    if (prior.commitId !== commitId || other.ownerId !== target.ownerId || other.version !== target.version
       || other.runId !== target.runId || other.itemId !== target.itemId) continue
     kinds = kinds.filter(kind => !prior.kinds.includes(kind) || (kind === 'evaluation' && prior.assessment !== entry.assessment))
     if (!kinds.length) return
@@ -131,7 +133,7 @@ function artifactToken(commitId: string, resultSeq: number, kind: ArtifactKind):
  * @param scored - whether an explicit status query observed a completed evaluation.
  * @returns ordered destinations, or an empty list for an incompatible call and target.
  */
-export function destinations(tool: string, target: EidolonTrainingTarget, scored: boolean): ArtifactKind[] {
+export function destinations(tool: string, target: Pick<EidolonTrainingTarget, 'plan' | 'runId' | 'itemId'>, scored: boolean): ArtifactKind[] {
   if (target.plan) return tool === 'train_plan' ? ['plan'] : []
   if (target.itemId) return tool === 'train_report' ? ['report'] : []
   if (target.runId) {

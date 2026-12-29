@@ -1,4 +1,4 @@
-/** Owner-only project management, published history and legacy Session directory reads. */
+/** Owner-only training history and local material previews. */
 
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-api-remote-access'
@@ -7,19 +7,20 @@ import { Remote, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import type {} from '@deepseek-ai/dsh-working-directory'
 import type {
   EidolonTrainingErrors, EidolonTrainingErrorsInput, EidolonTrainingSnapshot, EidolonTrainingSnapshotInput,
-  LegacyPreview, LegacySelection, PlaygroundHistory, PlaygroundManagement, PlaygroundProjects, PlaygroundSelection, PlaygroundSession,
+  PlaygroundHistory, TrainingState, PlaygroundSession,
   ReviewExamples, ReviewExamplesInput,
 } from '../shared/training.ts'
-import { isProjectId } from '../shared/project-target.ts'
+import { listAssets } from './assets.ts'
+import type { ArtifactLocations } from './artifacts.ts'
+import type { AssetRequest, AssetList } from '../shared/assets.ts'
 import { localDirectory } from './session-directory.ts'
-import { directoryFor, legacyProject, preview, projectHistory, reviewExamples } from './project-access.ts'
-import { watchWorkspace } from './projects/watch.ts'
-import { Project } from './record.ts'
+import { boardAccess, failure, preview, trainingState, reviewExamples } from './access.ts'
+import { watchWorkspace } from './playgrounds/watch.ts'
 import type { Reports } from './reports.ts'
 import type { Runs } from './runs.ts'
 import { readSelfTestErrors, readTrainingView } from './view.ts'
 
-export { EidolonBoard } from './projects/board-remote.ts'
+export { EidolonBoard } from './playgrounds/board-remote.ts'
 
 declare module '@deepseek-ai/cordis' {
   interface Context {
@@ -33,12 +34,13 @@ export class EidolonTraining extends TypertRemoteService {
   /**
    * @param ctx - Session projections and Remote access for this Host.
    * @param runs - the training plugin's live progress reader.
-   * @param maxViewBytes - maximum bytes to read from a single project record.
+   * @param maxViewBytes - maximum bytes to read from a single training record.
+   * @param locations - published result reader for an optional historical search.
    * @param reports - plan and aggregate reports from this Host.
    */
   constructor(
     ctx: Context, private readonly runs: Pick<Runs, 'progress' | 'selfTest'>, private readonly maxViewBytes: number,
-    private readonly reports?: Pick<Reports, 'summary'>,
+    private readonly reports: Pick<Reports, 'summary'>, private readonly locations?: ArtifactLocations,
   ) {
     super(ctx, 'eidolonTraining')
     ctx.effect(() => () => this.lifetime.abort())
@@ -46,31 +48,26 @@ export class EidolonTraining extends TypertRemoteService {
 
   private readonly lifetime = new AbortController()
 
-  /** List the owning Workspace's projects without selecting or linking any. */
+  /** List authorized read-only inputs from other main Sessions in this Workspace. */
   @Remote({ resources: { session: input => input.sessionId } })
-  async projects(input: PlaygroundSession, signal: AbortSignal): Promise<PlaygroundProjects> {
-    return directoryFor(this.ctx, input.sessionId, signal)
+  async assets(input: AssetRequest, signal: AbortSignal): Promise<AssetList> {
+    return listAssets(this.ctx, input.sessionId, signal, this.locations,
+      input.history === 'all' ? 'all' : input.history ? new Set([input.history]) : undefined)
   }
 
-  /** Create, link or unlink one project after verifying the acting Session. */
+  /** List the reachable decisions of this Session. */
   @Remote({ resources: { session: input => input.sessionId } })
-  async manageProject(input: PlaygroundManagement, signal: AbortSignal): Promise<PlaygroundProjects> {
-    return directoryFor(this.ctx, input.sessionId, signal, { command: input, maxViewBytes: this.maxViewBytes })
+  async history(input: PlaygroundSession, signal: AbortSignal): Promise<PlaygroundHistory> {
+    const { sessionId } = input
+    try {
+      const { store, workspaceId } = await boardAccess(this.ctx, sessionId, signal)
+      const snapshot = store.get(sessionId)
+      if (snapshot && snapshot.workspaceId !== workspaceId) return { state: 'mismatch' }
+      return { state: 'ready', versions: store.history(sessionId) }
+    } catch (error) { return failure(error) }
   }
 
-  /** Inspect the current Session's C1 record without changing its owner or submitting work. */
-  @Remote({ resources: { session: input => input.sessionId } })
-  async legacyProject(input: LegacySelection, signal: AbortSignal): Promise<LegacyPreview> {
-    return legacyProject(this.ctx, input, signal, this.maxViewBytes)
-  }
-
-  /** List immutable decisions reachable from the published head. */
-  @Remote({ resources: { session: input => input.sessionId } })
-  async history(input: PlaygroundSelection, signal: AbortSignal): Promise<PlaygroundHistory> {
-    return projectHistory(this.ctx, input, signal)
-  }
-
-  /** Show a transient training sample only for the linked Session's current project and local material. */
+  /** Show a transient training sample only for the original Session's current record and local material. */
   @Remote({ resources: { session: input => input.sessionId } })
   async reviewExamples(input: ReviewExamplesInput, signal: AbortSignal): Promise<ReviewExamples> {
     return reviewExamples(this.ctx, input, signal, this.maxViewBytes)
@@ -78,78 +75,53 @@ export class EidolonTraining extends TypertRemoteService {
 
   /** Coalesce invalidations and emit only changes visible to the current owner. */
   @Remote({ mode: 'stream', resources: { session: input => input.sessionId } })
-  async *followProjects(input: PlaygroundSession, signal: AbortSignal): AsyncIterable<PlaygroundProjects> {
+  async *followTraining(input: PlaygroundSession, signal: AbortSignal): AsyncIterable<TrainingState> {
     const peer = this.ctx.invocation?.peer
     if (peer?.principal.kind !== 'owner') { yield { state: 'forbidden' }; return }
     const lifetime = AbortSignal.any([signal, peer.signal, this.lifetime.signal])
-    yield* watchWorkspace(this.ctx, lifetime, () => directoryFor(this.ctx, input.sessionId, lifetime))
+    yield* watchWorkspace(this.ctx, lifetime, () => trainingState(this.ctx, input.sessionId, lifetime), input.sessionId)
   }
 
   /**
-   * Read a brief and its run. Unqualified requests open the latest project view.
-   * @param input - Session and optional project-bound selection.
+   * Read a brief and its run. Unqualified requests open the latest record view.
+   * @param input - Session and optional record-bound selection.
    * @param signal - cancelled when the client releases this request.
-   * @returns a read-only summary, or a state with no project data on denial, absence or read failure.
+   * @returns a read-only summary, or a state with no record data on denial, absence or read failure.
    */
   @Remote({ resources: { session: input => input.sessionId } })
   async snapshot(input: EidolonTrainingSnapshotInput, signal: AbortSignal): Promise<EidolonTrainingSnapshot> {
-    return this.readProject(input, signal, (project): EidolonTrainingSnapshot => {
-      const view = readTrainingView(project, this.runs, input)
-      if (!project || (view.state !== 'ready' && (input.version !== undefined || input.runId !== undefined))) return view
-      const plan = this.reports?.summary(project)
-      if (!plan) return project.projectRevision !== undefined && !project.brief ? { state: 'empty' } : view
+    try {
+      const record = await preview(this.ctx, input.sessionId, signal, input.commitId)
+      const view = readTrainingView(record, this.runs, input)
+      if (!record || (view.state !== 'ready' && (input.version !== undefined || input.runId !== undefined))) return view
+      const plan = this.reports.summary(record)
+      if (!plan) return view
       if (view.state === 'ready') return { ...view, plan }
       return { state: 'empty', plan }
-    })
+    } catch (error) { return readFailure(error) }
   }
 
   /**
    * Read one page of wrong predictions after an explicit request for a completed local run.
-   * @param input - Session, exact project, version, run and page offset.
+   * @param input - Session, exact record, version, run and page offset.
    * @param signal - cancelled when the client releases this request.
-   * @returns self-test mistakes only, or a state without project data.
+   * @returns self-test mistakes only, or a state without record data.
    */
   @Remote({ resources: { session: input => input.sessionId } })
   async selfTestErrors(input: EidolonTrainingErrorsInput, signal: AbortSignal): Promise<EidolonTrainingErrors> {
-    return this.readProject(input, signal, project => readSelfTestErrors(project, this.runs, input, this.maxViewBytes))
-  }
-
-  private async readProject<T>(
-    input: EidolonTrainingSnapshotInput, signal: AbortSignal, read: (project: Project | undefined) => T,
-  ): Promise<T | { state: 'forbidden' | 'unavailable' | 'mismatch' }> {
-    const { sessionId, projectId, version, runId } = input
-    const invocation = this.ctx.invocation
-    if (invocation?.peer.principal.kind !== 'owner' || sessionId.trim() === ''
-      || !this.ctx.remoteAccess.allows({ kind: 'session', id: sessionId })) return { state: 'forbidden' }
-
+    const { sessionId, commitId } = input
     try {
-      if (signal.aborted || invocation.peer.signal.aborted) return { state: 'unavailable' }
-      const projectRequest = projectId !== undefined && isProjectId(projectId)
-      if (input.commitId !== undefined && !projectRequest) return { state: 'mismatch' }
-      if (projectId === undefined && this.ctx.get('workspaceRegistry')?.resolveBySession(sessionId)) {
-        return version !== undefined || runId !== undefined ? { state: 'mismatch' } : read(undefined)
-      }
-      const load = async (local?: Awaited<ReturnType<typeof localDirectory>>) => {
-        if (!projectRequest) return { state: 'mismatch' as const }
-        const value = await preview(this.ctx, sessionId, projectId, signal, input.commitId, local?.folder)
-        if (local && !local.current()) return { state: 'unavailable' as const }
-        if (value instanceof Project) return read(value)
-        if (value.state === 'forbidden' || value.state === 'mismatch') return { state: value.state }
-        return { state: 'unavailable' as const }
-      }
-      if (projectRequest && !('offset' in input)) return await load()
-      if (!projectRequest && projectId !== undefined && !/^[a-f0-9]{64}$/u.test(projectId)) return { state: 'mismatch' }
-      const source = await localDirectory(this.ctx, sessionId, signal)
-      if (!source || !source.current() || invocation.peer.signal.aborted) return { state: 'unavailable' }
-      const { folder } = source
-      if (projectId === undefined && (version !== undefined || runId !== undefined)) return { state: 'mismatch' }
-      if (projectRequest) return await load(source)
-      const project = Project.read(folder, { localOnly: true, maxViewBytes: this.maxViewBytes })
-      if (projectId !== undefined && project?.viewId !== projectId) return { state: 'mismatch' }
-      return read(project)
-    } catch (_readFailure) {
-      // Session, filesystem and record diagnostics can contain local paths and private training data.
-      return { state: 'unavailable' }
-    }
+      await boardAccess(this.ctx, sessionId, signal, true)
+      const local = await localDirectory(this.ctx, sessionId, signal)
+      if (!local) return { state: 'unavailable' }
+      const record = await preview(this.ctx, sessionId, signal, commitId, local.folder)
+      if (!local.current()) return { state: 'unavailable' }
+      return readSelfTestErrors(record, this.runs, input, this.maxViewBytes)
+    } catch (error) { return readFailure(error) }
   }
+}
+
+function readFailure(error: unknown): { state: 'forbidden' | 'unavailable' | 'mismatch' } {
+  const { state } = failure(error)
+  return { state: state === 'forbidden' || state === 'mismatch' ? state : 'unavailable' }
 }

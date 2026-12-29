@@ -12,13 +12,13 @@ const files = ['train.py', 'predict.py', 'learner.py', 'requirements.txt']
 
 /**
  * @param env - the connected SDK profile, installed plugin and precomputed public review sample.
- * @returns verified input count for the approval card and two brief amendments for the same project.
+ * @returns verified input count for the approval card and two brief amendments for the same Session.
  */
-export function prepare({ root, project, plugin, eidolon, folder, recovering }) {
+export function prepare({ root, workDir, plugin, eidolon, folder, recovering }) {
   const script = join(import.meta.dirname, 'prepare.py')
   const proof = JSON.parse(eidolon(['python', script, '--check', plugin, folder]))
   const large = proof.dataset === 'amazon_polarity'
-  const table = join(project, 'tickets.csv')
+  const table = join(workDir, 'tickets.csv')
   if (!recovering) copyFileSync(join(folder, 'proposals.csv'), table)
   assert.equal(digest(table), proof.outputDigest)
   const holdout = join(root ?? folder, 'holdout.json')
@@ -27,10 +27,10 @@ export function prepare({ root, project, plugin, eidolon, folder, recovering }) 
   const { gate, holdoutDigest } = JSON.parse(readFileSync(holdout, 'utf8'))
   assert.equal(holdoutDigest, proof.holdoutDigest)
   console.log('Teacher release confirmed', proof.model, proof.rows, proof.disagreements, proof.callDigest.slice(0, 10), proof.state, proof.tasks)
-  if (!recovering) mkdirSync(join(project, 'student'))
+  if (!recovering) mkdirSync(join(workDir, 'student'))
   for (const file of files) {
     const source = join(plugin, 'skills/eidolon-training/student', file)
-    const target = join(project, 'student', file)
+    const target = join(workDir, 'student', file)
     if (!recovering) copyFileSync(source, target)
     assert.equal(digest(source), digest(target))
   }
@@ -56,9 +56,9 @@ export function prepare({ root, project, plugin, eidolon, folder, recovering }) 
  * @param env - isolated copy of an interrupted two-method test and the checked teacher setup.
  * @returns the existing second call identifier. A missing receipt never authorizes another submission.
  */
-export function resume({ root, plugin, eidolon, proposals, projectId }) {
+export function resume({ root, plugin, eidolon, proposals, runDirectory }) {
   const identity = JSON.parse(eidolon(['python', join(plugin, 'train/identity.py')]))
-  const path = run => join(root, 'orders', projectId, run)
+  const path = run => join(root, 'orders', runDirectory, run)
   const raw = name => readFileSync(path(name), 'utf8')
   const read = name => JSON.parse(raw(name))
   const first = read('run-1.json')
@@ -67,7 +67,7 @@ export function resume({ root, plugin, eidolon, proposals, projectId }) {
     const order = read(run + '.json')
     assert(isDeepStrictEqual(order.identity, identity), 'Reconnect to the workspace that submitted the orders')
     assert.equal(order.run, run)
-    assert.equal(order.volume, 'eidolon-train-' + projectId)
+    assert.equal(order.volume, 'eidolon-train-' + runDirectory)
     assert.equal(order.app, order.volume + '-' + run)
     assert.equal(order.artifact, proposal.teacher.artifact)
     assert.equal(order.gpus, 1)

@@ -16,7 +16,7 @@ export function profileFor(home, fixture, recording) {
   mkdirSync(profile, { recursive: true })
   copyFileSync(join(source, 'package.json'), join(profile, 'package.json'))
   cpSync(join(source, 'node_modules'), join(profile, 'node_modules'), { recursive: true })
-  const cwd = join(home, 'project')
+  const cwd = join(home, 'inputs')
   mkdirSync(cwd)
   const calls = join(home, 'calls')
   const step = join(home, 'step.json')
@@ -33,7 +33,7 @@ export function profileFor(home, fixture, recording) {
 }
 
 /**
- * @param transcript - one recorded tool call per user turn with concrete project ids.
+ * @param transcript - one recorded tool call per user turn with ordinary user messages.
  * @returns the input script shared by the recorder and replay client.
  */
 export function recordedTurns(transcript) {

@@ -2,7 +2,46 @@
 import { createHash } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { z } from 'zod'
+import type { EidolonInfra } from '../service.ts'
+import { TrainingError } from './error.ts'
 import { readLocalFile } from './record.ts'
+
+/** @param path - the original order file. @returns whether submitting or deploying may have reached the site. */
+export function hasSubmission(path: string): boolean {
+  return ['.app', '.submitting', '.call'].some(suffix => existsSync(path.replace(/\.json$/u, suffix)))
+}
+
+/** @param infra - the authenticated launcher service.
+ * @param launcher - bundled entry point.
+ * @param path - original approved order checked by the caller.
+ * @param timeout - cancellation deadline for this request.
+ * @param limit - maximum release receipt size.
+ * @returns verified release digest, absent only for a stop before deployment.
+ */
+export async function stopOrder(infra: Pick<EidolonInfra, 'python'>, launcher: string, path: string, timeout: number, limit?: number) {
+  let stopped = false
+  const { exitCode } = await infra.python([launcher, 'stop', path], {
+    signal: AbortSignal.timeout(timeout),
+    onLine(line) {
+      let message: unknown
+      try { message = JSON.parse(line) } catch (_notJson) { return }
+      if (z.object({ stage: z.literal('stopped') }).safeParse(message).success) stopped = true
+    },
+  })
+  if (exitCode !== 0 || !stopped) throw new TrainingError('Missing stop confirmation.', 'INFRA_FAILED')
+  return confirmedRelease(path, limit, false)
+}
+
+/** @param path - original order. @param limit - maximum receipt bytes.
+ * @param requireCall - true when a result requires an admitted call.
+ * @returns release facts after checking all available markers, or no facts before deployment.
+ */
+export function confirmedRelease(path: string, limit: number | undefined, requireCall: boolean): { releaseDigest?: string } {
+  if (!requireCall && !hasSubmission(path)) return {}
+  const digest = limit && releaseDigest(path, limit, requireCall)
+  if (!digest) throw new TrainingError('No verified release receipt. Check the original job before retrying.', 'INFRA_FAILED')
+  return { releaseDigest: digest }
+}
 
 const release = z.object({
   app: z.string().min(1), call: z.string().min(1).nullable(), state: z.literal('STOPPED'), tasks: z.literal(0),

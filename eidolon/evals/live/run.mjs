@@ -4,21 +4,19 @@
  *
  *   export EIDOLON_LIVE_SDK="$(mktemp -d)" EIDOLON_LIVE_INFRA="<connected plugin home>"
  *   DSH_HOME="$EIDOLON_LIVE_SDK" pnpm dsh plugin --profile sdk add "<absolute path to the plugin tgz>"
+ *   node eidolon/evals/live/run.mjs
  *   node eidolon/evals/live/run.mjs --reports --compute
- *   node eidolon/evals/live/run.mjs --projects --reports --compute
- *   node eidolon/evals/live/run.mjs --projects --isolation
- *   node eidolon/evals/live/run.mjs --projects --reports --compute --resume "<closed SDK home>"
- *   node eidolon/evals/live/run.mjs --projects --gpu --compute
- *   node eidolon/evals/live/run.mjs --projects --gpu --compute --llm "<prepared reviews directory>"
- *   node eidolon/evals/live/run.mjs --projects --gpu --compute --llm "<prepared reviews directory>" --delivery run-1
- *   node eidolon/evals/live/run.mjs --projects --compute --llm "<prepared reviews directory>" --resume "<closed SDK home>"
- *   node eidolon/evals/live/run.mjs --projects --resume "<stopped synthetic SDK home>" --compute
+ *   node eidolon/evals/live/run.mjs --isolation
+ *   node eidolon/evals/live/run.mjs --reports --compute --resume "<closed SDK home>"
+ *   node eidolon/evals/live/run.mjs --gpu --compute
+ *   node eidolon/evals/live/run.mjs --gpu --compute --llm "<prepared reviews directory>"
+ *   node eidolon/evals/live/run.mjs --gpu --compute --llm "<prepared reviews directory>" --delivery run-1
+ *   node eidolon/evals/live/run.mjs --compute --llm "<prepared reviews directory>" --resume "<closed SDK home>"
+ *   node eidolon/evals/live/run.mjs --resume "<stopped synthetic SDK home>" --compute
  *   node eidolon/evals/live/run.mjs --lose-receipt --reload --compute
  *   node eidolon/evals/live/run.mjs --cancel --compute
  *
- * --isolation checks concurrent edits and revocation with a second owner, then forks the restored Session.
- * --projects creates two Playground projects across three SDK Sessions, explicitly sends the target on each
- * tool turn, and checks the same published history via a second Session after a real Host restart.
+ * --isolation checks concurrent proposal edits and separate Session histories across a restart.
  * Without --compute the script checks Connect and writes the plan or measures the local constant baseline.
  * --compute answers one DSH confirmation per synthetic order. Reports use two CPU functions per item (120 s each).
  * The two reports must reload with independently checked counts after reconnecting to the same calls.
@@ -38,7 +36,7 @@
  * for read-only access. Only resume your own test after its Host exits. With --llm the first run must already
  * be verified. Follow only the second call and independently reload it. Never approve or start training.
  * With --reports, validate both original calls before following any pending receipt. No new approvals or orders.
- * Expect only stopped apps with zero tasks. Synthetic projects, private orders and volumes remain for inspection.
+ * Expect only stopped apps with zero tasks. Synthetic Sessions, private orders and volumes remain for inspection.
  */
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
@@ -58,25 +56,25 @@ const need = name => {
 }
 const { values: flags } = parseArgs({
   options: {
-    projects: { type: 'boolean' }, isolation: { type: 'boolean' }, compute: { type: 'boolean' }, reports: { type: 'boolean' }, cancel: { type: 'boolean' },
+    isolation: { type: 'boolean' }, compute: { type: 'boolean' }, reports: { type: 'boolean' }, cancel: { type: 'boolean' },
     'lose-receipt': { type: 'boolean' }, reload: { type: 'boolean' }, gpu: { type: 'boolean' }, llm: { type: 'string' },
     delivery: { type: 'string' }, resume: { type: 'string' },
   },
 })
 if (flags.delivery !== undefined) {
-  assert(flags.projects && flags.compute && flags.gpu && flags.llm && flags.resume === undefined
-    && ['run-1', 'run-2'].includes(flags.delivery), 'Use --delivery run-1 or run-2 only with a fresh --projects --compute --gpu --llm test')
+  assert(flags.compute && flags.gpu && flags.llm && flags.resume === undefined
+    && ['run-1', 'run-2'].includes(flags.delivery), 'Use --delivery run-1 or run-2 only with a fresh --compute --gpu --llm test')
 }
-if (flags.isolation) assert(flags.projects && Object.keys(flags).length === 2, 'Use --projects --isolation alone on a fresh SDK home')
+if (flags.isolation) assert(Object.keys(flags).length === 1, 'Use --isolation alone on a fresh SDK home')
 if (flags.llm !== undefined) assert((flags.gpu || flags.resume) && flags.llm, 'Specify --gpu or --resume with the prepared public sample directory')
 assert(!(flags.cancel && flags.reports), 'Choose one scenario')
 const prior = flags.resume === undefined ? undefined : realpathSync(flags.resume)
 if (prior) assert(!flags.gpu && /[/\\]live-[a-zA-Z0-9]{6}$/u.test(prior), 'Choose only --resume with a stopped live test home')
 const resumeReports = Boolean(prior && flags.reports)
-if (resumeReports) assert(flags.compute && flags.projects && !flags.llm, 'Report recovery requires --projects --reports --compute without --llm')
+if (resumeReports) assert(flags.compute && !flags.llm, 'Report recovery requires --reports --compute without --llm')
 const student = flags.gpu || (Boolean(prior) && !resumeReports)
 function checkClosed(home) {
-  const db = join(home, 'data/eidolon/projects.sqlite')
+  const db = join(home, 'data/eidolon/playgrounds.sqlite')
   if (existsSync(db + '.lock')) {
     const pid = Number(readFileSync(db + '.lock', 'utf8').trim())
     assert(Number.isSafeInteger(pid) && pid > 0, 'Cannot identify the SDK writer')
@@ -86,7 +84,7 @@ function checkClosed(home) {
   return digest(readFileSync(db))
 }
 if (student) {
-  assert(flags.compute && flags.projects, 'The GPU case requires --projects --compute')
+  assert(flags.compute, 'The GPU case requires --compute')
   assert(!(flags.reports || flags.cancel || flags.reload || flags['lose-receipt']), 'The GPU case includes its own reload')
 }
 assert(!(flags.cancel || flags.reports) || !(flags.reload || flags['lose-receipt']), 'Choose a classifier or a report scenario')
@@ -115,10 +113,10 @@ cpSync(join(source, 'profiles/sdk'), profile, { recursive: true })
 const plugin = join(profile, 'node_modules/@eidolon-apps/dsh-infra')
 console.log('Isolated SDK home', root)
 env.EIDOLON_LIVE_STEP = join(root, 'step.json')
-if (flags.projects) env.EIDOLON_LIVE_PROJECTS = '1'
+env.EIDOLON_LIVE_PLAYGROUND = '1'
 // The scripted adapter can replay the complete Session but cannot summarize it during compaction.
 if (flags.delivery) env.EIDOLON_LIVE_CONTEXT = process.env.EIDOLON_LIVE_CONTEXT ?? '1000000'
-const project = join(prior ?? root, 'project')
+const workDir = join(prior ?? root, 'workDir')
 const orders = join(root, 'orders')
 const patch = join(root, 'patch.yml')
 const isolated = join(root, 'infra')
@@ -129,13 +127,13 @@ assert(hash === readFileSync(join(connected, 'cli/installed'), 'utf8'), 'The con
 let playground
 if (prior) {
   const { playground: saved, resume } = data(join(prior, 'step.json'))
-  const { sessions, workspaceId, a, b, proposal } = saved ?? resume
+  const { sessions, workspaceId, proposal } = saved ?? resume
   assert.equal(sessions.length, 3)
   for (const id of sessions) assert.match(id, /^session-[a-f0-9]{32}$/u)
-  for (const id of [workspaceId, a, b]) assert.match(id, /^[a-f0-9-]{36}$/u)
+  assert.match(workspaceId, /^[a-f0-9-]{36}$/u)
   assert(isDeepStrictEqual(site, data(join(prior, 'infra/site.json'))), 'Wrong connected site')
-  playground = { sessions, workspaceId, a, b, ...resumeReports && proposal ? { proposal } : {} }
-  const copies = ['data/eidolon/projects.sqlite', 'sessions', 'storages', 'orders']
+  playground = { sessions, workspaceId, ...resumeReports && proposal ? { proposal } : {} }
+  const copies = ['data/eidolon/playgrounds.sqlite', 'sessions', 'storages', 'orders']
   if (!resumeReports) copies.push('holdout.json')
   for (const item of copies) {
     cpSync(join(prior, item), join(root, item), { recursive: true, filter: path => {
@@ -143,9 +141,9 @@ if (prior) {
       return !basename(path).endsWith('.lock')
     } })
   }
-  assert.equal(checkClosed(prior), closedDigest, 'Original project database changed during recovery')
-  assert.equal(checkClosed(root), closedDigest, 'Copied project database differs from the source')
-} else mkdirSync(project)
+  assert.equal(checkClosed(prior), closedDigest, 'Original Playground database changed during recovery')
+  assert.equal(checkClosed(root), closedDigest, 'Copied Playground database differs from the source')
+} else mkdirSync(workDir)
 mkdirSync(join(isolated, 'cli/bin'), { recursive: true })
 copyFileSync(join(connected, 'cli/installed'), join(isolated, 'cli/installed'))
 symlinkSync(cli, join(isolated, 'cli/bin/eidolon'))
@@ -161,7 +159,7 @@ function step(value) {
   writeFileSync(env.EIDOLON_LIVE_STEP, JSON.stringify(value), { mode: 0o600 })
 }
 
-async function projectSession(harness) {
+async function playgroundSession(harness) {
   const sessions = playground
     ? await Promise.all(playground.sessions.map(id => harness.resumeSession(id)))
     : Array.from({ length: 3 }, () => harness.session())
@@ -170,45 +168,39 @@ async function projectSession(harness) {
     const id = randomUUID()
     step({ id, playground: { action, sessions: ids, reviews: Boolean(flags.llm), ...flags.isolation && { isolation: true }, ...playground } })
     const { finalResponse } = await sessions[0].run(id)
-    assert(finalResponse?.trim(), `No reply from project fixture '${action}'. Check the SDK Host diagnostics, project service and SQLite writer lock.`)
+    assert(finalResponse?.trim(), `No reply from Playground fixture '${action}'. Check the SDK Host diagnostics, Playground service and SQLite writer lock.`)
     let reply
     try { reply = JSON.parse(finalResponse) } catch (cause) {
-      throw new Error(`Invalid project fixture reply to '${action}'. Check the SDK Host diagnostics.`, { cause })
+      throw new Error(`Invalid Playground fixture reply to '${action}'. Check the SDK Host diagnostics.`, { cause })
     }
-    assert(!reply.failure, `Project fixture '${action}' failed: ${reply.failure}. Check the SDK Host diagnostics.`)
+    assert(!reply.failure, `Playground fixture '${action}' failed: ${reply.failure}. Check the SDK Host diagnostics.`)
     return reply
   }
   if (!playground) {
-    for (const session of sessions) assert.equal(realpathSync(await session.getWorkingDirectory()), realpathSync(project))
+    for (const session of sessions) assert.equal(realpathSync(await session.getWorkingDirectory()), realpathSync(workDir))
     playground = { sessions: ids, ...await fixture('prepare') }
-    console.log('Created projects A and B with four links across three Sessions')
+    console.log('Created three independent Playgrounds in one Workspace')
     if (flags.isolation) {
       assert.equal(playground.isolation, 'verified')
-      console.log('Checked two independent owners, conflicting saves and moves, retries and revoked access on project C')
+      console.log('Checked two independent owners, conflicting saves and moves, and retries')
     }
   }
   inspect = async () => {
-    const state = await waitFor('stable project revision', async () => {
+    const state = await waitFor('stable training revision', async () => {
       const value = await fixture('read')
       return value.changed ? undefined : value
     }, 30)
-    assert.equal(state.revision, state.history.length + 1, 'Only one link changed A outside the content history')
-    assert(!existsSync(join(project, '.eidolon/project.jsonl')), 'A Playground operation wrote to the C1 folder')
+    assert.equal(state.revision, state.history.length)
     return state
   }
   const current = await inspect()
-  console.log('Verified S2 target A, independent project B and S1 access to A', { revision: current.revision, decisions: current.history.length })
-  if (flags.isolation && current.history.length > 1) {
-    const fork = await fixture('fork')
-    assert(fork.inherited > 0 && fork.version === current.snapshot.project.version)
-    console.log('Checked inherited history, read-only brief and a separate unlinked board after a native fork')
-  }
+  console.log('Verified the second Session and isolated history', { revision: current.revision, decisions: current.history.length })
   return sessions[1]
 }
 
 async function host(test) {
   const harness = new DeepSeekHarness({
-    profile: 'sdk', dshHome: root, cwd: project, processCwd: project, patches: [patch], env,
+    profile: 'sdk', dshHome: root, cwd: workDir, processCwd: workDir, patches: [patch], env,
     provider: 'eidolon-live', model: 'script', approvalRequests: true, initializeTimeoutMs: 120_000, shutdownTimeoutMs: 15_000,
   })
   let permission
@@ -226,7 +218,7 @@ async function host(test) {
         assert(flags.delivery && flags.delivery === permission.args.run && typeof permission.approve === 'function')
         assert.equal(params.sessionId, playground.sessions[1])
         assert.equal(params.callId, permission.id)
-        assert(reason.includes(playground.a + ' · r' + permission.args.projectRevision + '. '))
+        assert(reason.includes(playground.sessions[1] + ' · r'))
         permission.approve(reason)
         required = []
       } else if (student) {
@@ -238,25 +230,20 @@ async function host(test) {
             method.memory_gib + ' GiB', minutes + ' minutes', method.summary, account.workspace]
         if (flags.llm && permission.tool === 'train_review') required.push(teacher.inputSource, method.summary)
       }
-      if (flags.projects) required.push(playground.a)
+      required.push(playground.sessions[1])
       assert(required.every(value => reason.includes(value)), 'The approval differs from the requested test')
       permission = undefined
       console.log('Approved once', params.toolName)
       return { outcome: 'allowed-once' }
     })
-    const session = flags.projects ? await projectSession(harness) : harness.session()
+    const session = await playgroundSession(harness)
     await test(async (tool, args = {}, approve = false) => {
       if (resumeReports) {
         assert(!approve && tool === 'train_report' && ['read', 'follow'].includes(args.action)
           && args.version === 1 && ['policy', 'handover'].includes(args.id), 'Recovery can only read or follow original report items')
       } else if (prior) assert(!approve && ['train_status', 'train_verify'].includes(tool), 'Recovery cannot submit work')
       const id = randomUUID()
-      let prompt = id
-      if (flags.projects && tool !== 'job_kill') {
-        const { revision } = await inspect()
-        args = { ...args, projectId: playground.a, projectRevision: revision }
-        prompt += ` projectId=${playground.a} projectRevision=${revision}`
-      }
+      const prompt = id
       permission = approve ? { tool, args, id, approve } : undefined
       step({ tool, args, id, prompt, resume: playground })
       const result = await session.run(prompt)
@@ -268,7 +255,7 @@ async function host(test) {
       if (tool === 'job_kill') return answer.content[0].text
       return JSON.parse(answer.content[0].text)
     })
-    if (flags.projects) await inspect()
+    await inspect()
   } finally {
     await harness.close()
   }
@@ -285,21 +272,20 @@ async function waitFor(task, read, seconds = 300) {
 }
 
 const gpuProfile = flags.llm ? llm : gpu
-const reviews = flags.llm ? llm.prepare({ root, project, plugin, eidolon, folder: flags.llm, recovering: Boolean(prior) }) : undefined
+const reviews = flags.llm ? llm.prepare({ root, workDir, plugin, eidolon, folder: flags.llm, recovering: Boolean(prior) }) : undefined
 const proposals = reviews?.proposals ?? []
-if (flags.gpu && !reviews) proposals.push(gpu.prepare({ root, project, plugin, eidolon }))
+if (flags.gpu && !reviews) proposals.push(gpu.prepare({ root, workDir, plugin, eidolon }))
 if (!student && !flags.reports) proposals.push(undefined)
 if (!student && !resumeReports) {
   const rows = Array.from({ length: 200 }, (_, i) => i % 2 === 0 ? `printer jam ticket ${i},hardware` : `password reset request ${i},account`)
-  writeFileSync(join(project, 'tickets.csv'), ['text,label', ...rows, ''].join('\n'))
+  writeFileSync(join(workDir, 'tickets.csv'), ['text,label', ...rows, ''].join('\n'))
 }
-const record = () => readFileSync(join(project, '.eidolon/project.jsonl'), 'utf8').trim().split('\n').map(JSON.parse)
-const orderFile = (id, suffix) => join(orders, flags.projects ? playground.a : record()[0].id, id + suffix)
+const runDirectory = () => digest(playground.sessions[1]).slice(0, 32)
+const orderFile = (id, suffix) => join(orders, runDirectory(), id + suffix)
 
 const terminal = item => ['done', 'failed', 'stopped'].includes(item?.status) ? item : undefined
 async function finalRun(id) {
-  if (flags.projects) return terminal((await inspect()).snapshot.runs.find(run => run.id === id))
-  return record().find(e => e.kind === 'end' && e.id === id)
+  return terminal((await inspect()).snapshot.runs.find(run => run.id === id))
 }
 
 for (const [index, proposal] of proposals.entries()) {
@@ -308,7 +294,7 @@ for (const [index, proposal] of proposals.entries()) {
   let original
   if (prior && flags.llm) {
     if (index === 0) continue
-    original = llm.resume({ root, plugin, eidolon, proposals, projectId: playground.a })
+    original = llm.resume({ root, plugin, eidolon, proposals, runDirectory: runDirectory() })
     console.log('Resuming second call only', digest(original).slice(0, 10))
   } else if (prior) {
     const order = data(orderFile('run-1', '.json'))
@@ -316,7 +302,7 @@ for (const [index, proposal] of proposals.entries()) {
     assert(isDeepStrictEqual(order.identity, identity), 'Reconnect to the workspace that submitted this order')
     assert.equal(order.run, 'run-1')
     assert.equal(order.gpus, 1)
-    assert.equal(order.volume, 'eidolon-train-' + playground.a)
+    assert.equal(order.volume, 'eidolon-train-' + runDirectory())
     assert.equal(order.artifact, 'weights.json')
     for (const file of ['fields.py', 'predict.py', 'requirements.txt', 'train.py']) {
       assert(order.code[file] === readFileSync(join(import.meta.dirname, 'gpu/student', file), 'utf8'), 'Unexpected student code')
@@ -360,7 +346,7 @@ for (const [index, proposal] of proposals.entries()) {
     console.log('Self-test baseline', baseline.main)
     if (!flags.compute) return
     if (flags.cancel) {
-      const path = join(project, 'text-classify-small/train.py')
+      const path = join(workDir, 'text-classify-small/train.py')
       writeFileSync(path, 'import time\ntime.sleep(45)\n' + readFileSync(path, 'utf8'))
       for (const action of ['train_stop', 'job_kill']) {
         const { version } = await call('train_brief', { minutes: 2, method: { summary: 'Synthetic cancellation test via ' + action } })
@@ -387,7 +373,7 @@ for (const [index, proposal] of proposals.entries()) {
     console.log('Call received', digest(original).slice(0, 10))
   })
   if (original && flags['lose-receipt']) {
-    assert(flags.projects ? !existsSync(orderFile(runId, '.result.json')) : !record().some(e => e.kind === 'end'), 'Run finished before disconnection')
+    assert(!existsSync(orderFile(runId, '.result.json')), 'Run finished before disconnection')
     renameSync(orderFile(runId, '.call'), orderFile(runId, '.saved'))
   }
   if (original) await host(async call => {
@@ -424,13 +410,10 @@ for (const [index, proposal] of proposals.entries()) {
     }, student ? 2400 : 300)
     assert.equal(end.status, 'done')
     assert(original === readFileSync(orderFile(runId, '.call'), 'utf8'))
-    if (flags.projects) {
+    {
       const { snapshot, history } = await inspect()
       assert.equal(snapshot.runs.length, version)
-      assert.equal(history.length, student ? version * 7 : 6, 'Expected project, brief, optional review, baseline, order, site acknowledgement and result')
-    } else {
-      assert.equal(record().filter(e => e.kind === 'run').length, 1)
-      assert.equal(record().filter(e => e.kind === 'submitted').length, 1)
+      assert.equal(history.length, student ? version * 7 - 1 : 5, 'Expected brief, optional review, baseline, order, site acknowledgement and result')
     }
     released(runId)
     const { detail } = await call('train_status', { run: runId })
@@ -451,7 +434,7 @@ for (const [index, proposal] of proposals.entries()) {
     await host(async call => {
       await call('train_verify', { run: runId })
       const { snapshot, history } = await inspect()
-      assert.equal(history.length, 7 * version + 1)
+      assert.equal(history.length, 7 * version)
       const { review, evaluation } = snapshot.learning
       assert.equal(review.decision, 'accept')
       assert.equal(evaluation.run, runId)
@@ -506,9 +489,9 @@ if (flags.reports) {
   const submitted = new Map()
   const receipts = new Map()
   if (resumeReports) {
-    const file = join(project, 'refunds.csv')
+    const file = join(workDir, 'refunds.csv')
     assert(realpathSync(file) === file && digest(readFileSync(file)) === digest(csv), 'Expected the original synthetic report input')
-  } else writeFileSync(join(project, 'refunds.csv'), csv)
+  } else writeFileSync(join(workDir, 'refunds.csv'), csv)
   if (!resumeReports) await host(async call => {
     const proposal = await call('train_plan', {
       revision: 0, goal: '分别核对合成工单的政策和转人工记录，只评测，不训练。',
@@ -543,7 +526,7 @@ if (flags.reports) {
         const { run } = item
         assert.match(run, /^report-[a-f0-9-]{36}$/u)
         const order = data(orderFile(run, '.json'))
-        assert(order.kind === 'report' && order.run === run && order.gpus === 0 && order.volume === 'eidolon-reports-' + playground.a)
+        assert(order.kind === 'report' && order.run === run && order.gpus === 0 && order.volume === 'eidolon-reports-' + runDirectory())
         assert(isDeepStrictEqual(order.identity, identity), 'Reconnect to the workspace that submitted both reports')
         assert(order.current === current && order.answer === answer && isDeepStrictEqual(order.input, ['ticket']))
         assert(order.files.length === 1 && order.files[0].digest === digest(csv), 'Incorrect report input')
@@ -563,8 +546,7 @@ if (flags.reports) {
     }
     for (const [id, run] of submitted) {
       const end = await waitFor(id + ' report', async () => {
-        if (flags.projects) return terminal((await inspect()).snapshot.plan.items.find(item => item.id === id && item.run === run))
-        return record().find(e => e.kind === 'report-end' && e.run === run)?.outcome
+        return terminal((await inspect()).snapshot.plan.items.find(item => item.id === id && item.run === run))
       }, 180)
       released(run)
       if (resumeReports) {
@@ -586,9 +568,9 @@ if (flags.reports) {
       assert.equal(reloaded, true)
       console.log(id, { rows, kept, duplicates, conflicts, missing, wrong, correct, compared, reloaded, digest: item.report.digest })
     }
-    if (flags.projects) {
+    {
       const { history, snapshot } = await inspect()
-      assert.equal(history.length, 6, 'Expected project, plan, two orders and two receipts')
+      assert.equal(history.length, 5, 'Expected plan, two orders and two receipts')
       assert.equal(snapshot.state, 'empty', 'No classifier was trained')
       assert.equal(snapshot.plan.items.length, 2)
       assert.equal(new Set(snapshot.plan.items.map(item => item.run)).size, 2)
@@ -596,18 +578,15 @@ if (flags.reports) {
         assert.equal(receipts.size, 0)
         assert.equal(checkClosed(prior), closedDigest, 'The original database changed during recovery')
       }
-      console.log('Verified two independent report versions and an unchanged project B')
-    } else {
-      assert.equal(record().filter(e => e.kind === 'report').length, 2)
-      assert(!record().some(e => e.kind === 'run'))
+      console.log('Verified two independent report versions and an empty third Session')
     }
   })
 }
 
-if (flags.projects && !flags.compute) await host(async () => {
+if (!flags.compute) await host(async () => {
   const { history, snapshot } = await inspect()
-  assert.equal(history.length, flags.reports ? 2 : 3)
+  assert.equal(history.length, flags.reports ? 1 : 2)
   if (flags.reports) assert.equal(snapshot.plan.items.length, 2)
-  else assert.equal(snapshot.project.version, 1)
-  console.log('Reopened published project without compute')
+  else assert.equal(snapshot.record.version, 1)
+  console.log('Reopened Session without compute')
 })

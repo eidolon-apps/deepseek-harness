@@ -112,6 +112,21 @@ def test_hosted_account_commands_point_to_their_replacement(folder, command):
     assert "use " in result.stderr
 
 
+def test_indirect_run_stops_before_loading_the_job_or_signing_in(folder, monkeypatch):
+    write(folder, server_url="https://api.example.invalid")
+    monkeypatch.setenv("DSH_SHELL", "1")
+    monkeypatch.delenv("DSH_EIDOLON_RUN", raising=False)
+    result = run(folder, "run", "--detach", "job.py")
+    assert result.returncode == 2
+    assert "no job submitted" in result.stderr
+    assert run(folder, "run", "--help").returncode == 0
+    assert run(folder, "auth", "status").returncode == 0
+    monkeypatch.setenv("DSH_EIDOLON_RUN", "1")
+    reviewed = run(folder, "run", "--detach", "job.py")
+    assert reviewed.returncode == 3
+    assert "not signed in" in reviewed.stderr
+
+
 def test_without_an_account_status_is_signed_out_and_sign_out_is_harmless(folder):
     write(folder, server_url="https://api.example.invalid")
     status = run(folder, "auth", "status")

@@ -7,19 +7,17 @@ import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
 import type {} from '@eidolon-apps/dsh-infra/remote'
 import { artifactMention, type ArtifactOccurrence } from '../shared/artifacts.ts'
-import type { EidolonTrainingErrorRow, EidolonTrainingErrors, EidolonTrainingErrorsInput, EidolonTrainingTarget, PlaygroundProject } from '../shared/training.ts'
-import { isProjectId, parseProjectTarget } from '../shared/project-target.ts'
+import type { EidolonTrainingErrorRow, EidolonTrainingErrors, EidolonTrainingErrorsInput, EidolonTrainingTarget, TrainingHead } from '../shared/training.ts'
 import { errorChip, excerptDraft, PAGE_SIZE, verifySelection } from './ErrorReference.ts'
 import { NS } from './locales.ts'
 import { currentBinding, showConversation } from './binding.ts'
-import { writable } from './projects.ts'
-import { readTarget, targetKey } from './target.ts'
+import { isCommitId, readTarget, targetKey } from './target.ts'
 
 export type RunTarget = EidolonTrainingTarget & { readonly runId: string; readonly commitId?: string }
 /** The panel has already checked the version against the owner-visible board. */
-export interface ErrorOrigin { occurrence: ArtifactOccurrence; project: PlaygroundProject; kind: 'evaluation' | 'run'; runEnd?: string; row?: MarkedRow }
+export interface ErrorOrigin { occurrence: ArtifactOccurrence; record: TrainingHead; kind: 'evaluation' | 'run'; runEnd?: string; row?: MarkedRow }
 export type DraftResult = 'added' | 'duplicate' | 'blocked' | 'mismatch' | 'forbidden' | 'failed' | 'errorsFailed'
-  | 'errorDuplicate' | 'excerptUnavailable' | 'quoteOnly' | 'feedbackNeedsProject' | 'feedbackOtherProject' | 'targetExpired'
+  | 'errorDuplicate' | 'excerptUnavailable' | 'quoteOnly'
 /** Stable page position carried in a reference without copying any source material. */
 export interface MarkedRow { readonly row: number; readonly offset: number }
 export interface FeedbackDraft {
@@ -43,20 +41,20 @@ const PREFIX = 'dsh-resource://eidolon-training-errors/session/'
 
 /** @returns the address of an explicitly opened page, without row text, labels or user feedback. */
 export function errorsAddress(sessionId: SessionId, target: RunTarget, offset: number): string {
-  return PREFIX + encodeURIComponent(sessionId) + '/' + targetKey(target) + '/' + offset + (target.commitId ? '/' + target.commitId : '')
+  return PREFIX + encodeURIComponent(sessionId) + '/' + target.version + '/' + target.runId + '/' + offset + (target.commitId ? '/' + target.commitId : '')
 }
 
 function parsePage(address: string): EidolonTrainingErrorsInput | undefined {
   if (!address.startsWith(PREFIX)) return
-  const [session, projectId, version, runId, position, commitId, extra] = address.slice(PREFIX.length).split('/')
+  const [session, version, runId, position, commitId, extra] = address.slice(PREFIX.length).split('/')
   if (!session || !position || extra !== undefined || !/^(?:0|[1-9]\d*)$/u.test(position)) return
   const offset = Number(position)
-  const target = readTarget({ projectId, version: Number(version), runId })
-  if (commitId !== undefined && (!isProjectId(commitId) || !projectId || !isProjectId(projectId))) return
-  if (!target?.runId || !Number.isSafeInteger(offset)) return
+  if (commitId !== undefined && !isCommitId(commitId)) return
   try {
     const sessionId = decodeURIComponent(session) as SessionId
-    return { sessionId, ...target, runId: target.runId, offset, ...commitId && { commitId } }
+    const target = readTarget({ ownerId: sessionId, version: Number(version), runId })
+    if (!target?.runId || !Number.isSafeInteger(offset)) return
+    return { sessionId, version: target.version, runId: target.runId, offset, ...commitId && { commitId } }
   } catch (_invalidEncoding) {
     return
   }
@@ -110,16 +108,14 @@ export class ErrorPages implements ResourceProvider<'eidolon-training-errors'> {
 }
 
 /**
- * Recheck the same Host, Session generation, project and displayed page immediately before a local append.
+ * Recheck the same Host, Session generation, record and displayed page immediately before a local append.
  * The draft command works without a mounted editor, imports any saved draft and preserves references.
  * @param ctx - client registration scope.
  * @param sessionId - Session that owns the draft.
  * @param connection - active Host generation.
- * @param defaultTarget - live selection for an unmarked draft, when the composer supports automatic selection.
  * @returns an action specific to this tab's Session, with no sending capability.
  */
-export function feedbackFor(ctx: Context, sessionId: SessionId, connection: ConnectionGenerationState,
-  defaultTarget?: () => PlaygroundProject | undefined): AppendFeedback {
+export function feedbackFor(ctx: Context, sessionId: SessionId, connection: ConnectionGenerationState): AppendFeedback {
   return async ({ target, offset, recordAddress, selected, prompt, origin, examples }) => {
     try {
       const generation = connection.getSnapshot()
@@ -128,17 +124,12 @@ export function feedbackFor(ctx: Context, sessionId: SessionId, connection: Conn
       if (!generation || !binding || !input || !prompt.trim() || !selected.length) return 'blocked'
       const editor = input.for(binding.ctx)
       const { draft, draftRev } = editor.state.getSnapshot()
-      const marker = parseProjectTarget(draft)
-      if (marker === null || parseProjectTarget(prompt) !== undefined) return 'feedbackOtherProject'
-      const project = marker ? { projectId: marker.id, revision: marker.revision } : defaultTarget?.()
-      if (!origin && !project && isProjectId(target.projectId)) return 'feedbackNeedsProject'
-      if (!origin && project && project.projectId !== target.projectId) return 'feedbackOtherProject'
-      if (project && !writable(ctx, sessionId, project)) return 'targetExpired'
+      if (target.ownerId !== sessionId) return 'mismatch'
       if (origin) {
         const { occurrence, kind } = origin
         if ((origin.runEnd ?? occurrence.commitId) !== target.commitId || (kind === 'evaluation' ? !!occurrence.assessment : !origin.runEnd)
           || !occurrence.kinds.includes(kind)
-          || origin.project.projectId !== target.projectId || targetKey(occurrence.target) !== targetKey(target)
+          || origin.record.ownerId !== target.ownerId || targetKey(occurrence.target) !== targetKey(target)
           || selected.length > PAGE_SIZE || new Set(selected.map(item => item.row)).size !== selected.length) return 'mismatch'
         if (artifactMention(draft) || artifactMention(prompt)) return 'errorDuplicate'
       }
@@ -151,11 +142,10 @@ export function feedbackFor(ctx: Context, sessionId: SessionId, connection: Conn
       const machine = host.getSnapshot()
       const current = () => connection.getSnapshot()?.id === generation.id && currentBinding(ctx, sessionId) === binding
         && page.getSnapshot() === held && held.status === 'live' && record.getSnapshot().status === 'live'
-        && cwd.getSnapshot() === directory && host.getSnapshot() === machine && (!origin || writable(ctx, sessionId, origin.project))
+        && cwd.getSnapshot() === directory && host.getSnapshot() === machine
         && binding.ctx.get('conversation')?.input === input
         && editor.state.getSnapshot().draftRev === draftRev && editor.state.getSnapshot().phase === 'plain'
-        && (!!marker || defaultTarget?.()?.projectId === project?.projectId)
-        && editor.canInsertReferences() && (!project || writable(ctx, sessionId, project))
+        && editor.canInsertReferences()
       const verified = await verifySelection(ctx, sessionId, target, selected, current)
       if (typeof verified === 'string') return verified
       if (!current()) return 'blocked'
@@ -163,7 +153,7 @@ export function feedbackFor(ctx: Context, sessionId: SessionId, connection: Conn
         const t = ctx.locale.bind(NS)
         const { kind } = origin
         const preview = errorChip(t, origin.occurrence, selected, examples && verified, kind)
-        if (parseProjectTarget(preview.ref) !== undefined || !artifactMention(preview.ref)
+        if (!artifactMention(preview.ref)
           || preview.ref !== errorChip(t, origin.occurrence, selected, examples, kind).ref) return 'mismatch'
         const source = kind === 'evaluation' ? origin.occurrence.commitId : origin.runEnd!
         const chip = examples ? await excerptDraft(sessionId, source, preview,

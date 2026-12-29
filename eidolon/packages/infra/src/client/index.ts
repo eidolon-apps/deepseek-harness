@@ -5,17 +5,24 @@ import type {} from '@deepseek-ai/dsh-api-remotes/client'
 import type {} from '@deepseek-ai/dsh-plugin-manager/types'
 import type { ConnectionHandle } from '@deepseek-ai/dsh-client-connection/client'
 import type {} from '@deepseek-ai/dsh-client-locale/client'
-import { IconGaugeOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { SessionId } from '@deepseek-ai/dsh-session/types'
+import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
+import { IconThinkOutlineRegular, IconLayersOutlineRegular, isMobileDevice } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
 import trainingRemote from '@eidolon-apps/dsh-infra/remote'
+import { assetActions, assetProvider, assetSource } from './Assets.tsx'
 import { errorSource } from './ErrorReference.ts'
 import { ErrorPages, feedbackFor } from './feedback.ts'
 import { draftFor } from './draft.ts'
 import { ExplorationDrafts } from './exploration-draft.ts'
-import { ProjectDefaults } from './defaults.ts'
-import { TrainingHero, type HeroActions } from './Playground.tsx'
-import { TrainingAction, trainingTurn, type TrainingActionInjected } from './TrainingAction.tsx'
+import { currentBinding } from './binding.ts'
+import {
+  HomeFrame, HomeOptions, ComposerOverlay, PlaygroundButton,
+  type ComposerCommand, type ExploreActions, type OverlayActions, type PlaygroundNavigation,
+} from './Playground.tsx'
+import type { EvidenceTarget } from './target.ts'
+import { trainingTurn } from './training-turn.ts'
 import { ArtifactAction, artifactAction, type ArtifactActionInjected } from './ArtifactAction.tsx'
 import { RESULT_NODE } from './artifact-navigation.ts'
 import { referenceRule, SENT, SentArtifact, type SentArtifactInjected } from './SentArtifact.tsx'
@@ -24,10 +31,20 @@ import { ProposalSuggestion, REVISION_NODE, revisionAction, type RevisionActions
 import { proposalSource } from './ProposalReference.ts'
 import { TrainingTab, TrainingTitle, type TrainingInjected } from './TrainingTab.tsx'
 import { en, NS, zh } from './locales.ts'
-import { projectRule, projectSource, SentProject, SOURCE } from './ProjectReference.tsx'
-import { ProjectDock } from './ProjectDock.tsx'
-import { ProjectDirectory, ProjectHistory, ReviewSamples, projectsFor } from './projects.ts'
+import { stateAddress, TrainingFeed, HistoryReader, ReviewSamples } from './training-state.ts'
 import { TrainingResources } from './resource.ts'
+
+// Optional command service, also used by the built-in file picker.
+interface CommandRegistry {
+  register(entry: {
+    name: string
+    label(): string
+    description?(): string
+    icon: typeof IconThinkOutlineRegular
+    available(session: { sessionId: SessionId }): boolean
+    ui: { kind: 'action'; run(session: { sessionId: SessionId }): void }
+  }): () => void
+}
 
 const ID = '@eidolon-apps/dsh-infra'
 const KIND = 'eidolon-training'
@@ -80,7 +97,7 @@ function followTraining(ctx: Context): void {
       return
     }
     ui ??= ctx.inject([
-      'remote', 'remote:eidolonTraining', 'remote:eidolonBoard', 'resources', 'slots', 'locale', 'uiSession', 'sessions', 'sidebarRightTabs', 'sidebarRight', 'uiWorkspace', 'inputTriggers', 'uiConversation',
+      'remote', 'remote:eidolonTraining', 'remote:eidolonBoard', 'resources', 'slots', 'locale', 'uiSession', 'sessions', 'sidebarRightTabs', 'sidebarRight', 'inputTriggers', 'uiConversation',
     ], scope => { register(scope, connection) })
   }
   const refresh = () => { void check().catch((error: unknown) => { ctx.logger.warn(error) }) }
@@ -93,15 +110,18 @@ function followTraining(ctx: Context): void {
 }
 
 function register(ctx: Context, connection: ConnectionHandle): void {
+  const command = createSnapshotStore<ComposerCommand | undefined>(undefined)
+  const chooseAsset = (sessionId: SessionId) => {
+    if (currentBinding(ctx, sessionId)) command.set({ sessionId, action: 'assets' })
+  }
   const board = registerCanvas(ctx, connection)
   const source = new TrainingResources(ctx.remote.eidolonTraining, connection.generation)
-  const defaults = new ProjectDefaults(ctx, connection.generation)
   const exploration = new ExplorationDrafts(ctx, connection.generation)
-  ctx.effect(() => defaults.register(), 'eidolon: single linked project')
-  const directory = new ProjectDirectory(ctx.remote.eidolonTraining, connection.generation)
-  ctx.effect(() => ctx.resources.register(directory), 'eidolon: project directory')
-  ctx.effect(() => ctx.resources.register(new ProjectHistory(ctx.remote.eidolonTraining)), 'eidolon: project history')
+  const directory = new TrainingFeed(ctx.remote.eidolonTraining, connection.generation)
+  ctx.effect(() => ctx.resources.register(directory), 'eidolon: record directory')
+  ctx.effect(() => ctx.resources.register(new HistoryReader(ctx.remote.eidolonTraining)), 'eidolon: record history')
   ctx.effect(() => ctx.resources.register(new ReviewSamples(ctx.remote.eidolonTraining)), 'eidolon: training review examples')
+  ctx.effect(() => ctx.resources.register(assetProvider(ctx)), 'eidolon: reusable assets')
   const pages = new ErrorPages(ctx.remote.eidolonTraining)
   ctx.effect(() => ctx.resources.register(pages), 'eidolon: self-test errors')
   ctx.effect(() => ctx.resources.register(source), 'eidolon: training snapshots')
@@ -111,19 +131,20 @@ function register(ctx: Context, connection: ConnectionHandle): void {
   const title = () => t('title')
   ctx.effect(() => ctx.sidebarRightTabs.register({
     id: ID, kind: KIND, title,
-    guide: [{ id: KIND, order: 50, title, description: () => t('description'), icon: IconGaugeOutlineRegular }],
+    guide: [{ id: KIND, order: 50, title, description: () => t('description'), icon: IconThinkOutlineRegular }],
   }), 'eidolon: training tab')
   ctx.effect(() => ctx.slots.inject('sidebar.right.pane.tab', () => ctx.slots.register({
     name: 'sidebar.right.pane.tab', key: ID, locale: NS,
     inject: (sessionId): TrainingInjected => ({
-      ...projectsFor(ctx, sessionId, directory),
+      chooseAsset: () => { chooseAsset(sessionId) },
+      ...assetActions(ctx, sessionId),
+      refreshTraining: () => { directory.refresh(sessionId) },
       ...canvasFor(ctx, sessionId, connection, board),
       refresh: address => { source.refresh(address) },
       retryPage: address => { pages.retry(address) },
-      autoTarget: defaults.available,
-      appendFeedback: feedbackFor(ctx, sessionId, connection.generation, () => defaults.target(sessionId)),
+      appendFeedback: feedbackFor(ctx, sessionId, connection.generation),
       beginExploration: () => exploration.open(sessionId),
-      prepareDraft: draftFor(ctx, sessionId, connection.generation, () => defaults.target(sessionId)),
+      prepareDraft: draftFor(ctx, sessionId, connection.generation),
     }),
   }, TrainingTab)), 'eidolon: training workspace')
   ctx.effect(() => ctx.slots.inject('sidebar.right.pane.tab.title', () => ctx.slots.register({
@@ -131,8 +152,11 @@ function register(ctx: Context, connection: ConnectionHandle): void {
   }, TrainingTitle)), 'eidolon: training title')
   ctx.inject(['uiConversation', 'sidebarRight', 'slots'], scope => {
     const sidebar = scope.sidebarRight
+    const evidence = (sessionId: SessionId) => (target: EvidenceTarget) => {
+      if (currentBinding(scope, sessionId)) sidebar.openTab(KIND, { params: { sessionId, evidence: target } })
+    }
+    scope.effect(() => scope.inputTriggers.registerSource(assetSource(scope, connection.generation)), 'eidolon: asset references')
     scope.effect(() => scope.inputTriggers.registerSource(errorSource(scope, connection.generation)), 'eidolon: self-test reference serializer')
-    scope.effect(() => scope.inputTriggers.registerSource(projectSource(scope, connection.generation)), 'eidolon: project reference serializer')
     scope.effect(() => scope.inputTriggers.registerSource(proposalSource(scope, connection.generation)), 'eidolon: proposal reference serializer')
     scope.effect(() => scope.uiConversation.events.register(revisionAction), 'eidolon: suggested revisions')
     scope.effect(() => scope.slots.inject('conversation.chat.node', () => scope.slots.register({
@@ -146,48 +170,72 @@ function register(ctx: Context, connection: ConnectionHandle): void {
     scope.effect(() => scope.slots.inject('conversation.user.text.node', () => scope.slots.register({
       name: 'conversation.user.text.node', key: SENT, locale: NS,
       inject: (sessionId): SentArtifactInjected => ({
+        openEvidence: evidence(sessionId),
         openArtifact: (record, kind, error) => { openArtifact(scope, sessionId, record, kind, error) },
         openProposal: (version, citation) => { openProposal(scope, sessionId, version, citation) },
       }),
     }, SentArtifact)), 'eidolon: sent board reference controls')
-    scope.effect(() => scope.uiConversation.userText.register(projectRule), 'eidolon: project references in sent messages')
-    scope.effect(() => scope.slots.inject('conversation.user.text.node', () => scope.slots.register({
-      name: 'conversation.user.text.node', key: SOURCE, locale: NS,
-    }, SentProject)), 'eidolon: sent project chip')
-    scope.effect(() => scope.slots.inject('conversation.input.dock', () => scope.slots.register({
-      name: 'conversation.input.dock', id: ID, locale: NS,
-      inject: sessionId => ({ prepareDraft: draftFor(scope, sessionId, connection.generation), ...defaults.dock(sessionId) }),
-    }, ProjectDock)), 'eidolon: draft project target')
+    const inputs = (sessionId: SessionId): ExploreActions => ({
+      beginExploration: () => exploration.open(sessionId),
+      prepareDraft: draftFor(scope, sessionId, connection.generation),
+    })
+    const open = (sessionId: SessionId) => {
+      if (!currentBinding(scope, sessionId)) return
+      source.refreshFromChat(sessionId)
+      sidebar.openTab(KIND)
+    }
+    scope.effect(() => sidebar.mounted.subscribe(() => { command.set(undefined) }), 'eidolon: clear pending composer actions')
+    scope.inject(['commandUi'], client => {
+      const registry = client.get('commandUi') as CommandRegistry
+      const available = ({ sessionId }: { sessionId: SessionId }) => {
+        if (!currentBinding(scope, sessionId)) return false
+        const { status, value } = scope.resources.source(stateAddress(sessionId)).getSnapshot()
+        return status === 'live' && !!value && typeof value === 'object' && 'canTrain' in value && value.canTrain === true
+      }
+      client.effect(() => registry.register({
+        name: 'reuse', label: () => t('reuse'), description: () => t('reuseDescription'),
+        icon: IconLayersOutlineRegular,
+        available: session => available(session) && !scope.sessions.binding(session.sessionId)?.session.getSnapshot().blank,
+        ui: { kind: 'action', run: ({ sessionId }) => { chooseAsset(sessionId) } },
+      }), 'eidolon: reference a dataset, model or evaluation')
+      client.effect(() => registry.register({
+        name: 'explore', label: () => t('exploreTitle'), icon: IconThinkOutlineRegular,
+        available: session => available(session) && !scope.sessions.binding(session.sessionId)?.session.getSnapshot().blank,
+        ui: { kind: 'action', run: ({ sessionId }) => { command.set({ sessionId, action: 'explore' }) } },
+      }), 'eidolon: explore during a conversation')
+    })
+    scope.effect(() => scope.slots.inject('conversation.hero.frame', () => scope.slots.register({
+      name: 'conversation.hero.frame', id: ID,
+    }, HomeFrame)), 'eidolon: use the sidebar for workspace navigation')
     scope.effect(() => scope.slots.inject('conversation.hero.options', () => scope.slots.register({
       name: 'conversation.hero.options', id: ID, locale: NS,
-      inject: (sessionId): HeroActions => ({
-        beginExploration: () => exploration.open(sessionId),
-        prepareDraft: draftFor(scope, sessionId, connection.generation),
-        openWorkspace: () => {
-          if (sidebar.mounted.getSnapshot() !== sessionId) return
-          source.refreshFromChat(sessionId)
-          sidebar.openTab(KIND)
+      inject: (sessionId): ExploreActions & PlaygroundNavigation => ({
+        ...inputs(sessionId), openPlayground: () => { open(sessionId) }, chooseAsset: () => { chooseAsset(sessionId) },
+      }),
+    }, HomeOptions)), 'eidolon: explore from the main composer')
+    scope.effect(() => scope.slots.inject('conversation.session.header.utilities', () => scope.slots.register({
+      name: 'conversation.session.header.utilities', id: ID, locale: NS,
+      inject: (sessionId): Pick<PlaygroundNavigation, 'openPlayground'> => ({ openPlayground: () => { open(sessionId) } }),
+    }, PlaygroundButton)), 'eidolon: reopen Playground')
+    scope.effect(() => scope.slots.inject('conversation.input.overlay', () => scope.slots.register({
+      name: 'conversation.input.overlay', id: ID, locale: NS,
+      inject: (sessionId): OverlayActions => ({
+        ...inputs(sessionId), ...assetActions(scope, sessionId),
+        hooks: { trainingCommand: command },
+        dismiss: request => { if (request === command.getSnapshot()) command.set(undefined) },
+        revealFirstResult: () => {
+          if (!sidebar.isExpanded() && !isMobileDevice() && window.matchMedia('(min-width: 768px)').matches) open(sessionId)
         },
       }),
-    }, TrainingHero)), 'eidolon: training and evaluation starters')
+    }, ComposerOverlay)), 'eidolon: draft dialogs and first publication')
     scope.effect(() => scope.uiConversation.events.register(trainingTurn), 'eidolon: successful training calls')
     scope.effect(() => scope.uiConversation.events.register(artifactAction), 'eidolon: published tool results')
     scope.effect(() => scope.slots.inject('conversation.chat.node', () => scope.slots.register({
       name: 'conversation.chat.node', key: RESULT_NODE, locale: NS,
       inject: (sessionId): ArtifactActionInjected => ({
+        openEvidence: evidence(sessionId),
         openArtifact: (record, kind) => { openArtifact(scope, sessionId, record, kind) },
       }),
     }, ArtifactAction)), 'eidolon: open results at their original Chat positions')
-    scope.effect(() => scope.slots.inject('conversation.chat.turnTail', () => scope.slots.register({
-      name: 'conversation.chat.turnTail', id: ID, locale: NS,
-      inject: (sessionId): TrainingActionInjected => ({
-        openTraining: training => {
-          if (sidebar.mounted.getSnapshot() !== sessionId) return
-          source.refreshFromChat(sessionId, training)
-          if (training) sidebar.openTab(KIND, { params: { sessionId, training } })
-          else sidebar.openTab(KIND)
-        },
-      }),
-    }, TrainingAction)), 'eidolon: open training from chat')
   })
 }

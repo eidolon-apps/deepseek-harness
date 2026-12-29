@@ -60,3 +60,18 @@ export function canStart(prior: Pick<Delivery, 'state'> | undefined, action: Del
   if (prior?.state === 'ready') return action === 'invoke' || action === 'stop'
   return action === 'trial' || action === 'deploy'
 }
+
+/** Internal acceptance is the only evaluation for bundled classifiers with supplied labels. */
+export interface TextRelease {
+  readonly weights?: string
+  readonly run: string
+  readonly canDeliver?: true
+  readonly delivery?: NonNullable<LearningSummary['delivery']>
+}
+
+/** @param session - owning Session. @param run - exact run. @param name - immutable deployment name.
+ * @returns the sign-in protected page path without any credential.
+ */
+export function modelPage(session: string, run: string, name: string): string {
+  return '/eidolon/models/' + [session, run, name].map(encodeURIComponent).join('/')
+}

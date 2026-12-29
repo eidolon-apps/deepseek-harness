@@ -100,10 +100,6 @@
 <use href="#dsw-icon-copy-outline-regular" x="250" y="676" width="16" height="16" color="#586376"/>
 <use href="#dsw-icon-like-outline-regular" x="283" y="676" width="16" height="16" color="#586376"/>
 <use href="#dsw-icon-dislike-outline-regular" x="316" y="676" width="16" height="16" color="#586376"/>
-<use href="#dsw-icon-folder-open-outline-regular" x="245" y="727" width="16" height="16" color="#586376"/>
-<text x="269" y="740" font-size="14" fill="#586376" font-weight="500" text-anchor="start">本次写入</text>
-<text x="342" y="740" font-size="14" fill="#141921" font-weight="500" text-anchor="start">售后质检</text>
-<use href="#dsw-icon-chevron-down-outline-regular" x="407" y="727" width="16" height="16" color="#586376"/>
 <text x="655" y="740" font-size="13" fill="#586376" font-weight="400" text-anchor="end">尚未发送</text>
 <rect x="239" y="758" width="430" height="150" rx="20" fill="#fff" stroke="#d7dfeb" stroke-width="1"/>
 <text x="257" y="796" font-size="15" fill="#141921" font-weight="400" text-anchor="start">先查原因，别重训。</text>
@@ -119,18 +115,11 @@
 <g id="playground-tab">
 <rect x="701" y="11" width="158" height="37" rx="10" fill="#f1f4f8" stroke="none" stroke-width="1"/>
 <use href="#dsw-icon-gauge-outline-regular" x="713" y="22" width="16" height="16" color="#141921"/>
-<text x="737" y="35" font-size="14" fill="#141921" font-weight="500" text-anchor="start">Playground</text>
+<text x="737" y="35" font-size="14" fill="#141921" font-weight="500" text-anchor="start">训练场</text>
 <use href="#dsw-icon-close-outline-regular" x="829" y="22" width="16" height="16" color="#586376"/>
 <use href="#dsw-icon-plus-outline-regular" x="874" y="22" width="16" height="16" color="#586376"/>
 <text x="914" y="35" font-size="13" fill="#586376" font-weight="400" text-anchor="start">设计稿 · 模拟数据</text>
-<g id="explore">
-<rect x="1083" y="13" width="179" height="34" rx="8" fill="#fff" stroke="#dee4ed"/>
-<use href="#dsw-icon-search-outline-regular" x="1099" y="22" width="16" height="16" color="#245ad8"/>
-<text x="1185" y="35" font-size="14" fill="#245ad8" font-weight="500" text-anchor="middle">按场景探索</text>
-<rect x="1273" y="13" width="213" height="34" rx="8" fill="#fff" stroke="#dee4ed"/>
-<use href="#dsw-icon-sliders-two-outline-regular" x="1284" y="22" width="16" height="16" color="#245ad8"/>
-<text x="1393" y="35" font-size="14" fill="#245ad8" font-weight="500" text-anchor="middle">按训练方法探索</text>
-</g>
+<use href="#dsw-icon-gauge-outline-regular" x="1464" y="22" width="16" height="16" color="#586376"/>
 <use href="#dsw-icon-fullscreen-outline-regular" x="1502" y="22" width="16" height="16" color="#586376"/>
 <use href="#dsw-icon-panel-left-outline-regular" x="1540" y="22" width="16" height="16" color="#586376"/>
 <path d="M688 59L1580 59" stroke="#dee4ed" stroke-width="1" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
@@ -140,10 +129,6 @@
 <rect x="688" y="119" width="892" height="811" rx="0" fill="url(#dots)" stroke="none" stroke-width="1"/>
 <text x="712" y="96" font-size="17" fill="#141921" font-weight="500" text-anchor="start">本会话画布</text>
 <text x="819" y="96" font-size="14" fill="#586376" font-weight="400" text-anchor="start">6 项</text>
-<use href="#dsw-icon-folder-open-outline-regular" x="1074" y="83" width="16" height="16" color="#586376"/>
-<text x="1098" y="96" font-size="14" fill="#586376" font-weight="500" text-anchor="start">关联项目 · 2</text>
-<use href="#dsw-icon-chevron-down-outline-regular" x="1190" y="83" width="16" height="16" color="#586376"/>
-<path d="M1223 80L1223 101" stroke="#dee4ed" stroke-width="1" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
 <use href="#dsw-icon-search-outline-regular" x="1243" y="83" width="16" height="16" color="#586376"/>
 <use href="#dsw-icon-sliders-two-outline-regular" x="1284" y="83" width="16" height="16" color="#586376"/>
 <text x="1311" y="96" font-size="14" fill="#586376" font-weight="500" text-anchor="start">筛选</text>

@@ -2,98 +2,45 @@
 
 import type { Branded } from '@deepseek-ai/dsh-brand'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
-import type { WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
-import type { LearningSummary } from './learning.ts'
+import type { LearningSummary, TextRelease } from './learning.ts'
 
-/** Host-assigned identity independent of a Session, directory, or project title. */
-export type PlaygroundProjectId = Branded<'PlaygroundProjectId'>
-
-/** Stable Playground identity or an older, directory-bound C1 link. */
-export type EidolonTrainingProjectId = Branded<'EidolonTrainingProjectId'> | PlaygroundProjectId
-
-/** Only currently authorized Session links are exposed. */
-export interface PlaygroundProject {
-  readonly projectId: PlaygroundProjectId
-  readonly title: string
-  readonly revision: number
-  readonly linkedSessionIds: readonly SessionId[]
-  readonly archived: boolean
-}
-
-/** The active Session determines the workspace on the Host. */
 export interface PlaygroundSession { readonly sessionId: SessionId }
 
-/** A query cannot modify the linked Sessions. */
-export interface PlaygroundSelection extends PlaygroundSession { readonly projectId: PlaygroundProjectId }
-
-/** The source is derived from the authorized Session directory. No client path is accepted. */
-export interface LegacySelection extends PlaygroundSession { readonly workspaceId: WorkspaceId }
-
-/** Identity and exact content the owner reviewed, with no local paths or material. */
-export interface LegacyFingerprint {
-  readonly sourceId: string
-  readonly digest: string
+/** The active Session's publication counter. Zero means it has no training decisions yet. */
+export interface TrainingHead {
+  readonly ownerId: SessionId
+  readonly revision: number
+  readonly title: string
 }
 
-/** Legacy execution records remain read-only until their original authority can be verified. */
-export type LegacyPreview = PlaygroundFailure | { readonly state: 'missing' | 'damaged' } | {
-  readonly state: 'ready'
-  readonly source: LegacyFingerprint
-  readonly records: number
-  readonly plans: number
-  readonly briefs: number
-  readonly executions: readonly { readonly id: string; readonly status: 'done' | 'failed' | 'stopped' | 'pending' }[]
-  readonly dependent: readonly string[]
-  readonly block?: 'pending' | 'diverged' | 'empty'
-  readonly imported?: PlaygroundProjectId
-}
-
-/** Source of a read-only reference. Only published decisions with evidence can be cited. */
-export interface PlaygroundReference {
-  readonly sourceId: PlaygroundProjectId
-  readonly sourceCommit: string
-  readonly purpose: 'compare' | 'review'
-}
-
-/** Only the current Session can be linked or unlinked. */
-export type PlaygroundManagement =
-  | { readonly sessionId: SessionId; readonly workspaceId: WorkspaceId; readonly action: 'create'; readonly title: string; readonly operationId: string }
-  | { readonly sessionId: SessionId; readonly workspaceId: WorkspaceId; readonly action: 'link' | 'unlink'; readonly projectId: PlaygroundProjectId; readonly revision: number }
-  | { readonly sessionId: SessionId; readonly workspaceId: WorkspaceId; readonly action: 'import'; readonly title: string; readonly source: LegacyFingerprint; readonly mode: 'decisions' }
-  | { readonly sessionId: SessionId; readonly workspaceId: WorkspaceId; readonly action: 'reference'; readonly projectId: PlaygroundProjectId; readonly revision: number; readonly reference: PlaygroundReference; readonly sourceRevision: number }
-
-/** No project information is disclosed on failed authorization or stale input. */
+/** No record information is disclosed on failed authorization or stale input. */
 export interface PlaygroundFailure {
   readonly state: 'forbidden' | 'unavailable' | 'unassigned' | 'conflict' | 'mismatch' | 'archived'
 }
 
-/** Workspace directory, optionally naming the project affected by a management operation. */
-export type PlaygroundProjects = PlaygroundFailure | {
+/** The same owner-scoped summary drives discovery and the sidebar shortcut. */
+export type TrainingState = PlaygroundFailure | {
   readonly state: 'ready'
-  readonly workspaceId: WorkspaceId
-  readonly workspaceName: string
-  readonly projects: readonly PlaygroundProject[]
-  readonly projectId?: PlaygroundProjectId
+  readonly head: TrainingHead
+  readonly canTrain: boolean
+  readonly hasContent: boolean
 }
 
 /** Published content decision, independent of revisions used for concurrency control. */
 export interface PlaygroundVersion {
-  readonly kind: 'created' | 'plan' | 'brief' | 'baseline' | 'standard' | 'report' | 'run' | 'submitted' | 'end' | 'report-end' | 'review' | 'evaluation' | 'delivery' | 'reference' | 'imported'
-  readonly reference?: PlaygroundReference
+  readonly kind: 'plan' | 'brief' | 'baseline' | 'standard' | 'report' | 'run' | 'submitted' | 'end' | 'report-end' | 'review' | 'evaluation' | 'delivery'
   readonly taskId?: string
   readonly runId?: string
   readonly version?: number
   readonly status?: 'done' | 'failed' | 'stopped'
   readonly commitId: string
   readonly created: string
-  readonly title: string
-  readonly archived: boolean
 }
 
-/** Reachable project versions in reverse publication order. */
+/** Reachable record versions in reverse publication order. */
 export type PlaygroundHistory = PlaygroundFailure | { readonly state: 'ready'; readonly versions: readonly PlaygroundVersion[] }
 
-/** Stable name within a project's plan. Each item has its own sequence of versions. */
+/** Stable name within a record's plan. Each item has its own sequence of versions. */
 export type EidolonWorkId = Branded<'EidolonWorkId'>
 
 /** Aggregate counts and location of a remotely reloaded data version. Baselines compare existing predictions. */
@@ -117,14 +64,43 @@ export interface EidolonWorkReport {
   readonly reloaded: boolean
 }
 
-/** One independently deliverable version. Only the latest version can be selected. */
+/** One discussion reference, scoped to this Session. It carries no rights to run or read data. */
+export interface EidolonPlanSource {
+  readonly id: EidolonWorkId
+  readonly version: number
+  readonly relation: 'use' | 'replace' | 'revise' | 'compare'
+  readonly role: string
+}
+
+/** Versioned remote Python request. Only explicitly named workspace files may be sent. */
+export interface ExperimentSpec {
+  readonly entry: string
+  readonly outputs: readonly string[]
+  readonly seconds: number
+  readonly gpus: number
+  readonly packages?: readonly string[] | undefined
+}
+
+/** Pinned output locations and aggregate measurements, never file contents or program output. */
+export interface ExperimentResult {
+  readonly volume: string
+  readonly run: string
+  readonly seconds: number
+  readonly files: readonly { path: string; bytes: number; digest: string }[]
+  readonly missing: readonly string[]
+  readonly metrics: readonly { name: string; value: number }[]
+  readonly digest: string
+}
+
+/** Only the latest executable work can be selected. Proposals remain available for discussion. */
 export interface EidolonWorkItem {
   readonly id: EidolonWorkId
   readonly version: number
   readonly title: string
   readonly question: string
-  readonly unit: string
-  readonly criteria: string
+  readonly unit?: string
+  readonly criteria?: string
+  readonly sources?: readonly EidolonPlanSource[]
   readonly why?: string
   readonly method?: string
   readonly model?: string
@@ -134,7 +110,11 @@ export interface EidolonWorkItem {
   readonly current?: string
   readonly run?: string
   readonly dependsOn: readonly EidolonWorkId[]
-  readonly deliverable: 'standard' | 'data' | 'baseline'
+  readonly experiment?: ExperimentSpec
+  readonly result?: ExperimentResult
+  readonly stage?: string
+  readonly attempts?: readonly { run: string; status: 'failed' | 'stopped'; result?: ExperimentResult }[]
+  readonly deliverable: 'proposal' | 'experiment' | 'standard' | 'data' | 'baseline'
   readonly selected: boolean
   readonly missing: readonly string[]
   readonly status: 'proposed' | 'blocked' | 'ready' | 'running' | 'pending' | 'done' | 'failed' | 'stopped'
@@ -143,15 +123,17 @@ export interface EidolonWorkItem {
 
 /** Current items in proposal order, then past versions and reports newest first. */
 export interface EidolonPlan {
-  readonly projectId: EidolonTrainingProjectId
+  readonly ownerId: SessionId
   readonly revision: number
   readonly goal: string
   readonly items: readonly EidolonWorkItem[]
+  /** Items introduced or revised together in this publication. Omitted for older snapshots. */
+  readonly changedIds?: readonly EidolonWorkId[]
 }
 
 /** Destination attached to a successful tool's presentation metadata. */
 export interface EidolonTrainingTarget {
-  readonly projectId: EidolonTrainingProjectId
+  readonly ownerId: SessionId
   readonly version: number
   readonly runId?: string
   readonly plan?: true
@@ -160,18 +142,17 @@ export interface EidolonTrainingTarget {
   readonly focus?: 'overview' | 'data' | 'experiments' | 'evaluation' | 'models'
 }
 
-/** An unqualified request opens the current project. Historical selections require its exact projectId. */
+/** An unqualified request opens the current record. Historical selections require its exact ownerId. */
 export interface EidolonTrainingSnapshotInput {
   readonly sessionId: SessionId
-  readonly projectId?: EidolonTrainingProjectId
   readonly commitId?: string
   readonly version?: number
   readonly runId?: string
 }
 
 /** Selected brief, row counts after filtering, and all version numbers in descending order. */
-export interface EidolonTrainingProject {
-  readonly id: EidolonTrainingProjectId
+export interface TrainingBriefView {
+  readonly id: SessionId
   readonly latestVersion: number
   readonly version: number
   readonly basedOn?: number
@@ -201,6 +182,8 @@ export interface EidolonTrainingRun {
 export interface EidolonTrainingLimit {
   /** True only when the measure and its class both match the main score. */
   readonly isMain: boolean
+  readonly errors?: number
+  readonly of?: number
   readonly metric: 'miss' | 'wrong' | 'false_alarm' | 'manual'
   readonly value: number | null
   readonly max: number
@@ -226,12 +209,14 @@ export interface TrainingCurve {
 
 /** Approved resources, last observed stage, and aggregate scores from this run's own evaluation. */
 export interface EidolonTrainingRunDetail extends EidolonTrainingRun {
-  /** A pending order can be checked from its initiating Session at the project head. */
+  /** A pending order can be checked from its initiating Session at the record head. */
   readonly canCheckProgress?: true
-  /** Opaque evidence of matching evaluation conditions, scoped to the project. Absent without final scores. */
+  /** Opaque evidence of matching evaluation conditions, scoped to the record. Absent without final scores. */
   readonly comparisonKey?: string
+  /** Permits showing the same measurements across different programs without recommending replacement. */
+  readonly scoringKey?: string
   /** Training parameters changed from the source version. Values and arbitrary keys are omitted. */
-  readonly adjustments?: readonly ('instruction' | 'lr' | 'epochs' | 'batch' | 'rank' | 'method' | 'other')[]
+  readonly adjustments?: readonly ('instruction' | 'lr' | 'epochs' | 'batch' | 'rank' | 'method' | 'priority_label' | 'miss_cost' | 'other')[]
   readonly minutes: number
   readonly gpus: number
   readonly memoryGiB: number
@@ -241,9 +226,10 @@ export interface EidolonTrainingRunDetail extends EidolonTrainingRun {
   readonly selfTest?: EidolonTrainingReport
   readonly baseline?: EidolonTrainingReport
   readonly acceptanceUse?: number
+  readonly byClass?: readonly { label: string; name: string; actual: number; missed: number; extra: number }[]
 }
 
-/** Newest runs first. No selection when the project has no such run. */
+/** Newest runs first. No selection when the record has no such run. */
 export type EidolonTrainingSnapshot =
   | { readonly state: 'forbidden' | 'unavailable' | 'mismatch' }
   | { readonly state: 'empty'; readonly plan?: EidolonPlan }
@@ -251,13 +237,14 @@ export type EidolonTrainingSnapshot =
     readonly state: 'ready'
     readonly plan?: EidolonPlan
     readonly learning?: LearningSummary
-    readonly project: EidolonTrainingProject
+    readonly textRelease?: TextRelease
+    readonly record: TrainingBriefView
     readonly runs: readonly EidolonTrainingRun[]
     readonly selected?: EidolonTrainingRunDetail
   }
 
-/** An explicit request for the current, linked brief's training sample. */
-export interface ReviewExamplesInput extends PlaygroundSelection {
+/** An explicit request for the current brief's training sample. */
+export interface ReviewExamplesInput extends PlaygroundSession {
   readonly revision: number
   readonly version: number
 }
@@ -281,7 +268,6 @@ export interface EidolonTrainingErrorsInput {
   /** A canvas reference pins its original internal evaluation. */
   readonly commitId?: string
   readonly sessionId: SessionId
-  readonly projectId: EidolonTrainingProjectId
   readonly version: number
   readonly runId: string
   readonly offset: number
@@ -309,3 +295,5 @@ export type EidolonTrainingErrors =
 export type { ArtifactPage } from './artifacts.ts'
 export type { BoardSnapshot, ExplorationPreview, ExplorationResult, LayoutInput, LayoutResult, ProposalInput, ProposalResult } from './board.ts'
 export type { Exploration } from './exploration.ts'
+
+export type { AssetList, AssetRequest, ReusableAsset } from './assets.ts'

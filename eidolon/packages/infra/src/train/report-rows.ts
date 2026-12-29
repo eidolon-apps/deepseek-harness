@@ -4,7 +4,7 @@ import { isAbsolute, resolve, sep } from 'node:path'
 import type { Brief } from './brief.ts'
 import { TrainingError } from './error.ts'
 import type { WorkItem } from './plan.ts'
-import { readLocalBytes, type Project } from './record.ts'
+import { readLocalBytes, type TrainingRecord } from './record.ts'
 import { recordedSplit } from './split.ts'
 import { parseTable, type Row, type Table } from './table.ts'
 
@@ -33,8 +33,8 @@ function projections(reports: readonly Table[], item: WorkItem, brief: Brief): P
   return candidates
 }
 
-function checkOverlap(project: Project, source: Table, brief: Brief, candidates: readonly Projection[]) {
-  const { parts } = recordedSplit(source, brief, project)
+function checkOverlap(source: Table, brief: Brief, candidates: readonly Projection[]) {
+  const { parts } = recordedSplit(source, brief)
   const { input, answer } = brief.draft.data
   const columns = [...input, answer]
   const reserved = new Set<string>()
@@ -48,25 +48,25 @@ function checkOverlap(project: Project, source: Table, brief: Brief, candidates:
   }
 }
 
-function originalTable(project: Project, file: string, home: string, maxBytes: number): Table {
-  const path = resolve(project.folder, file)
-  if (isAbsolute(file) || !path.startsWith(project.folder + sep) || path.startsWith(resolve(home) + sep)) {
-    throw new TrainingError('The original table must be local to the project.', 'DATA_UNREADABLE')
+function originalTable(record: TrainingRecord, file: string, home: string, maxBytes: number): Table {
+  const path = resolve(record.folder, file)
+  if (isAbsolute(file) || !path.startsWith(record.folder + sep) || path.startsWith(resolve(home) + sep)) {
+    throw new TrainingError('The original table must be local to the record.', 'DATA_UNREADABLE')
   }
   return parseTable(path, readLocalBytes(path, maxBytes))
 }
 
 /**
- * @param project - project whose earlier evaluation splits are reserved.
+ * @param record - record whose earlier evaluation splits are reserved.
  * @param item - explicit input and reference roles can identify renamed columns.
  * @param reports - tables parsed from the exact bytes of the outgoing order.
  * @param limits - private directory and size limit for each local source read.
  * @throws {TrainingError} for a shared example or an unverifiable original selection with matching fields.
  */
 export function verifyReportRows(
-  project: Project, item: WorkItem, reports: readonly Table[], limits: { home: string; maxReportBytes: number },
+  record: TrainingRecord, item: WorkItem, reports: readonly Table[], limits: { home: string; maxReportBytes: number },
 ): void {
-  const selections = project.briefs.filter(brief => brief.facts.dev + brief.facts.test > 0)
+  const selections = record.briefs.filter(brief => brief.facts.dev + brief.facts.test > 0)
   for (const [file, versions] of Map.groupBy(selections, brief => brief.draft.data.file)) {
     const checked = new Set<string>()
     let source: Table | undefined
@@ -78,11 +78,11 @@ export function verifyReportRows(
       const candidates = projections(reports, item, brief)
       if (!candidates.length) continue
       if (!source && !failure) {
-        try { source = originalTable(project, file, limits.home, limits.maxReportBytes) }
+        try { source = originalTable(record, file, limits.home, limits.maxReportBytes) }
         catch (cause) { failure = { cause } }
       }
       if (source?.digest === brief.facts.file) {
-        checkOverlap(project, source, brief, candidates)
+        checkOverlap(source, brief, candidates)
       } else if (candidates.some(candidate => candidate.original)) {
         throw new TrainingError('Cannot verify reserved rows. Restore the original local training table before reporting on these columns.', 'DATA_UNREADABLE', failure)
       }

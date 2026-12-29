@@ -3,11 +3,11 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write eidolon/README.md
 /eidolon-on-dsh:
-  en: 6d2054ad0b0a7413
-  zh: 054dd2d274780c43
+  en: 1141bdc521db7026
+  zh: 0a80648a1a778215
 /eidolon-on-dsh/contents:
-  en: 682b6626dd917a71
-  zh: 98e75018f3bce9f6
+  en: 0b4594728032d619
+  zh: cdd7a69d23d33d02
 /eidolon-on-dsh/develop:
   en: fa4281eaeda10daa
   zh: f3f7ad710e412a73
@@ -15,20 +15,23 @@
   en: d8cc249f573eb990
   zh: 9b4d4b387c086238
 /eidolon-on-dsh/try-the-plugin-in-dsh/keep-one-local-web-server:
-  en: 7e10967acaf2221a
-  zh: 5b2343d6f0f7f54f
+  en: a8df1db426a4c269
+  zh: 15027720e32396d9
 /eidolon-on-dsh/try-the-plugin-in-dsh/test-a-separate-installation:
   en: cbe056893b62bb07
   zh: be7b9d5b5e227ccc
 /eidolon-on-dsh/verify-a-development-site:
-  en: 41730b6e06deb6f7
-  zh: 01b66e65dd585063
+  en: cbf80a7739e4e495
+  zh: 2d464d0fed78fca6
 /eidolon-on-dsh/verify-a-development-site/compare-two-supervised-methods-on-public-reviews:
-  en: a482f2bc586eb8f7
-  zh: c52634e7d0c85fad
+  en: aeb2dcf2b6b8db72
+  zh: 35a3bdbed6c59602
+/eidolon-on-dsh/verify-a-development-site/start-with-labeled-comments:
+  en: 776d641ae246520e
+  zh: 65f29d2325a429cd
 /eidolon-on-dsh/verify-a-development-site/try-the-review-task-through-web-chat:
-  en: b17bb4c3c7620366
-  zh: 14f22c0fc13c15d5
+  en: 4b03b604e6686260
+  zh: 904bf8fa4cdf7e9a
 /eidolon-on-dsh/merge-a-new-dsh-version:
   en: 342abe26499b6af6
   zh: ae622932644f10fc

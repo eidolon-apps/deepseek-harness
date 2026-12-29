@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1580" height="930" viewBox="0 0 1580 930" role="img" lang="zh-CN" aria-labelledby="title desc">
 <title id="title">核查第 47 条并引用到对话草稿</title>
-<desc id="desc">模拟数据。在同一份自测报告中选中第 47 条，确认后左侧指定项目的草稿增加一条引用。原文没有发送。</desc>
+<desc id="desc">模拟数据。在同一份自测报告中选中第 47 条，确认后左侧的草稿增加一条引用。原文没有发送。</desc>
 <defs>
 <symbol id="dsw-icon-panel-left-outline-regular" viewBox="0 0 16 16" fill="none" stroke-width="1.15"><path vector-effect="non-scaling-stroke" d="M13.5 1.5H2.5C1.94772 1.5 1.5 1.94772 1.5 2.5V13.5C1.5 14.0523 1.94772 14.5 2.5 14.5H13.5C14.0523 14.5 14.5 14.0523 14.5 13.5V2.5C14.5 1.94772 14.0523 1.5 13.5 1.5Z" stroke="currentColor"></path><path vector-effect="non-scaling-stroke" d="M5.5 1.5V14.5" stroke="currentColor"></path></symbol>
 <symbol id="dsw-icon-new-chat-outline-regular" viewBox="0 0 16 16" fill="none" stroke-width="1.15"><path vector-effect="non-scaling-stroke" d="M2.37091 11.2501C1.58745 9.89288 1.32067 8.29835 1.61969 6.76006C1.91872 5.22177 2.76342 3.8433 3.99826 2.87846C5.2331 1.91362 6.77494 1.42737 8.33988 1.50925C9.90482 1.59113 11.3875 2.23562 12.5149 3.32406C13.6425 4.41269 14.3387 5.87206 14.4754 7.4334C14.612 8.99474 14.18 10.5529 13.2587 11.8209C12.3375 13.0888 10.9891 13.9813 9.46194 14.3337C8.18691 14.628 6.85895 14.5294 5.64989 14.0605C5.1712 13.8748 4.76962 13.4932 4.26534 13.3967C3.67413 13.2835 2.95257 13.5598 2.03794 14.3337" stroke="currentColor"></path><path vector-effect="non-scaling-stroke" d="M8 5V11" stroke="currentColor"></path><path vector-effect="non-scaling-stroke" d="M5 8H11" stroke="currentColor"></path></symbol>
@@ -100,10 +100,6 @@
 <use href="#dsw-icon-copy-outline-regular" x="250" y="676" width="16" height="16" color="#586376"/>
 <use href="#dsw-icon-like-outline-regular" x="283" y="676" width="16" height="16" color="#586376"/>
 <use href="#dsw-icon-dislike-outline-regular" x="316" y="676" width="16" height="16" color="#586376"/>
-<use href="#dsw-icon-folder-open-outline-regular" x="245" y="727" width="16" height="16" color="#586376"/>
-<text x="269" y="740" font-size="14" fill="#586376" font-weight="500" text-anchor="start">本次写入</text>
-<text x="342" y="740" font-size="14" fill="#141921" font-weight="500" text-anchor="start">售后质检</text>
-<use href="#dsw-icon-chevron-down-outline-regular" x="407" y="727" width="16" height="16" color="#586376"/>
 <text x="655" y="740" font-size="13" fill="#586376" font-weight="400" text-anchor="end">尚未发送</text>
 <rect x="239" y="758" width="430" height="150" rx="20" fill="#fff" stroke="#91affe" stroke-width="1.5"/>
 <rect x="252" y="772" width="404" height="40" rx="8" fill="#eff4ff" stroke="none" stroke-width="1"/>

@@ -1,4 +1,4 @@
-/** Checks on one played conversation: what the agent called, what it said, and what the project record holds afterwards. */
+/** Checks on one played conversation: what the agent called, what it said, and what the Session holds afterwards. */
 
 import { changes, fields, type Brief } from '../../packages/infra/src/train/brief.ts'
 import type { Run } from '../../packages/infra/src/train/record.ts'

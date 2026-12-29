@@ -3,11 +3,11 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write eidolon/docs/architecture/exploration/README.md
 /resolving-saving-and-running-exploration-proposals:
-  en: 8c6f13db3905ed10
-  zh: eeb5c15f9947fd81
+  en: 961df81539764f54
+  zh: 4b09c1a5c89bc011
 /resolving-saving-and-running-exploration-proposals/summary:
-  en: 89c30183c2216732
-  zh: 06f1c36046b556fc
+  en: 141bbd2263f1babf
+  zh: 3cc40fd4aaf20a27
 /resolving-saving-and-running-exploration-proposals/table-of-contents:
   en: f02241bbf26a4a9f
   zh: dbd06c039f0c175f
@@ -15,17 +15,17 @@
   en: f7e6ac28bfb11ae3
   zh: 29fbc259e2e2cd0b
 /resolving-saving-and-running-exploration-proposals/combining-conditions-and-drawing-conclusions:
-  en: 3c548caac03fe15c
-  zh: 87af466197b3d591
+  en: 1a4d1ad645c6e0d5
+  zh: 2db3fb96572b939e
 /resolving-saving-and-running-exploration-proposals/chat-and-direct-editing:
-  en: 89230504855f15ec
-  zh: c1475c384873a439
+  en: c131000a0ee4670f
+  zh: 19527cb3333ce2ab
 /resolving-saving-and-running-exploration-proposals/from-proposal-to-task-experiment-and-run:
-  en: d046a45d7d5ca25d
-  zh: 127025a898c07274
+  en: 8c6e75620e885657
+  zh: ff476a44250c38f1
 /resolving-saving-and-running-exploration-proposals/authorization-execution-and-recovery:
-  en: 4b3d16df1a9d28ac
-  zh: a95b2e526bbe2938
+  en: 93ddf3bd63ed3f43
+  zh: 2276d89906be7de1
 /resolving-saving-and-running-exploration-proposals/acceptance-cases:
-  en: a74dacc6814f9a50
-  zh: 328f312564165be8
+  en: f1de301cc3b42b2a
+  zh: db70432b0588f123

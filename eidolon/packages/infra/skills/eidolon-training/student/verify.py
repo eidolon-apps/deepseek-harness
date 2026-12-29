@@ -115,6 +115,15 @@ def cleanup(order_path, plugin, order_digest, request_id):
     stopped(app, live_tasks)
 
 
+def installed_file(order, student, name):
+    """The pre-cost learner uses exactly the unadjusted decision rule."""
+    data = order["code"][name]
+    if data == (student / name).read_text():
+        return True
+    return (name == "learner.py" and {"priority_label", "miss_cost"}.isdisjoint(order["args"])
+            and hashlib.sha256(data.encode()).hexdigest() == "d09ca06b1cddea05f06371688654b496f43b689ea3e616f0dff4692aff7753aa")
+
+
 def checked_settings(order_path, order, student, identity):
     """Approve only this package's single-GPU student and the signed-in training destination."""
     import learner
@@ -122,11 +131,11 @@ def checked_settings(order_path, order, student, identity):
     run = order["run"]
     if (order["identity"] != identity() or order["volume"] != "eidolon-train-" + order_path.parent.name
             or not re.fullmatch(r"run-[1-9][0-9]*", run) or run != order_path.stem):
-        raise ValueError("Reconnect to the original project, run and workspace.")
+        raise ValueError("Open the original training session and verify the run and workspace.")
     requirements = (student / "requirements.txt").read_text().splitlines()
     if (order["requirements"] != requirements or order["gpus"] != 1 or order["python"] != "3.13"
             or order["artifact"] != learner.ARTIFACT or any(
-                order["code"][name] != (student / name).read_text()
+                not installed_file(order, student, name)
                 for name in ("train.py", "predict.py", "learner.py", "requirements.txt")
             )):
         raise ValueError("Order does not match the installed student.")

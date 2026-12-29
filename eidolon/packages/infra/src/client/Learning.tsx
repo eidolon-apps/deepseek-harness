@@ -4,7 +4,7 @@ import type { UseResource } from '@deepseek-ai/dsh-client-resources/client'
 import { Button, FailureNotice, Tag, type TagTone } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { LearningSummary } from '../shared/learning.ts'
-import type { EidolonTrainingProject } from '../shared/training.ts'
+import type { TrainingBriefView } from '../shared/training.ts'
 import type { PrepareDraft } from './draft.ts'
 import type { NS } from './locales.ts'
 import { DraftReview } from './Playground.tsx'
@@ -17,7 +17,7 @@ const results = {
 } as const satisfies Record<Evaluation['verdict'], [TagTone, string]>
 
 /** @returns The decision and comparison counts without inferring deployment readiness. */
-export function EvaluationSummary({ t, evaluation }: Copy & { evaluation: Evaluation }) {
+export function EvaluationSummary({ t, evaluation, gate }: Copy & { evaluation: Evaluation; gate?: LearningSummary['gate'] }) {
   const { verdict, whole, critical, rows } = evaluation
   const [tone, label] = results[verdict]
   const increase = critical.candidate > critical.baseline
@@ -33,7 +33,7 @@ export function EvaluationSummary({ t, evaluation }: Copy & { evaluation: Evalua
         <span className={css.measure}>{whole.baseline} → {whole.candidate}</span>
       </div>
       <div className={css.field}>
-        <span>{t('learningCritical', { count: critical.eligible })}</span>
+        <span>{gate ? t('errorAsCount', { value: gate.falsePositive, count: critical.eligible }) : t('learningCritical', { count: critical.eligible })}</span>
         <span className={css.measure} data-warning={increase}>{critical.baseline} → {critical.candidate}</span>
       </div>
     </div>
@@ -42,14 +42,14 @@ export function EvaluationSummary({ t, evaluation }: Copy & { evaluation: Evalua
 }
 
 /** @returns A read-only account of the weights named in the reload report. */
-export function ModelRecord({ t, evaluation, project }: Copy & { evaluation: Evaluation; project: EidolonTrainingProject }) {
+export function ModelRecord({ t, evaluation, record }: Copy & { evaluation: Evaluation; record: TrainingBriefView }) {
   const [tone, label] = results[evaluation.verdict]
   return <section className={css.group}>
     <div className={css.row}>
       <h3 className={css.heading}>{t('verifiedModel')}</h3>
       <Tag tone={tone}>{t(label)}</Tag>
     </div>
-    {project.method && <div>{project.method}</div>}
+    {record.method && <div>{record.method}</div>}
     <div>{t('learningReloaded', { matched: evaluation.matched, rows: evaluation.rows })}</div>
     <div className={css.label}>{t('verifiedModelHint')}</div>
     <details className={css.details}>
@@ -142,19 +142,20 @@ export function Comparison({ t, evaluation, gate }: Copy & { evaluation: Evaluat
         <tr><th scope="row">{t('learningWhole')}</th><td>{whole.baseline}</td><td>{whole.candidate}</td></tr>
         {fields.map(({ field, baseline, candidate }) =>
           <tr key={field}><th scope="row">{field}</th><td>{baseline}</td><td>{candidate}</td></tr>)}
-        <tr><th scope="row">{t('learningCritical', { count: critical.eligible })}</th>
+        <tr><th scope="row">{gate ? t('errorAsCount', { value: gate.falsePositive, count: critical.eligible }) : t('learningCritical', { count: critical.eligible })}</th>
           <td>{critical.baseline}</td><td><strong>{critical.candidate}</strong></td></tr>
       </tbody>
     </table>
     {critical.candidate > critical.baseline && <span className={css.warning}>{t('regression')}</span>}
+    {gate && <span>{t('errorAsHint', { value: gate.falsePositive })}</span>}
     {gate && <span>{t('learningGate', { field: gate.field, value: gate.falsePositive, limit: gate.maxErrors })}</span>}
     <span className={css.label}>{t('learningEvidence')}</span>
   </div>
 }
 
 /** @returns the teacher decision and evidence for this version. Actions prepare editable text only. */
-export function Learning({ t, project, data, prepareDraft, completed, sample, useResource }: Copy & {
-  project: EidolonTrainingProject
+export function Learning({ t, record, data, prepareDraft, completed, sample, useResource }: Copy & {
+  record: TrainingBriefView
   data: LearningSummary
   completed: boolean
   prepareDraft: PrepareDraft | undefined
@@ -163,7 +164,7 @@ export function Learning({ t, project, data, prepareDraft, completed, sample, us
 }) {
   const [draft, show] = useState<ReturnType<PrepareDraft>>()
   const { evaluation, gate, review } = data
-  const { version } = project
+  const { version } = record
   const allowed = review?.decision === 'accept'
   return <section className={css.group}>
     <div className={css.row}>
@@ -171,8 +172,8 @@ export function Learning({ t, project, data, prepareDraft, completed, sample, us
       {!review && <Tag tone="warning">{t('learningReview')}</Tag>}
       {review && <Tag tone={allowed ? 'info' : 'neutral'}>{t(allowed ? 'learningAccepted' : 'learningRejected')}</Tag>}
     </div>
-    <div className={css.label}>{t('learningExamples', { version, count: project.train })}</div>
-    <ReviewCoverage t={t} data={data} total={project.train} />
+    <div className={css.label}>{t('learningExamples', { version, count: record.train })}</div>
+    <ReviewCoverage t={t} data={data} total={record.train} />
     {sample && <ReviewSample key={sample} t={t} address={sample} useResource={useResource} />}
     {review && <div>{review.sampledDisagreements === undefined
       ? t('learningReviewed', { count: review.sampleSize, reason: review.reason })
@@ -192,7 +193,7 @@ export function Learning({ t, project, data, prepareDraft, completed, sample, us
     <div className={css.roles}>
       {data.inputSource && <><span className={css.label}>{t('learningInput')}</span><bdi>{data.inputSource}</bdi></>}
       <span className={css.label}>{t('learningTeacher')}</span><bdi>{data.model}</bdi>
-      {project.method && <><span className={css.label}>{t('learningMethod')}</span><bdi>{project.method}</bdi></>}
+      {record.method && <><span className={css.label}>{t('learningMethod')}</span><bdi>{record.method}</bdi></>}
     </div>
     <details className={css.details}>
       <summary>{t('learningOrigin')}</summary>

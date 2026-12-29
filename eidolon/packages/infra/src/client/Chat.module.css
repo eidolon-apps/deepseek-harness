@@ -1,4 +1,3 @@
-.dock,
 .actions {
   display: flex;
   align-items: center;
@@ -7,14 +6,6 @@
   min-width: 0;
 }
 
-.dock {
-  padding: 6px 16px;
-  color: var(--dsw-alias-label-secondary);
-  font-size: 13px;
-  line-height: 20px;
-}
-
-.dock button,
 .actions button {
   max-width: 100%;
   min-width: 0;
@@ -27,8 +18,55 @@
 }
 
 .actions [data-chat-focus-key]:focus {
-  outline: 2px solid var(--dsw-alias-label-primary);
+  outline: 2px solid var(--dsw-alias-state-business-primary);
   outline-offset: 2px;
+}
+
+button.result {
+  height: auto;
+  min-height: 36px;
+  padding: 6px 10px;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 20px;
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-bg-layer-1);
+}
+
+.result .name {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: start;
+}
+
+.result .version {
+  font-size: 12px;
+  flex-shrink: 0;
+  max-width: 35%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.destination {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  margin-inline-start: auto;
+  color: var(--dsw-alias-link);
+}
+
+.result[data-chat-focus-key="delivery"] {
+  width: min(100%, 340px);
+  min-height: 44px;
+  padding-inline: 12px;
+}
+
+@media (hover: hover) {
+  button.result:hover:not(:disabled) {
+    --dsh-button-outline-color: var(--dsw-alias-state-business-primary);
+    background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 6%, transparent);
+  }
 }
 
 .warning {
@@ -37,18 +75,30 @@
 }
 
 .predictions {
+  box-sizing: border-box;
+  flex-basis: 100%;
   min-width: 0;
+  padding: 6px 10px;
+  border-radius: var(--dsw-radius-md);
   overflow-wrap: anywhere;
+}
+
+.actions .predictions:focus {
+  outline-offset: -2px;
+  background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 5%, transparent);
 }
 
 .predictions summary {
   cursor: pointer;
   color: var(--dsw-alias-label-secondary);
+  font-size: 13px;
+  line-height: 20px;
+  width: fit-content;
 }
 
 .predictions ol {
   list-style: decimal outside;
-  margin-block: 6px;
+  margin-block: 6px 0;
   padding-inline-start: 2em;
 }
 
@@ -58,4 +108,17 @@
   font-weight: 400;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+button.asset {
+  max-width: 100%;
+  min-width: 0;
+}
+
+.openTrial {
+  padding: 4px 8px;
+  color: var(--dsw-alias-state-business-primary);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  font-weight: 500;
 }

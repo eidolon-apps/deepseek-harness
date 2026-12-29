@@ -1,0 +1,16 @@
+# Bilingual-pair consistency record for guide.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/upgrade-guide/v0.4.0-alpha.1/eidolon-shell-run/guide.md
+/:
+  en: 39b3ac2b63752635
+  zh: 3e2e9183969957fd
+/submit-eidolon-jobs-directly-from-the-dsh-shell:
+  en: 2663b8c57da666ec
+  zh: e2720ab130f39ac1
+/submit-eidolon-jobs-directly-from-the-dsh-shell/change:
+  en: fe9114fd216dcbac
+  zh: da14231e856dd88c
+/submit-eidolon-jobs-directly-from-the-dsh-shell/migration:
+  en: 2f4f51ffc2b3336d
+  zh: 43335dfa83a6b92f

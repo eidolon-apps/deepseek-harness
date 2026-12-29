@@ -1,4 +1,4 @@
-/** What the training tools do, on a project folder. */
+/** What the training tools do, on a working directory. */
 
 import { cpSync, existsSync } from 'node:fs'
 import { join, resolve } from 'node:path'
@@ -6,22 +6,22 @@ import { fileURLToPath } from 'node:url'
 import { ToolArgsError } from '@deepseek-ai/dsh-tools'
 import { answerWith, type Baseline } from './baseline.ts'
 import { amend, changes, openPoints, revise, type Amendment, type Brief, type Facts, type Filter } from './brief.ts'
-import { readCode } from './code.ts'
+import { methodCode, TEXT_ROUTE } from './code.ts'
 import { requireSourceConditions, sourceComparison } from './comparison.ts'
 import { describe } from './context.ts'
 import { TrainingError } from './error.ts'
 import { inspect, monthOf, type Inspection } from './inspect.ts'
-import { Project, type Run } from './record.ts'
+import { TrainingRecord, type Run } from './record.ts'
 import { reviewSample } from './review-sample.ts'
 import { briefPath, type Follower, type Progress, type Runs } from './runs.ts'
 import { judge, report, unconfirmable, type Judged, type Report } from './score.ts'
-import { divideForProject, verifiedParts } from './split.ts'
+import { divideForSession, verifiedParts } from './split.ts'
 import { readTable } from './table.ts'
-import { learningSummary } from './teaching.ts'
+import { learningSummary, textRelease } from './teaching.ts'
 
 const TEMPLATE_FOLDER = fileURLToPath(new URL('../../skills/eidolon-training/templates/', import.meta.url))
-/** Folders of training code that a project can start from. */
-export const TEMPLATES = ['text-classify-small'] as const
+/** Folders of training code that a record can start from. */
+export const TEMPLATES = ['text-route', 'text-classify-small'] as const
 /** Maximum number of self-test examples on a workspace page. */
 export const MOST_SHOWN_ROWS = 10
 const LONGEST_CELL = 2000
@@ -32,17 +32,17 @@ const cut = (text: string, most: number): string => text.length > most ? `${text
 
 /**
  * Check a table.
- * @param folder - the project folder.
+ * @param folder - the working directory.
  * @param args - the file, optional filters and task columns, and training row numbers to preview.
- * @param project - the training record used to locate the previewed version.
+ * @param record - the training record used to locate the previewed version.
  * @returns aggregate source statistics or a preview of the current brief's training split.
  */
 export function inspectTable(
   folder: string, args: { file: string; input?: readonly string[]; answer?: string; filters?: readonly Filter[]; rows?: readonly number[] },
-  project = Project.read(folder),
+  record?: TrainingRecord,
 ): Inspection {
   const table = readTable(resolve(folder, args.file))
-  return inspect(table, args, project)
+  return inspect(table, args, record)
 }
 
 interface Difference { field: string; from?: unknown; to?: unknown }
@@ -77,23 +77,26 @@ export interface BriefWritten {
 export type BriefChange = Omit<Amendment, 'method'> & {
   based_on?: number
   preserve_from_run?: string
-  method?: NonNullable<Amendment['method']> & { template?: typeof TEMPLATES[number] }
+  method?: NonNullable<Amendment['method']> & { template?: typeof TEMPLATES[number]; minutes?: number }
 }
 
 /**
- * Record the next version of the brief. A template is copied into the project folder once; a folder of that name that
+ * Record the next version of the brief. A template is copied into the working directory once; a folder of that name that
  * exists already is used as it is, so that edited code is never overwritten.
- * @param source - the current project or its folder.
+ * @param record - the current training record.
  * @param args - what to change.
  * @returns the new version with what changed and what is open.
  * @throws {TrainingError} when nothing changes, the version to start from is unknown, or a value is not allowed.
  */
-export function writeBrief(source: string | Project, args: BriefChange): BriefWritten {
-  const project = typeof source === 'string' ? Project.open(source) : source
-  const { folder } = project
-  const latest = project.brief
-  const { based_on: version, preserve_from_run: runId, method: { template, ...method } = {}, ...rest } = args
-  const sourceRun = runId === undefined ? undefined : project.run(runId)
+export function writeBrief(record: TrainingRecord, args: BriefChange): BriefWritten {
+  const { folder } = record
+  const latest = record.brief
+  const { based_on: version, preserve_from_run: runId, method: { template, minutes: cap, ...method } = {}, ...rest } = args
+  if (cap !== undefined) {
+    if (rest.minutes !== undefined) throw new TrainingError('Specify the time limit once.', 'BRIEF_INVALID')
+    rest.minutes = cap
+  }
+  const sourceRun = runId === undefined ? undefined : record.run(runId)
   if (sourceRun && (sourceRun.end?.status !== 'done' || !sourceRun.end.result
     || (version !== undefined && version !== sourceRun.version))) {
     throw new TrainingError('Use a completed run and its original brief version for this comparison.', 'BRIEF_INVALID')
@@ -104,32 +107,57 @@ export function writeBrief(source: string | Project, args: BriefChange): BriefWr
   }
   const basedOn = sourceRun?.version ?? version
   const change: Amendment = { ...rest, ...args.method === undefined ? {} : { method } }
-  const from = basedOn === undefined ? latest : project.briefs.find(({ version }) => version === basedOn)
+  const from = basedOn === undefined ? latest : record.briefs.find(({ version }) => version === basedOn)
   if (basedOn !== undefined && from === undefined) throw new TrainingError(`there is no version ${String(basedOn)}`, 'BRIEF_INVALID')
   if (change.data !== undefined) change.data = briefPath(folder, change.data)
-  if (template !== undefined) {
+  if (template === 'text-route') {
+    if (method.code) throw new TrainingError('The built-in classifier needs no code directory.', 'BRIEF_INVALID')
+    method.code = TEXT_ROUTE
+    method.gpus ??= 0
+  } else if (template !== undefined) {
     method.code ??= template
     const copy = join(folder, method.code)
     if (!existsSync(copy)) cpSync(join(TEMPLATE_FOLDER, template), copy, { recursive: true })
   }
-  if (method.code !== undefined) method.code = briefPath(folder, method.code)
+  if (method.code !== undefined && method.code !== TEXT_ROUTE) method.code = briefPath(folder, method.code)
   const draft = amend(from?.draft, change)
   const table = readTable(resolve(folder, draft.data.file))
-  if (draft.teacher && !project.sessionId) throw new TrainingError('Select a linked project to record a teacher batch.', 'BRIEF_INVALID')
   if (draft.teacher?.gate && !draft.teacher.artifact) {
     throw new TrainingError('Set teacher.artifact to the student weights filename for independent evaluation.', 'BRIEF_INVALID')
   }
   if (draft.teacher && !args.teacher && from?.facts.file !== table.digest) {
     throw new TrainingError('The teacher dataset changed. Provide the new generation details.', 'BRIEF_INVALID')
   }
-  if (!draft.teacher && project.briefs.some(previous => previous.draft.teacher && previous.facts.file === table.digest)) {
+  if (!draft.teacher && record.briefs.some(previous => previous.draft.teacher && previous.facts.file === table.digest)) {
     throw new TrainingError('This file was generated by a teacher. Keep its origin and review it before student use.', 'BRIEF_INVALID')
   }
-  const { facts: ofTable, parts } = divideForProject(table, draft.data, project)
+  const { facts: ofTable, parts } = divideForSession(table, draft.data, record)
+  if (draft.method?.code === TEXT_ROUTE) {
+    const labels = Object.keys(ofTable.classes ?? {})
+    const params = draft.method.params
+    const { epochs = 12, priority_label: priority, miss_cost: cost } = params
+    if (draft.teacher || draft.method.gpus !== 0 || draft.data.input.length !== 1 || labels.length < 2 || labels.length > 20) {
+      throw new TrainingError('Use text-route with one text column, 2–20 recurring supplied labels and no GPU or teacher.', 'BRIEF_INVALID')
+    }
+    if (Object.keys(params).some(k => !['epochs', 'priority_label', 'miss_cost', 'label_names'].includes(k))
+      || typeof epochs !== 'number' || !Number.isInteger(epochs) || epochs < 1 || epochs > 30
+      || ((priority !== undefined || cost !== undefined) && (typeof priority !== 'string' || !labels.includes(priority)
+        || typeof cost !== 'number' || cost <= 1 || cost > 5))) {
+      throw new TrainingError('Use only epochs (1–30), optional label_names and optionally both priority_label and miss_cost (>1 to 5).', 'BRIEF_INVALID')
+    }
+    if (params.label_names !== undefined) {
+      let names: unknown
+      try { names = JSON.parse(String(params.label_names)) } catch (_invalid) { names = undefined }
+      if (!names || typeof names !== 'object' || Array.isArray(names) || Object.keys(names).length !== labels.length
+        || !Object.entries(names).every(([key, name]) => labels.includes(key) && typeof name === 'string' && name.trim() && name.length <= 60)) {
+        throw new TrainingError('label_names must be a JSON string mapping each class to its display name.', 'BRIEF_INVALID')
+      }
+    }
+  }
   const comparison = draft.teacher && draft.data.current ? reviewSample(table, draft.data, parts.train).comparison : undefined
   const facts = {
     ...ofTable, ...comparison ? { comparison } : {},
-    ...draft.method === undefined ? {} : { code: readCode(resolve(folder, draft.method.code), table.digest).digest },
+    ...draft.method === undefined ? {} : { code: methodCode(folder, draft.method.code, table.digest).digest },
   }
   const changed = from === undefined ? undefined : differences(from, { draft, facts })
   if (from !== undefined && from === latest && changed?.length === 0 && JSON.stringify(from.draft.suggested) === JSON.stringify(draft.suggested)) {
@@ -142,9 +170,9 @@ export function writeBrief(source: string | Project, args: BriefChange): BriefWr
       throw new TrainingError('A comparison needs a change to a student parameter. Explain the expected improvement first.', 'BRIEF_INVALID')
     }
     brief.sourceRun = sourceRun.id
-    requireSourceConditions(project, brief)
+    requireSourceConditions(record, brief)
   }
-  project.append({ kind: 'brief', brief })
+  record.append({ kind: 'brief', brief })
   const open = openPoints(brief)
   if (draft.teacher) open.push('Review the teacher examples with train_review. Training requires a separate confirmation.')
   const uncertain = unconfirmable(draft.standard, parts.test)
@@ -165,20 +193,19 @@ export function writeBrief(source: string | Project, args: BriefChange): BriefWr
 
 /**
  * Measure a way to answer without a trained model on the self-test rows, and remember it for later comparisons.
- * @param source - the current project or its folder.
+ * @param record - the current training record.
  * @param baseline - the way to answer.
  * @returns its scores against the newest version's limits.
  * @throws {TrainingError} without a brief.
  */
-export function measureBaseline(source: string | Project, baseline: Baseline): { on: 'self-test'; version: number } & Report {
-  const project = typeof source === 'string' ? Project.open(source) : source
-  const { brief, folder } = project
+export function measureBaseline(record: TrainingRecord, baseline: Baseline): { on: 'self-test'; version: number } & Report {
+  const { brief, folder } = record
   if (brief === undefined) throw new TrainingError('write the brief first: the limits decide what is measured', 'BRIEF_NOT_READY')
   const table = readTable(resolve(folder, brief.draft.data.file))
-  const { dev } = verifiedParts(table, brief, project).parts
+  const { dev } = verifiedParts(table, brief, record).parts
   const predictions = answerWith(baseline, table, dev, brief.draft.data.answer)
   const scores = report(brief.draft.standard, judge(dev, predictions, undefined))
-  project.append({ kind: 'baseline', baseline })
+  record.append({ kind: 'baseline', baseline })
   return { on: 'self-test', version: brief.version, ...scores }
 }
 
@@ -197,17 +224,16 @@ function summary(run: Run, progress?: Progress) {
 }
 
 /**
- * Report the project's versions and runs, and one run in detail.
- * @param source - the project, when present, or its folder.
+ * Report the record's versions and runs, and one run in detail.
+ * @param record - the current training record.
  * @param runs - the runs this Host follows.
  * @param id - the run to detail; the newest when absent.
  * @param follower - who hears the end of a run that nobody follows yet.
  * @returns what is recorded; for a run that has not ended, where it is now.
  */
-export function status(source: string | Project | undefined, runs: Runs, id: string | undefined, follower: Follower): Record<string, unknown> {
-  const project = typeof source === 'string' ? Project.read(source) : source
-  if (project?.brief === undefined) return { note: 'This folder has no training project yet.' }
-  const { briefs } = project
+export function status(record: TrainingRecord | undefined, runs: Runs, id: string | undefined, follower: Follower): Record<string, unknown> {
+  if (record?.brief === undefined) return { note: 'This Session has no training brief yet.' }
+  const { briefs } = record
   const versions = briefs.map((brief, index) => {
     const before = briefs.find(({ version }) => version === brief.basedOn) ?? briefs[index - 1]
     return {
@@ -217,20 +243,20 @@ export function status(source: string | Project | undefined, runs: Runs, id: str
       changed: before === undefined ? ['first version'] : differences(before, brief).map(({ field }) => field),
     }
   })
-  const all = project.runs
-  if (all.length === 0) return { versions, runs: [], learning: learningSummary(project, project.brief), note: 'No run yet.' }
-  const run = project.run(id)
+  const all = record.runs
+  if (all.length === 0) return { versions, runs: [], learning: learningSummary(record, record.brief), note: 'No run yet.' }
+  const run = record.run(id)
   if (run.end !== undefined) {
     const { result } = run.end
     const brief = briefs.find(item => item.version === run.version)!
-    const comparison = sourceComparison(project, run)
+    const comparison = sourceComparison(record, run)
     return {
-      versions, runs: all.map(item => summary(item, item.end ? undefined : runs.progress(project, item.id))), ...comparison && { comparison },
-      detail: { ...summary(run), ...result, learning: learningSummary(project, brief, run.id) },
+      versions, runs: all.map(item => summary(item, item.end ? undefined : runs.progress(record, item.id))), ...comparison && { comparison },
+      detail: { ...summary(run), ...result, textRelease: textRelease(record, brief, run), learning: learningSummary(record, brief, run.id) },
     }
   }
-  if (!project.sessionId || project.sessionId === run.authorization?.sessionId) runs.resume(project, follower)
-  const progress = runs.progress(project, run.id)
+  if (record.sessionId === run.authorization?.sessionId) runs.resume(record, follower)
+  const progress = runs.progress(record, run.id)
   const detail = summary(run, progress)
   let note = 'The original call is active. Wait for the background update. Do not poll or submit it again.'
   if (detail.state === 'pending') {
@@ -283,21 +309,20 @@ export function previewMistake(row: Judged) {
 
 /**
  * Show where a finished run answered the self-test wrongly.
- * @param source - the current project or its folder.
+ * @param record - the current training record.
  * @param runs - reads the run's answers.
  * @param args - the run, optional source record numbers, right answer and example limit.
  * @returns only matching mistakes for a row selection, otherwise a summary and examples with their other columns.
  * @throws {ToolArgsError} when the selected row numbers exceed one page.
  */
 export function errors(
-  source: string | Project, runs: Runs, args: { run?: string; rows?: readonly number[]; answer?: string; limit?: number },
+  record: TrainingRecord, runs: Runs, args: { run?: string; rows?: readonly number[]; answer?: string; limit?: number },
 ): Record<string, unknown> {
   if (args.rows !== undefined && args.rows.length > MOST_SHOWN_ROWS) {
     throw new ToolArgsError([`request up to ${String(MOST_SHOWN_ROWS)} source records per call`])
   }
-  const project = typeof source === 'string' ? Project.open(source) : source
-  const run = project.run(args.run)
-  const { rows, table, brief } = runs.selfTest(project, run)
+  const run = record.run(args.run)
+  const { rows, table, brief } = runs.selfTest(record, run)
   const wrong = mistakes(rows, args.answer)
   if (args.rows !== undefined) {
     const requested = new Set(args.rows)

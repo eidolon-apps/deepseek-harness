@@ -1,83 +1,116 @@
-/** Session hero and Playground share six optional, editable starting points. */
-import { useRef, useState } from 'react'
+/** Conversation inputs and navigation. All commands leave submission to the user. */
+import { type ReactNode, useEffect, useRef, useState } from 'react'
 import {
-  Button, FailureNotice, IconChevronDownOutlineRegular, IconChevronRightOutlineRegular, IconCodeOutlineRegular,
-  IconCompareSplitOutlineRegular, IconFolderOpenOutlineRegular, IconGaugeOutlineRegular, IconLayersOutlineRegular,
-  IconListPenOutlineRegular, IconPlayOutlineRegular, Menu, Modal,
+  Button, FailureNotice, IconListPenOutlineRegular, IconThinkOutlineRegular,
+  IconLayersOutlineRegular, Modal, Tooltip,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { ObservableSnapshot } from '@deepseek-ai/dsh-client-store'
+import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
+import { stateAddress } from './training-state.ts'
+import { AssetPicker, type AssetActions } from './Assets.tsx'
 import type { ExplorationAction, ExplorationEdit } from './exploration-draft.ts'
 import type { ExplorationAxis } from '../shared/exploration-catalog.ts'
 import { ExplorationDialog } from './Exploration.tsx'
 import type { PrepareDraft } from './draft.ts'
 import type { NS } from './locales.ts'
 import css from './TrainingTab.module.css'
+import starter from './Starter.module.css'
 
 type Copy = PropsLocale<typeof NS>
 type Draft = ReturnType<PrepareDraft>
-type StartProps = Copy & { prepareDraft: PrepareDraft }
-const intents = [
-  ['define', 'defineHint', 'definePrompt', IconListPenOutlineRegular],
-  ['prepare', 'prepareHint', 'preparePrompt', IconLayersOutlineRegular],
-  ['compare', 'compareHint', 'comparePrompt', IconCompareSplitOutlineRegular],
-  ['improve', 'improveHint', 'improvePrompt', IconGaugeOutlineRegular],
-  ['reproduce', 'reproduceHint', 'reproducePrompt', IconCodeOutlineRegular],
-  ['deliver', 'deliverHint', 'deliverPrompt', IconPlayOutlineRegular],
-] as const
+type Home = PropsRuntime<'conversation.hero.options'>
 
-/** Browser-only edits available in a bound hero. */
-export interface HeroActions extends ExplorationAction {
+/** @param props - DSH home layer. @returns a layout-neutral frame that leaves workspace setup visible. */
+export function HomeFrame({ hero, children }: PropsRuntime<'conversation.hero.frame'> & { children: ReactNode }) {
+  return <div className={hero ? starter.home : starter.frame}>{children}</div>
+}
+
+export interface ExploreActions extends ExplorationAction {
   prepareDraft: PrepareDraft
-  openWorkspace(): void
 }
 
-type HeroProps = PropsRuntime<'conversation.hero.options'> & Copy & InjectFace<HeroActions>
-
-/**
- * Show one compact menu in the existing workspace row.
- * @param props - Session-bound draft and sidebar actions.
- * @returns the optional starter, without an eager project read.
- */
-export function TrainingHero({ sessionId, t, prepareDraft, beginExploration, openWorkspace }: HeroProps) {
-  return <StartMenu key={sessionId} t={t} prepareDraft={prepareDraft} beginExploration={beginExploration} openWorkspace={openWorkspace} />
-}
-
-/**
- * Offer the same starts on an existing project without replacing its current selection.
- * @param props - the hero alone supplies a link to the workspace.
- * @returns a keyboard-accessible action menu and any required draft review.
- */
-export function StartMenu({ t, prepareDraft, openWorkspace, beginExploration }:
-  StartProps & Partial<ExplorationAction> & { openWorkspace?: () => void }) {
-  const [open, show] = useState(false)
-  const anchor = useRef<HTMLButtonElement>(null)
+/** @param props - active main Session. @returns two ways to explore the same editable draft. */
+export function ExploreMenu({ t, beginExploration, prepareDraft }: Copy & ExploreActions) {
   const { explore, dialog, draft, report } = useExplorer(t, prepareDraft, beginExploration)
-  const rows = intents.map(([id, , , Icon]) => ({ id, label: t(id), icon: <Icon size={14} /> }))
-  const entries = openWorkspace ? [
-    { id: 'scenario', label: t('exploreScenario'), icon: <IconLayersOutlineRegular size={14} /> },
-    { id: 'method', label: t('exploreMethod'), icon: <IconGaugeOutlineRegular size={14} /> },
-  ] : []
   return <>
-    <Menu portal autoFocus open={open} onClose={() => { show(false) }}
-      items={[...entries, ...rows]} footer={openWorkspace ? [
-        { id: 'workspace', label: t('openPlayground'), icon: <IconFolderOpenOutlineRegular size={14} /> },
-      ] : []}
-      onSelect={id => {
-        show(false)
-        if (id === 'workspace') return openWorkspace?.()
-        if (id === 'scenario' || id === 'method') return explore(id)
-        const intent = intents.find(([key]) => key === id)
-        if (!intent) return
-        const outcome = prepareDraft(t(intent[2]))
-        if (outcome !== 'added') anchor.current?.focus({ preventScroll: true })
-        report(outcome)
-      }}
-      anchor={<Button ref={anchor} size="sm" className={css.trigger} aria-expanded={open} aria-haspopup="menu"
-        icon={<IconGaugeOutlineRegular size={16} />} onClick={() => { show(!open) }}>
-        {t(openWorkspace ? 'start' : 'newGoal')}<IconChevronDownOutlineRegular size={14} />
-      </Button>} />
+    <Button size="sm" aria-haspopup="dialog" icon={<IconListPenOutlineRegular size={15} />}
+      onClick={() => { explore('scenario') }}>{t('explore')}</Button>
     {dialog}
-    <DraftReview t={t} draft={draft} report={report} inHero={!!openWorkspace} />
+    <DraftReview t={t} draft={draft} report={report} inChat />
+  </>
+}
+
+/** Home and board use the same receiving editor as the native composer commands. */
+export interface PlaygroundNavigation {
+  openPlayground(): void
+  chooseAsset(): void
+}
+
+/** @param props - home options. @returns shortcuts without requiring a training mode. */
+export function HomeOptions(props: Home & Copy & InjectFace<ExploreActions & PlaygroundNavigation>) {
+  const { sessionId, useResource, t } = props
+  const { status, value } = useResource<'eidolon-playgrounds'>(stateAddress(sessionId))
+  return <div className={starter.shortcuts}>
+    <PlaygroundLauncher t={t} openPlayground={props.openPlayground} side="top" />
+    {status === 'live' && value?.state === 'ready' && value.canTrain && <>
+      <Tooltip label={t('reuseDescription')} side="top">
+        <Button size="sm" aria-haspopup="dialog" icon={<IconLayersOutlineRegular size={15} />} onClick={props.chooseAsset}>{t('reuse')}</Button>
+      </Tooltip>
+      <ExploreMenu key={sessionId} t={t} prepareDraft={props.prepareDraft} beginExploration={props.beginExploration} />
+    </>}
+  </div>
+}
+
+/** @param props - header utility. @returns a stable route even before a record exists or when a read fails. */
+export function PlaygroundButton({ t, openPlayground }:
+  PropsRuntime<'conversation.session.header.utilities'> & Copy & InjectFace<Pick<PlaygroundNavigation, 'openPlayground'>>) {
+  return <PlaygroundLauncher t={t} openPlayground={openPlayground} side="bottom" />
+}
+
+function PlaygroundLauncher({ t, openPlayground, side }: Copy & Pick<PlaygroundNavigation, 'openPlayground'> & { side: 'top' | 'bottom' }) {
+  return <Tooltip label={t('openPlayground')} side={side} portal>
+    <Button className={starter.launcher} size="sm" aria-label={t('openPlayground')} onClick={openPlayground}
+      icon={<IconThinkOutlineRegular size={16} />} />
+  </Tooltip>
+}
+
+export interface ComposerCommand {
+  sessionId: SessionId
+  action: 'assets' | 'explore'
+}
+export interface OverlayActions extends AssetActions, ExploreActions {
+  hooks: { trainingCommand: ObservableSnapshot<ComposerCommand | undefined> }
+  dismiss(command: ComposerCommand): void
+  revealFirstResult(): void
+}
+
+type Overlay = PropsRuntime<'conversation.input.overlay'> & Copy & InjectFace<OverlayActions>
+
+/** @param props - resident composer overlay. @returns a dialog only for the requesting Session. */
+export function ComposerOverlay(props: Overlay) {
+  const { sessionId, t, useResource, useTrainingCommand, dismiss, addAsset, revealFirstResult } = props
+  const command = useTrainingCommand(state => state?.sessionId === sessionId ? state : undefined)
+  const { status, value } = useResource<'eidolon-playgrounds'>(stateAddress(sessionId))
+  const record = status === 'live' && value?.state === 'ready' ? value : undefined
+  const previousEmpty = useRef<SessionId | undefined>(undefined)
+  useEffect(() => {
+    const first = previousEmpty.current === sessionId && record && record.head.revision > 0
+    previousEmpty.current = record && !record.hasContent ? sessionId : undefined
+    if (first) revealFirstResult()
+  }, [record, sessionId, revealFirstResult])
+  const { explore, dialog, draft, report } = useExplorer(t, props.prepareDraft, props.beginExploration)
+  useEffect(() => {
+    if (command?.action === 'explore') {
+      dismiss(command)
+      explore('scenario')
+    }
+  }, [command, dismiss, explore])
+  return <>
+    {command?.action === 'assets' && <AssetPicker key={sessionId} t={t} sessionId={sessionId} useResource={useResource}
+      addAsset={addAsset} sourceTitle={props.sourceTitle} close={() => { dismiss(command) }} />}
+    {dialog}
+    <DraftReview t={t} draft={draft} report={report} inChat />
   </>
 }
 
@@ -86,74 +119,42 @@ export function StartMenu({ t, prepareDraft, openWorkspace, beginExploration }:
  * @param props - prepared edit or the outcome of applying it.
  * @returns the shared modal for confirmation, or an inline outcome.
  */
-export function DraftReview({ t, draft, report, inHero }: Copy & {
+export function DraftReview({ t, draft, report, inChat }: Copy & {
   draft: Draft | undefined
   report(value: Draft | undefined): void
-  inHero?: boolean
+  inChat?: boolean
 }) {
   const cancel = () => { report(undefined) }
-  if (!draft || (inHero && draft === 'added')) return null
+  if (!draft || (inChat && draft === 'added')) return null
   if (typeof draft === 'string') {
-    if (inHero) return <Modal open title={t('draftPreview')} closeLabel={t('cancel')} onClose={cancel}>
+    if (inChat) return <Modal open title={t('draftPreview')} closeLabel={t('cancel')} onClose={cancel}>
       {t(draft)}
     </Modal>
-    if (draft === 'draftBlocked' || draft === 'targetConflict' || draft === 'targetOnly' || draft === 'finishDiscussion') return <FailureNotice message={t(draft)} />
+    if (draft === 'draftBlocked' || draft === 'finishDiscussion') return <FailureNotice message={t(draft)} />
     return <div role="status" className={css.label}>{t(draft)}</div>
   }
   let description = t('appendHint')
-  if (draft.destination) description = t('destinationHint', { title: draft.destination })
   if (draft.sourceTitle) description = t('quoteSource', { title: draft.sourceTitle })
-  let confirmation = t('append')
-  if (draft.destination && !draft.prompt) confirmation = t('chooseTarget')
-  if (draft.replacing) confirmation = t('replaceTarget')
-  return <Modal open title={t(draft.replacing ? 'replaceTarget' : 'draftPreview')}
+  const confirmation = t('append')
+  return <Modal open title={t('draftPreview')}
     description={draft.proposalRevision ? t('proposalDraftHint') : description} closeLabel={t('cancel')} onClose={cancel}
     footer={<>
       <Button data-modal-autofocus onClick={cancel}>{t('cancel')}</Button>
       <Button variant="primary" onClick={() => { report(draft.confirm()) }}>{confirmation}</Button>
     </>}>
     {draft.prompt && <div className={css.prompt}>{draft.prompt}</div>}
-    {(draft.marker || draft.quoteDetails) && <details className={css.details}>
-      <summary>{t(draft.marker ? 'referenceDetails' : 'quoteDetails')}</summary>
-      <div className={css.prompt}>{draft.marker ?? draft.quoteDetails}</div>
+    {(draft.quoteDetails) && <details className={css.details}>
+      <summary>{t('quoteDetails')}</summary>
+      <div className={css.prompt}>{draft.quoteDetails}</div>
     </details>}
   </Modal>
 }
 
-/** A starter mirrors project selection in the composer, independent of sidebar navigation. */
-export type StarterHint = 'defaultHint' | 'chooseHint' | 'selectedHint' | 'switchHint'
-
-/**
- * Explain the outcome of each starting point on an empty project.
- * @param props - the same local edit as the hero.
- * @returns six choices with no implicit method or model.
- */
-export function Starters({ t, prepareDraft, hint = 'emptyHint' }: StartProps & {
-  hint?: 'discussHint' | 'emptyHint' | StarterHint
-}) {
-  const [draft, report] = useState<Draft>()
-  return <section className={css.group}>
-    <div className={css.label}>{t(hint)}</div>
-    <div className={css.choices}>
-      {intents.map(([key, hint, prompt, Icon]) => <Button key={key} className={css.choice}
-        onClick={() => { report(prepareDraft(t(prompt))) }}>
-        <Icon size={18} />
-        <span className={css.choiceText}>
-          <span className={css.heading}>{t(key)}</span>
-          <span className={css.label}>{t(hint)}</span>
-        </span>
-        <IconChevronRightOutlineRegular size={16} />
-      </Button>)}
-    </div>
-    <DraftReview t={t} draft={draft} report={report} />
-  </section>
-}
-
-function useExplorer(t: Copy['t'], prepareDraft: PrepareDraft, begin: ExplorationAction['beginExploration'] | undefined) {
+function useExplorer(t: Copy['t'], prepareDraft: PrepareDraft, begin: ExplorationAction['beginExploration']) {
   const [active, show] = useState<{ axis: ExplorationAxis; edit: ExplorationEdit }>()
   const [draft, report] = useState<Draft>()
   const explore = (axis: ExplorationAxis) => {
-    const edit = begin?.()
+    const edit = begin()
     if (edit) show({ axis, edit })
     else report('draftBlocked')
   }
@@ -164,24 +165,4 @@ function useExplorer(t: Copy['t'], prepareDraft: PrepareDraft, begin: Exploratio
       report(active.edit.append(choices, text, prepareDraft))
     }} />
   return { dialog, explore, draft, report }
-}
-
-/**
- * @param props - the sidebar’s draft command and translated labels.
- * @returns both entry points to the same conversation preferences.
- */
-export function Preferences({ t, prepareDraft, beginExploration }: StartProps & ExplorationAction) {
-  const { explore, dialog, draft, report } = useExplorer(t, prepareDraft, beginExploration)
-  return <section className={css.group} aria-label={t('preferences')}>
-    <div className={css.actions}>
-      <Button size="sm" variant="outline" aria-haspopup="dialog" onClick={() => { explore('scenario') }}>
-        {t('exploreScenario')}
-      </Button>
-      <Button size="sm" variant="outline" aria-haspopup="dialog" onClick={() => { explore('method') }}>
-        {t('exploreMethod')}
-      </Button>
-    </div>
-    {dialog}
-    <DraftReview t={t} draft={draft} report={report} />
-  </section>
 }

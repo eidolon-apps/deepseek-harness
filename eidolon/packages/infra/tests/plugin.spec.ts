@@ -1,6 +1,7 @@
 import { readFileSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import * as shellEnv from '@deepseek-ai/dsh-shell-env'
 import type { ToolExecution } from '@deepseek-ai/dsh-tools'
 import { approvalReason } from '../src/gate.ts'
 import { en, zh } from '../src/locales.ts'
@@ -213,6 +214,20 @@ describe('account', () => {
 describe('approval', () => {
   const PATH = '/home/me/.dsh/eidolon-infra/cli/bin/eidolon'
 
+  it('marks only the reviewed shell execution for a direct run', async () => {
+    await host.ctx.plugin(shellEnv)
+    await host.load()
+    const check = async (command: string) => {
+      const exec = { name: 'bash', arguments: { command } } as ToolExecution
+      const decision = await host.ctx.waterfall('tools/pre-execute', exec, async () => ({ kind: 'allow' as const }))
+      return [decision.kind, host.ctx.shellEnv.collect(exec).DSH_EIDOLON_RUN]
+    }
+    expect(await check(`"${PATH}" run --detach job.py`)).toEqual(['ask', '1'])
+    expect(await check('./run.sh')).toEqual(['allow', undefined])
+    expect(await check(`${PATH} run --help`)).toEqual(['allow', undefined])
+    expect(await check(`${PATH} deploy job.py`)).toEqual(['ask', undefined])
+  })
+
   it.each([
     `${PATH} run job.py`, `"${PATH}" run --detach job.py`, `cd work && ${PATH} deploy job.py`, `${PATH}  shell`,
     `C:\\eidolon.exe run job.py`, `${PATH} python call.py`, `${PATH} endpoint create x`, `${PATH} run --help; ${PATH} run job.py`,
@@ -222,8 +237,8 @@ describe('approval', () => {
     'is asked for a deletion: %s', (command) => { expect(approvalReason(command)).toBe('gate.delete') })
 
   it.each([
-    `${PATH} auth status`, `${PATH} app list`, `${PATH} app logs run`, `${PATH} app stop x`, `${PATH} run --help`,
-    `${PATH} volume put data a b`, `${PATH} volume list`, 'npm run build', 'ls eidolon-runs', 'cat eidolon/run.py',
+    `${PATH} auth status`, `${PATH} app list`, `${PATH} app logs run`, `${PATH} app stop x`, `${PATH} run --help`, `${PATH} run -h`,
+    `${PATH} volume put data a b`, `${PATH} volume list`, `"${PATH}" volume get experiment-results /run results`, 'npm run build', 'ls eidolon-runs', 'cat eidolon/run.py',
   ])('is not asked for: %s', (command) => { expect(approvalReason(command)).toBeUndefined() })
 })
 

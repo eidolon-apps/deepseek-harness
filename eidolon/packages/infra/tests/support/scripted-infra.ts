@@ -63,7 +63,11 @@ export class ScriptedInfra implements Pick<EidolonInfra, 'available' | 'python'>
     const say = (stage: string, more: object = {}): void => { options.onLine(JSON.stringify({ stage, ...more })) }
     const call = path.replace(/\.json$/u, '.call')
     const result = path.replace(/\.json$/u, '.result.json')
+    const released = () => writeFileSync(path.replace(/\.json$/u, '.release.json'), JSON.stringify({
+      app: 'ap-test', call: 'fc-scripted', state: 'STOPPED', tasks: 0,
+    }))
     if (command === 'stop') {
+      released()
       this.cancel?.()
       say('stopped')
       return { exitCode: 0, stderr: '' }
@@ -93,6 +97,7 @@ export class ScriptedInfra implements Pick<EidolonInfra, 'available' | 'python'>
     writeFileSync(result, JSON.stringify(fault === undefined
       ? { seconds: 40, dev: this.answers(order, order.dev), test: this.answers(order, order.test) }
       : { seconds: 20, error: 'code', detail: fault }))
+    released()
     say('finished')
     return { exitCode: 0, stderr: '' }
   }

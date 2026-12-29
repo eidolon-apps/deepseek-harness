@@ -1,0 +1,57 @@
+import { randomUUID } from 'node:crypto'
+import { TrainingRecord } from '../src/train/record.ts'
+import type { PlaygroundStore } from '../src/train/playgrounds/store.ts'
+/** Small live DSH storage stack for the API and native tool tests. */
+import { join } from 'node:path'
+import { type Context, Service } from '@deepseek-ai/cordis'
+import { brandString } from '@deepseek-ai/dsh-brand'
+import type { SessionId } from '@deepseek-ai/dsh-session/types'
+import Storage from '@deepseek-ai/dsh-storage'
+import * as Domain from '@deepseek-ai/dsh-storage-domain'
+import type { WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
+import * as Playgrounds from '../src/train/playgrounds/index.ts'
+
+/** Open one file-backed database and supply a mutable registry for migration and archive tests. */
+export async function playgroundHost(ctx: Context, directory: string) {
+  await ctx.plugin(Storage)
+  await ctx.plugin(Domain, { backend: 'sqlite' })
+  await ctx.plugin(Playgrounds, { path: join(directory, 'playgrounds.sqlite') })
+  const workspaceId = brandString<WorkspaceId>('workspace-one')
+  const other = brandString<WorkspaceId>('workspace-two')
+  class Registry extends Service {
+    readonly owners = new Map<SessionId, WorkspaceId>()
+    readonly archivedSessionIds: SessionId[] = []
+    resolveBySession(sessionId: SessionId) {
+      const id = this.owners.get(sessionId)
+      return id ? {
+        id, title: 'Workspace', sessionIds: [...this.owners].filter(([, workspace]) => workspace === id).map(([session]) => session),
+      } : undefined
+    }
+  }
+  const registry = new Registry(ctx, 'workspaceRegistry')
+  return { workspaceId, other, registry, store: ctx.eidolonPlaygrounds }
+}
+
+export function seed(store: PlaygroundStore, workspaceId: WorkspaceId, sessionId: SessionId) {
+  return store.publish({ workspaceId, sessionId, operationId: randomUUID(), revision: 0, checkAccess: () => {},
+    entries: [{ kind: 'baseline', baseline: { kind: 'constant', answer: 'a' }, at: new Date().toISOString() }] })
+}
+
+export function openRecord(store: PlaygroundStore, workspaceId: WorkspaceId, sessionId: SessionId, folder: string): TrainingRecord {
+  const base = store.get(sessionId)
+  let revision = base?.revision ?? 0
+  return new TrainingRecord(folder, {
+    sessionId, revision, entries: base?.entries ?? [], ...base && { commitId: base.commitId },
+    reopen: () => openRecord(store, workspaceId, sessionId, folder),
+    checkDispatch(expected) {
+      if (store.get(sessionId)?.revision !== expected) throw new Error('Revision changed')
+    },
+    async publish(entries) {
+      const changes = { workspaceId, revision, sessionId, entries, operationId: randomUUID() }
+      const receipts = entries.every(e => e.kind === 'submitted' || e.kind === 'end' || e.kind === 'report-end')
+      const result = await (receipts ? store.publishReceipt(changes) : store.publish({ ...changes, checkAccess: () => {} }))
+      revision = result.revision
+      return result
+    },
+  })
+}

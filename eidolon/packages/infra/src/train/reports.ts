@@ -1,21 +1,23 @@
 /** Approval, dispatch and recovery of single-item CPU reports via the connected Infra launcher and DSH Jobs. */
 
 import { createHash, randomUUID } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { extname, join, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { z } from 'zod'
 import type { JobHandle, JobId, JobOutcome, JobRegistry } from '@deepseek-ai/dsh-jobs'
 import type { ToolExecution } from '@deepseek-ai/dsh-tools'
 import type { EidolonInfra } from '../service.ts'
-import { projectCard } from './approval.ts'
+import { manifest, matchesOutputs } from './experiment.ts'
+import { approvalQuote, confirmationCard } from './approval.ts'
 import { TrainingError } from './error.ts'
 import { destination, destinationLabel, type Identity } from './identity.ts'
 import { planView, readyItem, reportScores, type ReportOutcome, type ReportStart, type WorkItem, type WorkVersion } from './plan.ts'
-import { Project, readLocalBytes, readLocalFile } from './record.ts'
-import { releaseDigest } from './release.ts'
+import { TrainingRecord, readLocalBytes, readLocalFile } from './record.ts'
+import { confirmedRelease, hasSubmission, stopOrder } from './release.ts'
 import { verifyReportRows } from './report-rows.ts'
-import { isTrackerTeardown, type Follower, type RunSettings } from './runs.ts'
+import { Approvals, authorize, ManagedJobs } from './execution.ts'
+import type { Follower, RunSettings } from './runs.ts'
 import { parseTable, type Table } from './table.ts'
 
 declare module '@deepseek-ai/dsh-jobs' {
@@ -24,25 +26,20 @@ declare module '@deepseek-ai/dsh-jobs' {
 
 const SCRIPTS = fileURLToPath(new URL('../../train/', import.meta.url))
 const LAUNCHER = join(SCRIPTS, 'launch.py')
-const stages = new Set(['preparing', 'submitting', 'submitted', 'queued', 'checking', 'cleaning', 'saving', 'reloading', 'unreachable', 'finished'])
+const stages = ['checking', 'preparing', 'submitting', 'submitted', 'queued', 'cleaning', 'executing', 'saving', 'releasing', 'reloading', 'finished']
 const hash = (data: string | Buffer): string => createHash('sha256').update(data).digest('hex')
 const result = z.object({
   run: z.string(), local: z.string(), error: z.string().optional(),
-  seconds: z.number().nonnegative().optional(), report: reportScores.optional(),
+  seconds: z.number().nonnegative().optional(), report: reportScores.optional(), experiment: manifest.optional(),
 })
 const progress = z.object({ stage: z.string() })
 
-interface Settings extends Pick<RunSettings, 'home' | 'cpuCores' | 'cpuMemoryMiB'> {
+interface Settings extends Pick<RunSettings, 'home' | 'cpuCores' | 'cpuMemoryMiB' | 'gpuCores' | 'gpuMemoryMiB' | 'holdoutFile'> {
+  readonly maxExperimentGpus: number
   readonly reportSeconds: number
   readonly maxReportBytes: number
   readonly maxViewBytes: number
 }
-interface Tracker {
-  readonly controller: AbortController
-  readonly worker: Promise<JobOutcome>
-  stopping?: Promise<void>
-}
-
 function parse(text: string): unknown {
   try { return JSON.parse(text) } catch (_notJson) { return undefined }
 }
@@ -52,65 +49,84 @@ function stale(): never {
 }
 
 function mismatch(): never {
-  throw new TrainingError('The report order or receipt does not match this project and version. Check the original workspace.', 'RECORD_DAMAGED')
+  throw new TrainingError('The report order or receipt does not match this record and version. Check the original workspace.', 'RECORD_DAMAGED')
 }
 
-function binding(project: Project, item: WorkItem, run: string, digests: readonly string[], implementation: string): string {
-  return hash(JSON.stringify([project.viewId, item, run, digests, implementation]))
+function binding(record: TrainingRecord, item: WorkItem, run: string, digests: readonly string[], implementation: string): string {
+  return hash(JSON.stringify([record.sessionId, item, run, digests, implementation]))
 }
 
-function sourceFiles(project: Project, item: WorkItem, settings: Settings) {
+function sourceFiles(record: TrainingRecord, item: WorkItem, settings: Settings) {
   let remaining = settings.maxReportBytes
-  const held = new Set(project.briefs.map(brief => brief.facts.file))
+  const held = new Set(record.briefs.map(brief => brief.facts.file))
   const reports: Table[] = []
   const files = item.files.map((file, index) => {
-    const path = resolve(project.folder, file)
+    const path = resolve(record.folder, file)
     const type = extname(path).toLowerCase()
-    if (!['.csv', '.tsv', '.json', '.jsonl'].includes(type) || !path.startsWith(project.folder + sep)
+    const table = ['.csv', '.tsv', '.json', '.jsonl'].includes(type)
+    if ((!item.experiment && !table) || !path.startsWith(record.folder + sep) || path === settings.holdoutFile
         || path.startsWith(resolve(settings.home) + sep)) {
-      throw new TrainingError('Choose project CSV, TSV, JSON or JSONL files outside the private training folder.', 'DATA_UNREADABLE')
+      throw new TrainingError('Choose permitted workspace files outside private training storage. Reports need CSV, TSV, JSON or JSONL.', 'DATA_UNREADABLE')
     }
     let bytes: Buffer
     try { bytes = readLocalBytes(path, remaining) } catch (cause) {
       throw new TrainingError(`Check file ${String(index + 1)}. Reports need local, unlinked files within maxReportBytes.`, 'DATA_UNREADABLE', { cause })
     }
-    const fileName = `file-${String(index + 1)}${type}`
+    const fileName = item.experiment ? file : `file-${String(index + 1)}${type}`
     const digest = hash(bytes)
     if (held.has(digest)) throw new TrainingError('This table includes reserved evaluation rows. Supply independent report files.', 'DATA_UNREADABLE')
-    if (held.size) reports.push(parseTable(fileName, bytes))
+    if (held.size && table) reports.push(parseTable(fileName, bytes))
     remaining -= bytes.length
     return { file: fileName, digest, content: bytes.toString('base64') }
   })
-  if (reports.length) verifyReportRows(project, item, reports, settings)
+  if (reports.length) verifyReportRows(record, item, reports, settings)
   return files
 }
 
-function prepare(project: Project, item: WorkItem, settings: Settings, account: Identity, run: string) {
-  const files = sourceFiles(project, item, settings)
+function prepare(record: TrainingRecord, item: WorkItem, settings: Settings, account: Identity, run: string, retryOf?: string) {
+  const spec = item.experiment
+  if (spec && (spec.seconds > settings.reportSeconds || spec.gpus > settings.maxExperimentGpus)) {
+    throw new TrainingError(`Request at most ${settings.reportSeconds} seconds and ${settings.maxExperimentGpus} GPUs for this workspace.`, 'BRIEF_INVALID')
+  }
+  const files = sourceFiles(record, item, settings)
   const digests = files.map(file => file.digest)
   let implementation: string
   try {
-    implementation = hash(['identity.py', 'job.py', 'launch.py', 'report.py'].map(file => hash(readFileSync(join(SCRIPTS, file)))).join(''))
+    const scripts = ['identity.py', 'job.py', 'launch.py', spec ? 'experiment.py' : 'report.py']
+    implementation = hash(scripts.map(file => hash(readFileSync(join(SCRIPTS, file)))).join(''))
   } catch (cause) {
     throw new TrainingError('The report launcher is incomplete. Check the installed plugin.', 'INFRA_FAILED', { cause })
   }
-  const local = binding(project, item, run, digests, implementation)
+  const local = binding(record, item, run, digests, implementation)
   const { input, answer, current } = item
-  const { reportSeconds: seconds, cpuCores: cpu, cpuMemoryMiB: memory } = settings
+  const gpus = spec?.gpus ?? 0
+  const seconds = spec?.seconds ?? settings.reportSeconds
+  const cpu = gpus ? settings.gpuCores * gpus : settings.cpuCores
+  const memory = gpus ? settings.gpuMemoryMiB * gpus : settings.cpuMemoryMiB
+  if (retryOf) {
+    const prior = record.work.latest.get(item.id)?.start
+    if (prior?.run !== retryOf || prior.implementation !== implementation || prior.cpu !== cpu || prior.memory !== memory
+      || prior.authorization.site !== account.site || prior.authorization.workspace !== account.workspace
+      || prior.digests.some((digest, index) => digest !== digests[index])) stale()
+  }
   const order = JSON.stringify({
-    kind: 'report', app: `eidolon-${run}`, run, local, implementation, identity: account, volume: project.reportVolume,
-    seconds, cpu, memory, python: '3.13', gpus: 0, files, input, answer, current,
+    kind: spec ? 'experiment' : 'report', app: `eidolon-${run}`, run, local, implementation, identity: account, volume: record.reportVolume,
+    seconds, cpu, memory, python: '3.13', gpus, files,
+    ...spec ? { spec, controlCpu: settings.cpuCores, controlMemory: settings.cpuMemoryMiB, outputLimit: settings.maxReportBytes, receiptLimit: settings.maxViewBytes, retryOf } : { input, answer, current },
   })
-  const submission: ReportStart = {
-    kind: 'report', id: item.id, version: item.version, run, local, implementation, orderHash: hash(order), digests, seconds, cpu, memory,
+  if (Buffer.byteLength(order) > settings.maxReportBytes * 2 + settings.maxViewBytes) {
+    throw new TrainingError('The order exceeds the recovery size limit. Reduce files or options.', 'BRIEF_INVALID')
+  }
+  const submission: Omit<ReportStart, 'authorization'> = {
+    kind: 'report', id: item.id, version: item.version, run, local, implementation, orderHash: hash(order), digests, seconds, cpu, memory, ...retryOf && { retryOf },
   }
   return { submission, order }
 }
 
-/** Bind a report to its original project, DSH approval and site. A read never starts a call. */
+/** Bind a report to its original record, DSH approval and site. A read never starts a call. */
 export class Reports {
-  private readonly cards = new WeakMap<ToolExecution['token'], { run: string; revision: number; orderHash: string }>()
-  private readonly active = new Map<string, Tracker>()
+  private readonly cards = new Approvals<{ run: string; revision: number; orderHash: string; retryOf?: string }>()
+  private readonly active = new ManagedJobs<string>()
 
   /**
    * @param infra - the plugin's connected CLI.
@@ -124,23 +140,11 @@ export class Reports {
   ) {}
 
   /**
-   * @param project - authorized local history.
+   * @param record - authorized local history.
    * @returns aggregate reports without source files or private order details.
    */
-  summary(project: Project) {
-    return planView(project.work, project.viewId, project.reportVolume, this.active)
-  }
-
-  /**
-   * @param folder - the Session's local project folder.
-   * @returns a bounded, unlinked project record if present.
-   */
-  read(folder: string): Project | undefined {
-    try {
-      return Project.read(folder, { localOnly: true, maxViewBytes: this.settings.maxViewBytes })
-    } catch (cause) {
-      throw new TrainingError('Cannot safely open the local project record. Check the folder, history and maxViewBytes.', 'RECORD_DAMAGED', { cause })
-    }
+  summary(record: TrainingRecord) {
+    return planView(record.work, record.sessionId, record.reportVolume, this.active)
   }
 
   /**
@@ -152,165 +156,157 @@ export class Reports {
   }
 
   /**
-   * @param project - the directory and plan for the requested item.
+   * @param record - the directory and plan for the requested item.
    * @param item - a selected remote report version.
    * @param exec - one DSH approval and its cancellation signal.
+   * @param retryOf - preceding released attempt, only for an explicit retry.
    * @returns a bilingual description of every file sent and the allowed operation.
    */
-  async forApproval(project: Project, item: WorkItem, exec: ToolExecution) {
+  async forApproval(record: TrainingRecord, item: WorkItem, exec: ToolExecution, retryOf?: string) {
     const account = await this.destination(exec.signal)
     const run = `report-${randomUUID()}`
-    const { submission } = prepare(project, item, this.settings, account, run)
+    const { submission } = prepare(record, item, this.settings, account, run, retryOf)
     const { cpu, memory, seconds, orderHash } = submission
-    this.cards.set(exec.token, { run, revision: project.work.revision, orderHash })
+    this.cards.bind(exec.token, { run, revision: record.revision, orderHash, ...retryOf && { retryOf } })
     const destination = destinationLabel(account)
     const details = `${item.title} (${item.id} v${String(item.version)}) · ${String(cpu)} CPU · ${String(memory)} MiB`
     const files = item.files.map(file => JSON.stringify(file)).join(', ')
+    if (item.experiment) {
+      const { entry, outputs, packages = [], gpus } = item.experiment
+      const describe = (values: string[]) => values.map(approvalQuote).join(', ') || '—'
+      const resources = `${cpu} CPU · ${memory} MiB · ${gpus} GPU · ${seconds} s`
+      const scope = `${approvalQuote(item.title)} · ${item.id} v${item.version} · ${hash(JSON.stringify([item, submission.digests])).slice(0, 12)}`
+      const limits = `${this.settings.cpuCores} CPU · ${this.settings.cpuMemoryMiB} MiB`
+      return confirmationCard(record, {
+        en: `${retryOf ? 'Retry ' + retryOf : 'Run custom code'} · ${scope}\nSend only ${describe(item.files)} to ${destination}. Run ${approvalQuote(entry)} offline on Infra. Packages: ${describe(packages)}. Worker: ${resources}. Controller: ${limits}. Save ${describe(outputs)}. No deployment.`,
+        zh: `${retryOf ? '重试 ' + retryOf : '运行自定义程序'} · ${scope}\n只向 ${destination} 发送 ${describe(item.files)}。在 Infra 上运行 ${approvalQuote(entry)}，程序运行时禁用网络。依赖 ${describe(packages)}。计算上限 ${resources}。协调容器 ${limits}。保存 ${describe(outputs)}。不发布服务。`,
+      })
+    }
     const compare = item.current ? ` · ${item.current} = ${item.answer}` : ''
     const keys = item.input.join(', ')
-    return projectCard(project, {
+    return confirmationCard(record, {
       en: `${details} per container, up to two containers. Send all columns of ${files} to ${destination}. Group by ${keys || 'all columns except reference and prediction'}${compare}. Clean, save and reload on Infra. Up to ${String(seconds)} s per function. No training.`,
       zh: `${details}，按每个容器计，最多两个容器。将 ${files} 的全部列发送到 ${destination}。按${keys || '除答案和预测外的全部列'}分组${compare}，在站点清洗、保存并重载。每个函数最多 ${String(seconds)} 秒，不训练。`,
     })
   }
 
   /**
-   * @param project - project re-read after resolving the current destination.
+   * @param record - record re-read after resolving the current destination.
    * @param item - selected version at dispatch.
    * @param account - current authenticated site and workspace.
    * @param exec - the original execution, which consumes the confirmation once.
    * @param follower - owner of the job.
+   * @param retryOf - the same preceding attempt named in the approval.
    * @returns one job id. Only this path can submit a report.
    */
-  async start(project: Project, item: WorkItem, account: Identity, exec: ToolExecution, follower: Follower): Promise<JobId> {
-    const approved = this.cards.get(exec.token)
-    this.cards.delete(exec.token)
-    if (!approved || approved.revision !== project.work.revision) stale()
-    readyItem(project.work, item.id, item.version)
-    const { order, submission } = prepare(project, item, this.settings, account, approved.run)
+  async start(record: TrainingRecord, item: WorkItem, account: Identity, exec: ToolExecution, follower: Follower, retryOf?: string): Promise<JobId> {
+    const approved = this.cards.take(exec.token)
+    if (approved.revision !== record.revision || approved.retryOf !== retryOf) stale()
+    readyItem(record.work, item.id, item.version, retryOf)
+    const { order, submission } = prepare(record, item, this.settings, account, approved.run, retryOf)
     if (approved.orderHash !== submission.orderHash) stale()
-    exec.signal.throwIfAborted()
-    if (project.sessionId) {
-      submission.authorization = {
-        sessionId: project.sessionId, callId: exec.callId, site: account.site, workspace: account.workspace,
-        scopeDigest: submission.orderHash,
-      }
-    }
-    const started = this.track(project, submission, follower, order)
+    const authorization = authorize(record, exec, account, order)
+    const started = this.track(record, { ...submission, authorization }, follower, order)
     await started.published
     return started.job
   }
 
-  private recordOrder(project: Project, submission: ReportStart, order: string): void {
+  private recordOrder(record: TrainingRecord, submission: ReportStart, order: string): void {
     try {
-      const folder = join(this.settings.home, project.id)
+      const folder = join(this.settings.home, record.id)
       mkdirSync(folder, { recursive: true, mode: 0o700 })
-      const path = this.path(project, submission)
-      writeFileSync(path, order, { flag: 'wx', mode: 0o600 })
-      project.append(submission)
+      const path = this.path(record, submission)
+      writeFileSync(path, order, { flag: 'wx', mode: 0o600, flush: true })
+      record.append(submission)
     } catch (cause) {
-      throw new TrainingError('Could not save the private report order. No call was submitted. Check the project and plugin folders.', 'RECORD_DAMAGED', { cause })
+      throw new TrainingError('Could not save the private report order. No call was submitted. Check the record and plugin folders.', 'RECORD_DAMAGED', { cause })
     }
   }
 
   /**
-   * @param project - local project with an open report.
+   * @param record - local record with an open report.
    * @param value - matching historical item.
    * @param follower - owner to notify when its report ends.
    * @returns the job id, or undefined when this Host is already following the call.
    */
-  resume(project: Project, value: WorkVersion, follower: Follower): JobId | undefined {
-    const submission = this.openOrder(project, value)
-    if (!this.active.has(submission.run)) return this.track(project, submission, follower).job
+  resume(record: TrainingRecord, value: WorkVersion, follower: Follower): JobId | undefined {
+    const submission = this.openOrder(record, value)
+    if (!this.active.has(submission.run)) return this.track(record, submission, follower).job
   }
 
   /**
-   * @param project - local project containing the report.
+   * @param record - local record containing the report.
    * @param value - exact version to cancel.
    * @returns after the launcher confirms release. Unconfirmed calls stay open.
    */
-  async stop(project: Project, value: WorkVersion): Promise<void> {
-    const submission = this.openOrder(project, value)
+  async stop(record: TrainingRecord, value: WorkVersion): Promise<void> {
+    const submission = this.openOrder(record, value)
     const tracker = this.active.get(submission.run)
-    if (!tracker) return this.release(project, submission)
-    tracker.controller.abort()
-    tracker.stopping ??= tracker.worker.then(() => this.release(project, submission))
-    return tracker.stopping
+    return tracker ? tracker.stop() : this.release(record, submission)
   }
 
-  private path(project: Project, submission: ReportStart): string {
-    const folder = join(realpathSync.native(this.settings.home), project.id)
+  private path(record: TrainingRecord, submission: ReportStart): string {
+    const folder = join(realpathSync.native(this.settings.home), record.id)
     if (realpathSync.native(folder) !== folder) mismatch()
     return join(folder, `${submission.run}.json`)
   }
 
-  private openOrder(project: Project, value: WorkVersion): ReportStart {
+  private openOrder(record: TrainingRecord, value: WorkVersion): ReportStart {
     const { start, item, outcome } = value
     if (!start || outcome) throw new TrainingError('This item has no open report to follow or stop.', 'RUN_NOT_FOUND')
-    if (project.sessionId && start.authorization?.sessionId !== project.sessionId) {
+    if (start.authorization.sessionId !== record.sessionId) {
       throw new TrainingError('Follow or stop this report in the initiating Session.', 'BRIEF_OUTDATED')
     }
     if (!this.infra.available()) throw new TrainingError('Reconnect to the original Eidolon Infra site to check this call.', 'INFRA_FAILED')
     try {
-      const bytes = readLocalBytes(this.path(project, start), this.settings.maxReportBytes * 2 + this.settings.maxViewBytes)
+      const bytes = readLocalBytes(this.path(record, start), this.settings.maxReportBytes * 2 + this.settings.maxViewBytes)
       const order = z.object({ run: z.string(), local: z.string() }).parse(parse(bytes.toString('utf8')))
       if (hash(bytes) !== start.orderHash || order.run !== start.run || order.local !== start.local
-        || order.local !== binding(project, item, start.run, start.digests, start.implementation)) mismatch()
+        || order.local !== binding(record, item, start.run, start.digests, start.implementation)) mismatch()
     } catch (cause) {
-      throw new TrainingError('Cannot verify the original order. Use the same project folder and Host.', 'RECORD_DAMAGED', { cause })
+      throw new TrainingError('Cannot verify the original order. Use the same working directory and Host.', 'RECORD_DAMAGED', { cause })
     }
     return start
   }
 
-  private track(project: Project, submission: ReportStart, follower: Follower, order?: string) {
+  private track(record: TrainingRecord, submission: ReportStart, follower: Follower, order?: string) {
     const { run, id, version } = submission
     const command = order === undefined ? 'follow' : 'start'
-    let published = Promise.resolve()
-    const job = this.jobs.start({
-      ...follower, kind: 'report', label: `${id} v${String(version)} on Eidolon Infra`,
-      run: handle => {
-        // Job admission can fail. Persist the submission only after DSH has accepted the job.
-        if (order !== undefined) {
-          this.recordOrder(project, submission, order)
-          published = project.commit().then(() => project.checkDispatch())
-        }
-        const controller = new AbortController()
-        const worker = published.then(
-          () => this.watch(project, submission, command, handle, controller.signal),
-          (): JobOutcome => ({ status: 'failed', detail: 'The project decision was not verified. No report was sent.' }),
-        )
-        const tracker: Tracker = { controller, worker }
-        this.active.set(run, tracker)
-        const done = worker.then(async (outcome): Promise<JobOutcome> => {
-          if (!tracker.stopping) return outcome
-          try { await tracker.stopping } catch (_unconfirmed) { return pending(submission) }
-          return { status: 'killed', detail: `${run} stopped and released` }
-        }).finally(() => { this.active.delete(run) })
-        return {
-          done,
-          cancel: (reason) => {
-            if (controller.signal.aborted) return
-            controller.abort()
-            if (!isTrackerTeardown(reason)) tracker.stopping = worker.then(() => this.release(project, submission))
-          },
-        }
-      },
+    return this.active.start(this.jobs, {
+      ...follower, key: run, kind: 'report', label: `${id} v${String(version)} on Eidolon Infra`,
+      stopped: `${run} was stopped`,
+      initial: command === 'start' ? 'preparing' : 'checking',
+      ...order !== undefined && { publish: () => {
+        this.recordOrder(record, submission, order)
+        return record.commit().then(() => record.checkDispatch())
+      } },
+      watch: (handle, signal) => this.watch(record, submission, command, handle, signal),
+      release: () => this.release(record, submission),
+      uncertain: () => pending(submission),
     })
-    return { job, published }
   }
 
-  private async watch(project: Project, submission: ReportStart, command: 'start' | 'follow', handle: JobHandle, signal: AbortSignal): Promise<JobOutcome> {
+  private async watch(record: TrainingRecord, submission: ReportStart, command: 'start' | 'follow', handle: JobHandle, signal: AbortSignal): Promise<JobOutcome> {
     const { run, id, version, local } = submission
+    let observed = -1
     let finished = false
-    let submitted = command === 'follow'
+    let submitted = false
     try {
       if (signal.aborted) return pending(submission)
-      const path = this.path(project, submission)
+      const versioned = record.work.versions.find(entry => entry.start?.run === run)
+      if (!versioned) mismatch()
+      this.openOrder(record, versioned)
+      const path = this.path(record, submission)
       const { exitCode } = await this.infra.python([LAUNCHER, command, path], {
         signal,
         onLine: line => {
           const stage = progress.safeParse(parse(line)).data?.stage
-          if (!stage || !stages.has(stage)) return
+          if (!stage) return
+          const index = stages.indexOf(stage)
+          if (stage !== 'unreachable' && (index === -1 || index < observed)) return
+          if (index >= 0) observed = index
+          const tracker = this.active.get(run)
+          if (tracker) tracker.progress = stage
           if (stage === 'submitting' || stage === 'submitted') submitted = true
           if (stage === 'finished') finished = true
           handle.updateProgress(stage)
@@ -318,56 +314,57 @@ export class Reports {
       })
       if (signal.aborted) return { status: 'killed', detail: `Tracking stopped. Check ${run} before continuing.` }
       if (!finished || exitCode !== 0) {
-        if (submitted || existsSync(path.replace(/\.json$/u, '.submitting')) || existsSync(path.replace(/\.json$/u, '.call'))) return pending(submission)
+        if (command === 'follow' || submitted || hasSubmission(path)) return pending(submission)
       } else {
         const data = readLocalFile(path.replace(/\.json$/u, '.result.json'), this.settings.maxViewBytes)
         const receipt = result.safeParse(parse(data)).data
-        if (!receipt || receipt.run !== run || receipt.local !== local) return pending(submission)
+        if (!receipt || receipt.run !== run || receipt.local !== local
+          || [receipt.error, receipt.report, receipt.experiment].filter(field => field !== undefined).length !== 1) return pending(submission)
         const { report, seconds, error } = receipt
-        const item = project.work.versions.find(entry => entry.start?.run === run)?.item
-        if (error === undefined && report && seconds !== undefined && item && (item.deliverable === 'baseline') === (report.compared !== undefined)) {
-          const proof = releaseDigest(path, this.settings.maxViewBytes, true)
-          if (!proof) return pending(submission)
-          await this.end(project, submission, { status: 'done', scores: report, seconds }, proof)
+        const item = record.work.versions.find(entry => entry.start?.run === run)?.item
+        if (item?.experiment && error === undefined) {
+          const data = receipt.experiment
+          if (!data || report || seconds === undefined || !matchesOutputs(item.experiment, data)
+            || data.files.reduce((sum, file) => sum + file.bytes, 0) > this.settings.maxReportBytes) return pending(submission)
+          const { releaseDigest: proof } = confirmedRelease(path, this.settings.maxViewBytes, true)
+          const complete = !data.missing.length
+          await this.end(record, submission, { status: complete ? 'done' : 'failed', experiment: data, seconds }, proof)
+          return {
+            status: complete ? 'completed' : 'failed', detail: complete ? `${id} completed` : `${id} missing outputs`,
+            result: JSON.stringify({ id, version, run, seconds, files: data.files, metrics: data.metrics, missing: data.missing }),
+          }
+        }
+        if (error === undefined && report && seconds !== undefined && item && !item.experiment && (item.deliverable === 'baseline') === (report.compared !== undefined)) {
+          const { releaseDigest: proof } = confirmedRelease(path, this.settings.maxViewBytes, true)
+          await this.end(record, submission, { status: 'done', scores: report, seconds }, proof)
           return { status: 'completed', detail: `${id} v${String(version)} finished`, result: JSON.stringify({ id, version, run, report, seconds }) }
         }
       }
-      const proof = releaseDigest(path, this.settings.maxViewBytes, submitted)
-      if (project.sessionId && submitted && !proof) return pending(submission)
-      await this.end(project, submission, { status: 'failed' }, proof)
-      return { status: 'failed', detail: `${id} v${String(version)} failed. Check the site and selected columns before revising the plan.` }
+      const { releaseDigest: proof } = confirmedRelease(path, this.settings.maxViewBytes, submitted)
+      await this.end(record, submission, { status: 'failed' }, proof)
+      return { status: 'failed', detail: `${id} v${String(version)} failed. Check the site and approved inputs before revising the plan.` }
     } catch (_failure) {
       // The launcher may already have submitted the call. Its stderr can contain private data.
       return pending(submission)
     }
   }
 
-  private async release(project: Project, submission: ReportStart): Promise<void> {
-    let stopped = false
+  private async release(record: TrainingRecord, submission: ReportStart): Promise<void> {
     try {
-      const value = project.work.versions.find(entry => entry.start?.run === submission.run)
+      const value = record.work.versions.find(entry => entry.start?.run === submission.run)
       if (!value) mismatch()
-      this.openOrder(project, value)
-      const path = this.path(project, submission)
-      const { exitCode } = await this.infra.python([LAUNCHER, 'stop', path], {
-        signal: AbortSignal.timeout(this.settings.reportSeconds * 1000),
-        onLine: line => { if (progress.safeParse(parse(line)).data?.stage === 'stopped') stopped = true },
-      })
-      const submitted = ['.app', '.submitting', '.call'].some(suffix => existsSync(path.replace(/\.json$/u, suffix)))
-      const proof = submitted ? releaseDigest(path, this.settings.maxViewBytes, false) : undefined
-      if (exitCode === 0 && stopped && (!submitted || proof)) {
-        await this.end(project, submission, { status: 'stopped' }, proof)
-        return
-      }
+      this.openOrder(record, value)
+      const { releaseDigest } = await stopOrder(this.infra, LAUNCHER, this.path(record, submission),
+        this.settings.reportSeconds * 1000, this.settings.maxViewBytes)
+      await this.end(record, submission, { status: 'stopped' }, releaseDigest)
     } catch (cause) {
       throw new TrainingError('Stop not confirmed. Follow the original report before retrying.', 'INFRA_FAILED', { cause })
     }
-    throw new TrainingError('Stop not confirmed. Follow the original report before retrying.', 'INFRA_FAILED')
   }
 
-  private async end(project: Project, submission: ReportStart, outcome: ReportOutcome, proof?: string): Promise<void> {
-    const current = project.sessionId ? project.reopen() : this.read(project.folder)
-    if (!current || current.viewId !== project.viewId) mismatch()
+  private async end(record: TrainingRecord, submission: ReportStart, outcome: ReportOutcome, proof?: string): Promise<void> {
+    const current = record.reopen()
+    if (!current || current.sessionId !== record.sessionId) mismatch()
     const { run, id, version } = submission
     const item = current.work.versions.find(entry => entry.start?.run === run)
     if (!item || item.start?.local !== submission.local || item.item.id !== id || item.item.version !== version

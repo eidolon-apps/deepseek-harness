@@ -1,8 +1,6 @@
 // @vitest-environment jsdom
 /** Exercise the real browser controls, Session-scoped reads and native training turns. */
 import { webcrypto } from 'node:crypto'
-import { readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
 import { Context, Service } from '@deepseek-ai/cordis'
 import { apply, inject } from '../src/client/index.ts'
 import type { SidebarRightTabDefinition } from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
@@ -11,31 +9,27 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ConnectionGeneration } from '@deepseek-ai/dsh-client-connection/client'
 import type { JobsSnapshot, JobView } from '@deepseek-ai/dsh-api-job-controller/client'
-import type { ConversationTimelineSnapshot, ConversationViewDefinition, ConversationViewNode } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type { ResourceSnapshot } from '@deepseek-ai/dsh-client-resources/client'
 import type { ResourceProtocolMap } from '@deepseek-ai/dsh-client-ui-slots/client'
-import type { SessionEvent, SessionId } from '@deepseek-ai/dsh-session/types'
+import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { RemoteError, type RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
 import { errorChip, errorSource, errorSummary } from '../src/client/ErrorReference.ts'
-import { artifactReference, type ArtifactOccurrence } from '../src/shared/artifacts.ts'
+import { type ArtifactOccurrence } from '../src/shared/artifacts.ts'
 import { ErrorPages, errorsAddress, feedbackFor, type AppendFeedback } from '../src/client/feedback.ts'
 import { TrainingTab } from '../src/client/TrainingTab.tsx'
-import { ReportReference } from '../src/client/ReportReference.tsx'
-import { projectSource, projectRule, projectChip } from '../src/client/ProjectReference.tsx'
-import { projectReference } from '../src/shared/project-target.ts'
-import { ProjectDirectory, directoryAddress, type ProjectActions, type WorkspaceDirectory } from '../src/client/projects.ts'
-import { draftFor, draftTarget, type PrepareDraft } from '../src/client/draft.ts'
+import { AssetPicker, assetActions, assetSource } from '../src/client/Assets.tsx'
+import type { ReusableAsset } from '../src/shared/assets.ts'
+import { SessionFeed, stateAddress } from '../src/client/training-state.ts'
+import { draftFor, type PrepareDraft } from '../src/client/draft.ts'
 import type { SavedProposal } from '../src/shared/board.ts'
 import { proposalSource, proposalChip, proposalPrompt } from '../src/client/ProposalReference.ts'
-import { ordinaryDraft } from '../src/client/defaults.ts'
 import { ProposalSuggestion } from '../src/client/ProposalSuggestion.tsx'
 import { ProposalControls } from '../src/client/Proposal.tsx'
-import { Preferences, TrainingHero } from '../src/client/Playground.tsx'
+import { ExploreMenu, ComposerOverlay, HomeOptions, PlaygroundButton } from '../src/client/Playground.tsx'
 import { ExplorationDrafts, type ExplorationEdit, type ProposalEditor } from '../src/client/exploration-draft.ts'
-import { trainingTurn, TrainingAction, type TrainingActionInjected } from '../src/client/TrainingAction.tsx'
 import { zh, en } from '../src/client/locales.ts'
 import { TrainingResources, trainingAddress } from '../src/client/resource.ts'
-import type { EidolonPlan, EidolonTrainingProjectId, EidolonTrainingRunDetail, EidolonTrainingSnapshot, EidolonWorkId, PlaygroundProject } from '../src/shared/training.ts'
+import type { EidolonPlan, EidolonTrainingRunDetail, EidolonTrainingSnapshot, EidolonWorkId, TrainingHead } from '../src/shared/training.ts'
 import type { clientModules } from './client-modules.ts'
 
 const page = vi.hoisted(() => ({ current: undefined as ReturnType<typeof clientModules> | undefined }))
@@ -50,11 +44,11 @@ vi.mock('@deepseek-ai/dsh-client-ui-primitives/client', async () => {
 
 const SESSION = 'session/1' as SessionId
 const OTHER = 'session/2' as SessionId
-const projectId = 'a'.repeat(64) as EidolonTrainingProjectId
-const firstTarget = { projectId, runId: 'run-1', version: 1 }
+const ownerId = SESSION
+const firstTarget = { ownerId, runId: 'run-1', version: 1 }
 const ready = {
   state: 'ready',
-  project: { id: projectId, latestVersion: 3, version: 3, standardVersion: 2, goal: 'Route support tickets', method: 'Fine-tune', train: 30, dev: 8, test: 12,
+  record: { id: ownerId, latestVersion: 3, version: 3, standardVersion: 2, goal: 'Route support tickets', method: 'Fine-tune', train: 30, dev: 8, test: 12,
     versions: [3, 2, 1], gpus: 0, minutes: 12 },
   runs: [
     { id: 'run-2', version: 2, created: '2026-12-01T14:00:00Z', status: 'active' },
@@ -71,7 +65,7 @@ const historical: EidolonTrainingRunDetail = {
   acceptanceUse: 1,
 }
 
-const previous = { ...ready, project: { ...ready.project, version: 1, goal: 'Original brief', minutes: 7 }, selected: historical }
+const previous = { ...ready, record: { ...ready.record, version: 1, goal: 'Original brief', minutes: 7 }, selected: historical }
 
 type View = ResourceSnapshot<ResourceProtocolMap['eidolon-training']>
 const live = (value: View['value']): View => ({ status: 'live', value, failure: undefined })
@@ -97,6 +91,21 @@ function blankExploration(): ExplorationEdit {
   return { previous: {}, append: (_choices, text, prepareDraft) => prepareDraft(text) }
 }
 
+function renderExplore(options: {
+  prepareDraft?: PrepareDraft; lang?: typeof zh; beginExploration?: () => ExplorationEdit | undefined
+} = {}) {
+  const props = {
+    t: translate(options.lang ?? zh), beginExploration: options.beginExploration ?? blankExploration,
+    prepareDraft: options.prepareDraft ?? vi.fn(),
+  } as ComponentProps<typeof ExploreMenu>
+  act(() => { root.render(<ExploreMenu {...props} />) })
+}
+
+function suggestion(label: string, copy = zh) {
+  click(copy.explore)
+  click(label, page.current!.document)
+}
+
 function renderTab(read: (address: string) => View, options: {
   page?: (address: string) => ResourceSnapshot<ResourceProtocolMap['eidolon-training-errors']>; append?: AppendFeedback
   beginExploration?: () => ExplorationEdit | undefined
@@ -107,13 +116,19 @@ function renderTab(read: (address: string) => View, options: {
   const props = {
     sessionId: options.sessionId ?? SESSION, refresh, t: translate(options.lang ?? zh), appendFeedback: options.append, retryPage: vi.fn(),
     prepareDraft: options.prepareDraft, beginExploration: options.beginExploration ?? blankExploration,
-    useResource: (address: string) => address.startsWith('dsh-resource://eidolon-projects/')
-      ? { status: 'live', value: { state: 'unassigned' } }
+    useResource: (address: string) => address.startsWith('dsh-resource://eidolon-playgrounds/')
+      ? { status: 'live', value: { ...workspace, head: { ...support, ownerId: options.sessionId ?? SESSION } } }
+      : address.startsWith('dsh-resource://eidolon-board/') ? { status: 'live', value: { state: 'ready', versions: [], layout: { revision: 0, items: [] } } }
+      : address.startsWith('dsh-resource://eidolon-artifacts/') ? { status: 'live', value: { state: 'ready', occurrences: [], more: false } }
       : address.startsWith('dsh-resource://eidolon-training-errors/') ? options.page?.(address) : read(address),
+    useInput: (select: (state: object) => unknown) => select({ attachmentIds: [], draft: '', occurrences: [] }),
+    useSession: (select: (state: object) => unknown) => select({ blank: true }),
     useProjection: (key: string) => key === 'workingDirectory' ? options.directory ?? '/first' : null,
     useTabInfo: () => ({ tab: { visible: options.visible ?? true, navigation: { revision: options.revision ?? 1, params: options.params } } }),
   } as ComponentProps<typeof TrainingTab>
   act(() => { root.render(<TrainingTab {...props} />) })
+  const browse = [...container.querySelectorAll('button')].find(node => node.textContent?.includes((options.lang ?? zh).trainingRecord))
+  if (browse) act(() => browse.click())
   return refresh
 }
 
@@ -123,336 +138,38 @@ function click(label: string, parent: ParentNode = container) {
   act(() => { button.click() })
 }
 
-const support: PlaygroundProject = {
-  projectId: 'da412e51-5b9a-4b7e-aa6d-11be67866a07' as PlaygroundProject['projectId'], revision: 2, title: '售后质检', archived: false,
-  linkedSessionIds: [OTHER, SESSION],
-}
-const routing: PlaygroundProject = {
-  ...support, title: '转人工判断', projectId: 'b907e7a7-ec64-4dc4-9346-4332c92dcc94' as PlaygroundProject['projectId'], linkedSessionIds: [SESSION],
-}
-const workspace: WorkspaceDirectory = {
-  state: 'ready', workspaceId: 'workspace-a' as WorkspaceDirectory['workspaceId'], workspaceName: '智能客服', projects: [support, routing],
-}
-const commitId = '9be08649-7695-400d-b932-93ac2d7eda25'
-
-describe('Workspace projects', () => {
-  it('opens a pre-fork result at its published commit without linking, copying, following or quoting it', async () => {
-    const occurrence: ArtifactOccurrence = {
-      target: { ...firstTarget, projectId: support.projectId }, commitId: commitId as ArtifactOccurrence['commitId'],
-      turnSeq: 1 as ArtifactOccurrence['turnSeq'], callSeq: 6 as ArtifactOccurrence['callSeq'],
-      resultSeq: 7 as ArtifactOccurrence['resultSeq'], callId: 'score' as ArtifactOccurrence['callId'], kinds: ['evaluation'],
-    }
-    const fork = { ...support, linkedSessionIds: [OTHER] }
-    const revealResult = vi.fn(async () => 'landed' as const)
-    const read = vi.fn((_address: string) => live({ ...previous, project: { ...previous.project, id: fork.projectId } }))
-    const show = (projects: PlaygroundProject[], revision: number, inheritedEventCount = 8) => {
-      const params = { sessionId: SESSION, kind: 'evaluation', occurrence }
-      const props = {
-        sessionId: SESSION, t: translate(zh), revealResult, beginExploration: blankExploration,
-        useProjection: () => null,
-        useTabInfo: () => ({ tab: { visible: true, navigation: { revision, params } } }),
-        useResource: (address: string) => {
-          if (address === directoryAddress(SESSION)) return { status: 'live', value: { ...workspace, projects } }
-          if (address.startsWith('dsh-resource://eidolon-board/')) return { status: 'live', value: {
-            state: 'ready', inheritedEventCount, versions: [], layout: { revision: 0, items: [] },
-          } }
-          if (address.startsWith('dsh-resource://eidolon-artifacts/')) {
-            return { status: 'live', value: { state: 'ready', occurrences: [], more: false } }
-          }
-          return read(address)
-        },
-      } as ComponentProps<typeof TrainingTab>
-      act(() => { root.render(<TrainingTab {...props} />) })
-    }
-    show([fork], 1, 7)
-    expect(container.textContent).toContain(zh.canvasMissing)
-    show([{ ...fork, archived: true }], 2)
-    expect(read).not.toHaveBeenCalled()
-    show([fork], 3)
-    expect(read).toHaveBeenCalledWith(trainingAddress(SESSION, '[null,null]', occurrence.target, { ...fork, commitId }))
-    expect(container.textContent).toContain(translate(zh)('canvasInherited', { title: fork.title }))
-    expect(container.textContent).toContain(zh.selfTest)
-    expect(container.textContent).not.toContain(zh.showErrors)
-    expect(container.textContent).not.toContain(zh.quoteReport)
-    await act(async () => { click(zh.canvasReveal) })
-    expect(revealResult).toHaveBeenCalledWith(occurrence, 'evaluation', expect.any(AbortSignal))
-    click(zh.canvasBack)
-    expect(container.textContent).toContain(zh.canvasEmpty)
-    expect(container.textContent).not.toContain(zh.canvasMissing)
-    show([fork], 4)
-    show([], 4)
-    expect(container.textContent).toContain(zh.canvasMissing)
-    expect(container.textContent).not.toContain(fork.title)
-    show([fork], 4)
-    expect(container.textContent).not.toContain(zh.selfTest)
-  })
-
-  function show(current: WorkspaceDirectory = workspace, draft = projectReference(support), pinned?: PlaygroundProject, teaching = false, autoTarget = true) {
-    const read = vi.fn((_address: string) => teaching ? live({
-      ...ready, project: { ...ready.project, id: support.projectId },
-      learning: { model: 'Test', callDigest: 'a'.repeat(64), sourceDigest: 'b'.repeat(64) },
-    }) : live({ state: 'empty' }))
-    const samples = vi.fn(() => ({ status: 'live', value: { state: 'ready', rows: [
-      { id: 5, input: 'Visible on demand', answer: 'A', reference: 'B', status: 'disagree' },
-    ] } }))
-    const manageProject = vi.fn<ProjectActions['manageProject']>(async () => ({ state: 'conflict' }))
-    const legacyProject = vi.fn<ProjectActions['legacyProject']>(async () => ({
-      state: 'ready', source: { sourceId: 'a'.repeat(64), digest: 'b'.repeat(64) }, records: 1, plans: 1, briefs: 0,
-      executions: [], dependent: [],
-    }))
-    const openSession = vi.fn()
-    const prepareDraft = vi.fn<PrepareDraft>(() => 'added')
-    const sessions = { byId: { [SESSION]: { title: '复核退款承诺' }, [OTHER]: { title: '定义退款承诺' } } }
-    const props = {
-      sessionId: SESSION, t: translate(zh), prepareDraft, manageProject, openSession, legacyProject, autoTarget,
-      useInput: (get: (snapshot: { draft: string }) => string) => get({ draft }),
-      useSessions: (get: (snapshot: typeof sessions) => string) => get(sessions),
-      useResource: (address: string) => {
-        if (address === directoryAddress(SESSION)) return { status: 'live', value: current }
-        if (address.startsWith('dsh-resource://eidolon-board/')) return { status: 'live', value: {
-          state: 'ready', versions: [], layout: { revision: 0, items: [] },
-        } }
-        if (address.startsWith('dsh-resource://eidolon-artifacts/')) {
-          return { status: 'live', value: { state: 'ready', occurrences: [], more: false } }
-        }
-        if (address.startsWith('dsh-resource://eidolon-review/')) return samples()
-        if (address.startsWith('dsh-resource://eidolon-history/')) return { status: 'live', value: { state: 'ready', versions: [
-          { commitId: 'd0438f52-8a60-4801-bd81-9201c56cd681', title: '售后质检', kind: 'report-end', taskId: 'handover',
-            runId: 'report-' + commitId, version: 1, status: 'done', created: '2026-01-02T00:00:00Z', archived: false },
-          { commitId, title: '售后质检', kind: 'plan', version: 2, created: '2026-01-01T00:00:00Z', archived: false },
-        ] } }
-        return read(address)
-      },
-      useProjection: () => null,
-      useTabInfo: () => ({ tab: { visible: true, navigation: {
-        revision: 1, params: pinned && { sessionId: SESSION, training: { projectId: pinned.projectId, plan: true, version: 1 } },
-      } } }),
-    } as ComponentProps<typeof TrainingTab>
-    act(() => { root.render(<TrainingTab {...props} />) })
-    if (!pinned && container.textContent?.includes(zh.canvasProjects)) click(zh.canvasProjects)
-    return { read, openSession, prepareDraft, manageProject, legacyProject, samples }
-  }
-
-  it('opens the only active linked project without asking for another click or changing the draft', () => {
-    const single = { ...workspace, projects: [{ ...routing, archived: true }, support] }
-    const { prepareDraft, read } = show(single, '')
-    expect(read).toHaveBeenLastCalledWith(trainingAddress(SESSION, '[null,null]', undefined, support))
-    expect(container.textContent).toContain(zh.defaultHint)
-    expect(container.textContent).not.toContain(zh.chooseTarget)
-    expect(container.textContent).not.toContain(zh.destinationSet)
-    click(support.title)
-    click(zh.manageLinks)
-    expect(container.textContent).toContain(zh.autoLinkHint)
-    expect(prepareDraft).not.toHaveBeenCalled()
-    show(workspace, '')
-    expect(container.textContent).toContain(zh.chooseHint)
-    expect(container.textContent).toContain(zh.chooseTarget)
-    expect(container.textContent).not.toContain(zh.defaultHint)
-    show(single, projectReference(routing))
-    expect(container.textContent).toContain(zh.targetExpired)
-    expect(container.textContent).toContain(zh.replaceTarget)
-    expect(container.textContent).not.toContain(zh.defaultHint)
-  })
-
-  it('keeps manual selection available when the composer cannot apply a default project', () => {
-    const { prepareDraft } = show({ ...workspace, projects: [support] }, '', undefined, false, false)
-    expect(container.textContent).toContain(zh.chooseHint)
-    click(zh.chooseTarget)
-    expect(prepareDraft).toHaveBeenCalledWith('', undefined, support)
-  })
-
-  it('offers discussion on an empty workspace and keeps project drafts explicit', () => {
-    const empty = show({ ...workspace, projects: [] }, '')
-    expect(container.textContent).toContain(zh.firstProject)
-    expect(container.textContent).toContain(zh.discussHint)
-    expect(container.textContent).not.toContain(zh.projectRecord)
-    expect(empty.read).not.toHaveBeenCalled()
-    click(zh.prepare)
-    expect(empty.prepareDraft).toHaveBeenCalledWith(zh.preparePrompt)
-    expect(empty.manageProject).not.toHaveBeenCalled()
-
-    const choosing = show(workspace, '')
-    expect(container.textContent).toContain(zh.pickProject)
-    expect(choosing.read).not.toHaveBeenCalled()
-    click(support.title)
-    expect(choosing.prepareDraft).not.toHaveBeenCalled()
-    expect(container.textContent).toContain(zh.chooseHint)
-    expect(container.textContent).not.toContain(zh.manageLinks)
-    click(zh.prepare)
-    expect(choosing.prepareDraft).toHaveBeenCalledWith(zh.preparePrompt, undefined, support)
-    show()
-    expect(container.textContent).toContain(zh.selectedHint)
-    expect(container.textContent).toContain(zh.destinationSet)
-    show(workspace, projectReference(routing))
-    expect(container.textContent).toContain(zh.switchHint)
-    expect(container.textContent).not.toContain(zh.chooseHint)
-  })
-
-  it('only opens excerpts on demand and drops them on close or revision change without composing chat', () => {
-    const { samples, prepareDraft } = show(workspace, projectReference(support), undefined, true)
-    expect(samples).not.toHaveBeenCalled()
-    click(zh.inspectLabels)
-    expect(samples).not.toHaveBeenCalled()
-    click(zh.learningShow)
-    expect(container.textContent).toContain('Visible on demand')
-    expect(container.textContent).toContain(zh.learningDifferent)
-    click(zh.learningHide)
-    expect(container.textContent).not.toContain('Visible on demand')
-    click(zh.learningShow)
-    const updated = { ...support, revision: support.revision + 1 }
-    const next = show({ ...workspace, projects: [updated] }, projectReference(updated), undefined, true)
-    expect(next.samples).not.toHaveBeenCalled()
-    expect(container.textContent).not.toContain('Visible on demand')
-    expect(prepareDraft).not.toHaveBeenCalled()
-  })
-
-  it('opens linked sessions only on confirmation and keeps the draft target while browsing other projects and versions', () => {
-    const { read, openSession, prepareDraft } = show()
-    expect(container.textContent).not.toContain('定义退款承诺')
-    expect(container.textContent).not.toContain(zh.manageLinks)
-    click(support.title)
-    expect(container.textContent).toContain('定义退款承诺')
-    click(zh.previewSession)
-    expect(openSession).not.toHaveBeenCalled()
-    click(zh.switchSession, page.current?.document)
-    expect(openSession).toHaveBeenCalledWith(OTHER, support)
-    click(routing.title)
-    expect(container.textContent).not.toContain('定义退款承诺')
-    expect(container.textContent).toContain('本次写入 · 售后质检')
-    expect(prepareDraft).not.toHaveBeenCalled()
-    click(zh.replaceTarget)
-    expect(prepareDraft).toHaveBeenLastCalledWith('', undefined, routing)
-    click(zh.versions)
-    const report = page.current?.document.querySelector('button[title="report-' + commitId + '"]')
-    expect(report?.textContent).toContain('评测结果 · handover · 第 1 版 · …2d7eda25 · 已完成')
-    expect(report?.textContent).not.toContain('report-' + commitId)
-    click('更新方案 · 第 2 版', page.current?.document)
-    expect(read).toHaveBeenLastCalledWith(trainingAddress(SESSION, '[null,null]', undefined, { ...routing, commitId }))
-    expect(container.textContent).toContain(zh.pinnedVersion)
-    expect(container.textContent).not.toContain(zh.replaceTarget)
-  })
-
-  it('names the exact relationship and sends the displayed workspace and revision only after confirmation', async () => {
-    const { manageProject } = show()
-    click(support.title)
-    click(zh.manageLinks)
-    click(zh.unlink)
-    expect(page.current?.document.body.textContent).toContain('售后质检')
-    click(zh.cancel, page.current?.document)
-    expect(manageProject).not.toHaveBeenCalled()
-    click(zh.unlink)
-    await act(async () => { click(zh.unlink, page.current?.document) })
-    expect(manageProject).toHaveBeenCalledWith({
-      action: 'unlink', sessionId: SESSION, workspaceId: workspace.workspaceId, projectId: support.projectId, revision: support.revision,
-    }, expect.any(AbortSignal))
-    expect(page.current?.document.body.textContent).toContain(zh.conflict)
-  })
-
-  it('inspects only on demand and transfers the reviewed decisions after explicit naming', async () => {
-    const { manageProject, legacyProject, prepareDraft } = show()
-    click(support.title)
-    click(zh.manageLinks)
-    expect(legacyProject).not.toHaveBeenCalled()
-    await act(async () => { click(zh.importRecord) })
-    const doc = page.current!.document
-    expect(legacyProject).toHaveBeenCalledWith({ workspaceId: workspace.workspaceId, sessionId: SESSION }, expect.any(AbortSignal))
-    expect(manageProject).not.toHaveBeenCalled()
-    const input = doc.querySelector('[role="dialog"] input')!
-    act(() => {
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, 'Imported')
-      input.dispatchEvent(new Event('input', { bubbles: true }))
-    })
-    await act(async () => { click(zh.importAction, doc) })
-    expect(manageProject).toHaveBeenCalledWith({
-      action: 'import', sessionId: SESSION, workspaceId: workspace.workspaceId, mode: 'decisions', title: 'Imported',
-      source: { sourceId: 'a'.repeat(64), digest: 'b'.repeat(64) },
-    }, expect.any(AbortSignal))
-    expect(prepareDraft).not.toHaveBeenCalled()
-  })
-
-  it('compares exactly two frozen versions and cites only a published report in a different linked project', async () => {
-    const { manageProject, read, prepareDraft } = show()
-    click(zh.versions)
-    const doc = page.current!.document
-    click(zh.compareVersions, doc)
-    expect(read).toHaveBeenCalledWith(expect.stringContaining('/commit/' + commitId))
-    expect(read).toHaveBeenCalledWith(expect.stringContaining('/commit/d0438f52-8a60-4801-bd81-9201c56cd681'))
-    expect(manageProject).not.toHaveBeenCalled()
-    click(zh.compareBack, doc)
-    click(zh.citeVersion, doc)
-    const [source, target] = doc.querySelectorAll('select')
-    expect(source!.options).toHaveLength(1)
-    expect(target!.options).toHaveLength(2)
-    act(() => {
-      target!.value = routing.projectId
-      target!.dispatchEvent(new Event('change', { bubbles: true }))
-    })
-    await act(async () => { click(zh.citeSave, doc) })
-    expect(manageProject).toHaveBeenCalledWith({
-      action: 'reference', sessionId: SESSION, workspaceId: workspace.workspaceId, projectId: routing.projectId, revision: routing.revision,
-      sourceRevision: support.revision, reference: { sourceId: support.projectId, sourceCommit: source!.value, purpose: 'review' },
-    }, expect.any(AbortSignal))
-    expect(prepareDraft).not.toHaveBeenCalled()
-  })
-
-  it('leaves a removed or ambiguous destination unselected and does not fall back from a missing result', () => {
-    const { read } = show({ ...workspace, projects: [routing] }, projectReference(support), support)
-    expect(read).not.toHaveBeenCalled()
-    expect(container.textContent).toContain(zh.targetExpired)
-    expect(container.textContent).toContain(zh.mismatch)
-    expect(draftTarget(projectReference(routing) + '\n' + projectReference(support))).toBe('')
-    expect(draftTarget('projectRevision=4')).toBe('')
-    expect(draftTarget('仅讨论')).toBeUndefined()
-  })
-
-  it('retains the commit when opening a specific run inside a historical project', async () => {
-    const controller = new AbortController()
-    const snapshot = vi.fn(async () => empty)
-    const source = new TrainingResources({ snapshot }, connection())
-    const target = { ...firstTarget, projectId: support.projectId }
-    const address = trainingAddress(SESSION, 'test', target, { ...support, commitId })
-    const stream = source.open(address, controller)[Symbol.asyncIterator]()
-    await stream.next()
-    expect(snapshot).toHaveBeenCalledWith({ sessionId: SESSION, ...target, commitId }, expect.any(AbortSignal))
-    for (const malformed of [address + '/extra', address.replace(commitId, 'unknown')]) {
-      const rejected = source.open(malformed, controller)[Symbol.asyncIterator]()
-      expect((await rejected.next()).value).toEqual({ ok: true, value: { state: 'unavailable' } })
-    }
-    expect(snapshot).toHaveBeenCalledOnce()
-    controller.abort()
-    expect((await stream.next()).done).toBe(true)
-  })
-
-  it('binds history to the exact project and the pinned commit, and releases directory observation', async () => {
-    const controller = new AbortController()
-    const session = { sessionId: SESSION }
-    const snapshot = vi.fn(async () => empty)
-    const source = new TrainingResources({ snapshot }, connection())
-    const address = trainingAddress(SESSION, 'test', undefined, { ...support, commitId })
-    const stream = source.open(address, controller)[Symbol.asyncIterator]()
-    expect((await stream.next()).value).toEqual(empty)
-    expect(snapshot).toHaveBeenCalledWith({ ...session, projectId: support.projectId, commitId }, expect.any(AbortSignal))
-    const followProjects = vi.fn(() => ({
-      send() {}, end() {}, dispose() {},
-      async *[Symbol.asyncIterator]() { yield workspace },
-    }))
-    const generation = connection()
-    const directory = new ProjectDirectory({ followProjects }, generation)
-    const updates = directory.open(directoryAddress(SESSION), controller)[Symbol.asyncIterator]()
-    expect((await updates.next()).value).toEqual({ ok: true, value: workspace })
-    generation.set({ id: 2, host: { home: '/other' } })
-    expect((await updates.next()).value).toEqual({ ok: true, value: { state: 'disconnected' } })
-    expect((await updates.next()).value).toEqual({ ok: true, value: workspace })
-    generation.set(undefined)
-    expect((await updates.next()).value).toEqual({ ok: true, value: { state: 'disconnected' } })
-    controller.abort()
-    expect((await updates.next()).done).toBe(true)
-    expect((await stream.next()).done).toBe(true)
-    expect(generation.listeners.size).toBe(0)
-  })
-})
-
+const support: TrainingHead = { ownerId: SESSION, revision: 2, title: '售后质检' }
+const workspace = { state: 'ready', head: support } as const
 describe('Training page', () => {
+  it('previews only the selected kind and adds the chosen version on confirmation', () => {
+    const assets = (['dataset', 'model', 'evaluation'] as const).map((kind, i) => ({
+      id: String(i).repeat(64) as ReusableAsset['id'], kind, title: '退款', version: 3,
+      created: '2026-05-01T00:00:00Z', content: JSON.stringify({ kind }),
+    }))
+    const close = vi.fn()
+    const addAsset = vi.fn(() => 'added' as const)
+    const props = {
+      t: translate(zh), sessionId: SESSION, addAsset, close,
+      useResource: () => ({ status: 'live', failure: undefined, value: { state: 'ready', assets } }),
+    } as ComponentProps<typeof AssetPicker>
+    act(() => { root.render(<AssetPicker {...props} />) })
+    const modal = page.current!.document.querySelector<HTMLElement>('[role=dialog]')!
+    const choices = () => modal.querySelectorAll<HTMLInputElement>('input[type=radio]')
+    expect(choices()).toHaveLength(3)
+    for (const [index, label] of [zh.reuseDataset, zh.reuseModel, zh.reuseEvaluation].entries()) {
+      click(label, modal)
+      expect(choices()).toHaveLength(1)
+      expect(choices()[0]!.checked).toBe(false)
+      const item = assets[index]!
+      act(() => { choices()[0]!.click() })
+      expect(modal.querySelector('details')?.textContent).toContain(item.content)
+      expect(addAsset).not.toHaveBeenCalled()
+    }
+    click(zh.reuseAdd, modal)
+    expect(addAsset).toHaveBeenCalledExactlyOnceWith(assets[2])
+    expect(close).toHaveBeenCalledOnce()
+  })
+
   it('keeps the latest reported step visible while inspecting the first loss sample', () => {
     const show = (step: number) => {
       const curve = { total: 1528, points: [{ step: 1, loss: 5.7 }, { step, loss: 0.34 }] }
@@ -481,18 +198,18 @@ describe('Training page', () => {
     renderTab(() => ({ status: 'loading', value: undefined, failure: undefined }))
     expect(container.querySelector('[role=status]')?.getAttribute('aria-label')).toBe(zh.loading)
     renderTab(() => live({ state: 'empty' }))
-    expect(container.textContent).toContain(zh.emptyHint)
-    renderTab(() => live({ state: 'ready', project: ready.project, runs: [] }))
+    expect(container.textContent).toContain(zh.noRecords)
+    renderTab(() => live({ state: 'ready', record: ready.record, runs: [] }))
     expect(container.textContent).toContain(zh.noRuns)
     renderTab(() => live({ state: 'forbidden' }))
     expect(container.textContent).toContain(zh.forbidden)
-    expect(container.textContent).not.toContain(ready.project.goal)
+    expect(container.textContent).not.toContain(ready.record.goal)
     const refresh = renderTab(() => live({ state: 'unavailable' }))
     click(zh.retry)
     expect(refresh).toHaveBeenCalledOnce()
     renderTab(() => live({ state: 'disconnected' }))
     expect(container.textContent).toContain(zh.disconnected)
-    expect(container.querySelector('button')?.disabled).toBe(true)
+    expect([...container.querySelectorAll('button')].find(button => button.textContent === zh.retry)?.disabled).toBe(true)
     const pending = { ...ready.runs[0], status: 'pending' as const, minutes: 6, memoryGiB: 4, gpus: 0 }
     renderTab(() => live({ ...ready, selected: pending }))
     expect(container.textContent).toContain(zh.pendingHint)
@@ -508,21 +225,21 @@ describe('Training page', () => {
     renderTab(read, { params })
     expect(container.textContent).toContain('Original brief')
     click(zh.current)
-    expect(container.textContent).toContain(ready.project.goal)
+    expect(container.textContent).toContain(ready.record.goal)
     renderTab(read, { params, revision: 2 })
     expect(container.textContent).toContain('Original brief')
     read.mockClear()
     renderTab(read, { params, sessionId: OTHER })
     expect(read).not.toHaveBeenCalled()
     expect(container.textContent).toContain(zh.mismatch)
-    renderTab(() => live({ ...previous, project: { ...previous.project, id: 'b'.repeat(64) as EidolonTrainingProjectId } }), { params, directory: '/moved' })
+    renderTab(() => live({ ...previous, record: { ...previous.record, id: 'b'.repeat(64) as SessionId } }), { params, directory: '/moved' })
     expect(container.textContent).toContain(zh.mismatch)
     expect(container.textContent).not.toContain('Original brief')
     renderTab(() => live({ state: 'mismatch' }), { params })
     expect(container.textContent).toContain(zh.mismatch)
-    renderTab(() => live({ ...ready, runs: [] }), { revision: 3, params: { sessionId: SESSION, training: { projectId, version: 3 } } })
+    renderTab(() => live({ ...ready, runs: [] }), { revision: 3, params: { sessionId: SESSION, training: { ownerId, version: 3 } } })
     expect(container.textContent).toContain(zh.noVersionRun)
-    expect(container.textContent).toContain(ready.project.goal)
+    expect(container.textContent).toContain(ready.record.goal)
   })
 
   it('opens different evidence for the same run and retains native tab keyboard navigation', () => {
@@ -539,12 +256,13 @@ describe('Training page', () => {
     expect(read.mock.calls.at(-1)).toEqual(address)
     expect(selected().textContent).toBe(zh.sectionEvaluation)
     expect(selected().getAttribute('aria-controls')).toBe(container.querySelector('[role="tabpanel"]')?.id)
-    expect(container.textContent).toContain(zh.showErrors)
-    expect(container.textContent).not.toContain(zh.quoteReport)
+    const selfTest = container.querySelector('section[aria-label="' + zh.selfTest + '"]')!
+    expect(selfTest.querySelector('button[aria-expanded="false"]')?.textContent).toBe(zh.showErrors)
+    expect([...container.querySelectorAll('button')].map(button => button.textContent)).not.toContain(zh.quoteReport)
     act(() => { selected().dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true })) })
     expect(document.activeElement).toBe(selected())
     expect(selected().textContent).toBe(zh.sectionOverview)
-    expect(container.textContent).toContain(previous.project.goal)
+    expect(container.textContent).toContain(previous.record.goal)
     open('invalid', 3)
     expect(container.textContent).toContain(zh.mismatch)
   })
@@ -555,7 +273,7 @@ describe('Training page', () => {
     expect(container.textContent).not.toContain('误报率 8%')
     expect(container.textContent).toContain(zh.noVersionRun)
     click(zh.openRun)
-    expect(container.textContent).toContain(previous.project.goal)
+    expect(container.textContent).toContain(previous.record.goal)
     click(zh.sectionEvaluation)
     expect(container.textContent).toContain('误报率 8%')
   })
@@ -569,7 +287,7 @@ describe('Training page', () => {
       limits: [{ isMain: true, metric: 'wrong' as const, max: 5, value, verdict }],
     })
     const selected = { ...historical, acceptance: score(8, 9, 'missed'), baseline: score(3, 3.4, 'unclear') }
-    const record = { ...previous, project: { ...previous.project, latestVersion: 1 }, selected, learning }
+    const record = { ...previous, record: { ...previous.record, latestVersion: 1 }, selected, learning }
     const options = { prepareDraft, params: { sessionId: SESSION, training: { ...firstTarget, focus: 'evaluation' } } }
     renderTab(() => live(record), options)
     expect(container.querySelector('section strong')?.textContent).toMatchInlineSnapshot('"错误率比基线高 5.6 个百分点"')
@@ -582,7 +300,7 @@ describe('Training page', () => {
     expect(container.textContent).toContain('If you ran an independent evaluation, see the Independent evaluation card for results.')
     renderTab(() => live(record), options)
     expect(prepareDraft).not.toHaveBeenCalled()
-    click(zh.checkVerification)
+    click('检查第 1 版复测条件')
     expect(prepareDraft.mock.calls[0]?.[0]).toContain('单独授权')
     click(zh.quoteReport)
     expect(prepareDraft.mock.calls[1]?.[1]).toMatchObject({ ...firstTarget, quote: expect.stringContaining('8/89') })
@@ -622,6 +340,8 @@ describe('Training page', () => {
     for (const label of [zh.independentAssessment, zh.learningBlocked, zh.learningEvidence,
       zh.learningInternal, '内部验收 · 达标']) expect(text).toContain(label)
     expect(text).not.toContain('综合判定')
+    expect(text).toContain('误判为「paid」· 共 24 条')
+    expect(text).toContain('只统计正确答案不是「paid」的样本。')
     expect(container.querySelector('table strong')?.textContent).toBe('5')
   })
 
@@ -655,7 +375,7 @@ describe('Training page', () => {
     const limit = { ...main, max: 5, isMain: true }
     const display = (limits: NonNullable<EidolonTrainingRunDetail['acceptance']>['limits']) => {
       const acceptance = { ...main, rows: 100, errors: 8, of: 100, limits }
-      renderTab(() => live({ ...ready, selected: { ...latest, version: ready.project.version, status: 'done', acceptance } }))
+      renderTab(() => live({ ...ready, selected: { ...latest, version: ready.record.version, status: 'done', acceptance } }))
       return container.textContent ?? ''
     }
     const compact = display([limit])
@@ -671,15 +391,15 @@ describe('Training page', () => {
     const read = vi.fn((address: string) => live(address.endsWith('/run-1') ? previous : { ...ready, selected: latest }))
     const refresh = renderTab(read)
     expect(container.textContent).toContain('已用 0 秒')
-    expect(container.textContent).toContain('最新任务书 · 第 3 版')
-    expect(container.textContent).toContain('run-2 · 第 2 版')
-    click('run-2')
+    expect(container.textContent).toContain('训练方案 · 第 3 版')
+    expect(container.querySelector('button[aria-label="run-2 · 第 2 版"]')?.textContent).toBe('第 2 版')
+    click('第 2 版')
     click('run-1', page.current?.document)
-    expect(container.textContent).toContain('run-1 · 第 1 版')
+    expect(container.querySelector('button[aria-label="run-1 · 第 1 版"]')?.textContent).toBe('第 1 版')
     expect(container.textContent).toContain('时限 9 分钟')
     expect(container.textContent).toContain('时限 7 分钟')
-    expect(container.textContent).toContain('历史任务书 · 第 1 版')
-    expect(container.textContent).not.toContain(ready.project.goal)
+    expect(container.textContent).toContain('之前的训练方案 · 第 1 版')
+    expect(container.textContent).not.toContain(ready.record.goal)
     click(zh.sectionEvaluation)
     expect(container.textContent).toContain('0%（0/90）')
     expect(container.textContent).toContain('综合判定 · 未达标')
@@ -688,15 +408,15 @@ describe('Training page', () => {
     expect(container.textContent).toContain(zh.baseline)
     expect(container.textContent).not.toContain('0/0')
     click(zh.refresh)
-    expect(refresh).toHaveBeenCalledWith(trainingAddress(SESSION, JSON.stringify(['/first', null]), firstTarget))
+    expect(refresh).toHaveBeenCalledWith(trainingAddress(SESSION, JSON.stringify(['/first', null]), firstTarget, support))
     renderTab(read, { directory: '/second', lang: en })
-    expect(read).toHaveBeenLastCalledWith(trainingAddress(SESSION, JSON.stringify(['/second', null])))
+    expect(read).toHaveBeenLastCalledWith(trainingAddress(SESSION, JSON.stringify(['/second', null]), undefined, support))
     expect(container.textContent).toContain('Training')
     expect(container.textContent).not.toContain('run-1')
     renderTab(read, { sessionId: OTHER, visible: false })
     expect(container.textContent).toBe('')
     renderTab(read, { sessionId: OTHER })
-    expect(read).toHaveBeenLastCalledWith(trainingAddress(OTHER, JSON.stringify(['/first', null])))
+    expect(read).toHaveBeenLastCalledWith(trainingAddress(OTHER, JSON.stringify(['/first', null]), undefined, support))
   })
 })
 
@@ -713,10 +433,90 @@ function observable<T>(value: T) {
 const connection = () => observable<ConnectionGeneration | undefined>({ id: 1, host: { home: '/home' } })
 const empty = { ok: true, value: { state: 'empty' } } as const
 
+describe('Playground updates within one connection', () => {
+  it.each(['end', 'reject'])('resubscribes to the same Session when a plugin reload interrupts a read (%s)', async interruption => {
+    const generation = connection()
+    const follow = vi.fn(async function* (ownerId: SessionId) {
+      yield { state: 'ready', ownerId }
+      if (interruption === 'reject') throw new Error('Stream released')
+    })
+    const feed = new SessionFeed('test:', generation, follow)
+    const controller = new AbortController()
+    const stream = feed.open('test:' + encodeURIComponent(SESSION), controller)[Symbol.asyncIterator]()
+    const frame = async () => (await stream.next()).value
+    const first = { ok: true, value: { state: 'ready', ownerId: SESSION } }
+    expect(await frame()).toEqual(first)
+    expect(await frame()).toEqual({ ok: true, value: { state: 'reconnecting' } })
+    expect(await frame()).toEqual(first)
+    expect(await frame()).toEqual({ ok: true, value: { state: 'unavailable' } })
+    expect(follow).toHaveBeenCalledTimes(2)
+    feed.refresh(SESSION)
+    expect(await frame()).toEqual(first)
+    controller.abort()
+    expect((await stream.next()).done).toBe(true)
+    expect(generation.listeners.size).toBe(0)
+  })
+
+  it('waits for a user action after denial and drops the previous connection on reconnect', async () => {
+    const generation = connection()
+    const follow = vi.fn(async function* () { yield { state: 'forbidden' } })
+    const feed = new SessionFeed('test:', generation, follow)
+    const controller = new AbortController()
+    const stream = feed.open('test:' + encodeURIComponent(SESSION), controller)[Symbol.asyncIterator]()
+    expect((await stream.next()).value).toEqual({ ok: true, value: { state: 'forbidden' } })
+    const offline = stream.next()
+    await Promise.resolve()
+    generation.set(undefined)
+    expect((await offline).value).toEqual({ ok: true, value: { state: 'disconnected' } })
+    expect(follow).toHaveBeenCalledOnce()
+    generation.set({ id: 2, host: { home: '/next' } })
+    expect((await stream.next()).value).toEqual({ ok: true, value: { state: 'forbidden' } })
+    controller.abort()
+    expect((await stream.next()).done).toBe(true)
+    expect(follow).toHaveBeenCalledTimes(2)
+  })
+
+  it('cancels a pending recovery when leaving the Session', async () => {
+    const follow = vi.fn(async function* () { yield workspace })
+    const feed = new SessionFeed('test:', connection(), follow)
+    const controller = new AbortController()
+    const stream = feed.open('test:' + encodeURIComponent(SESSION), controller)[Symbol.asyncIterator]()
+    await stream.next()
+    expect((await stream.next()).value).toEqual({ ok: true, value: { state: 'reconnecting' } })
+    controller.abort()
+    expect((await stream.next()).done).toBe(true)
+    expect(follow).toHaveBeenCalledOnce()
+  })
+
+  it('keeps the same accessible icon on home and on a chat header', () => {
+    const openPlayground = vi.fn()
+    const props = {
+      openPlayground, t: translate(zh), sessionId: SESSION, useResource: () => ({ status: 'loading' }),
+    } as ComponentProps<typeof HomeOptions> & ComponentProps<typeof PlaygroundButton>
+    act(() => { root.render(<><HomeOptions {...props} /><PlaygroundButton {...props} /></>) })
+    const buttons = [...container.querySelectorAll('button')]
+    expect(buttons.map(button => [button.getAttribute('aria-label'), button.textContent])).toMatchInlineSnapshot(`
+      [
+        [
+          "打开训练场",
+          "",
+        ],
+        [
+          "打开训练场",
+          "",
+        ],
+      ]
+    `)
+    expect(buttons[0]!.querySelector('svg')!.getAttribute('data-icon')).toBe(buttons[1]!.querySelector('svg')!.getAttribute('data-icon'))
+    act(() => { buttons[0]!.click() })
+    expect(openPlayground).toHaveBeenCalledOnce()
+  })
+})
+
 const first = 'input_check' as EidolonWorkId
 const next = 'review' as EidolonWorkId
 const plan: EidolonPlan = {
-  revision: 3, projectId, goal: 'Compare current results',
+  revision: 3, ownerId, goal: 'Compare current results',
   items: [
     {
       id: first, version: 2, title: 'Check the inputs', question: 'Which inputs changed?', why: 'Detect drift',
@@ -749,13 +549,13 @@ const localVersion: SavedProposal = {
 
 describe('Playground', () => {
   it('previews the exact discussion summary with evidence requirements and no inherited approvals', () => {
-    const t = translate(zh) as ComponentProps<typeof Preferences>['t']
+    const t = translate(zh) as ComponentProps<typeof ExploreMenu>['t']
     const summary = proposalPrompt(t, localVersion)
-    expect(summary).toContain('第 1 版探索方案')
+    expect(summary).toContain('第 1 版训练方案')
     expect(summary).toContain(zh.dpoHint)
     expect(summary).toContain(zh.proposalPermissions)
-    expect(summary).toContain('不要查询本机目录、SQLite、服务或环境变量')
-    expect(summary).not.toMatch(/projectId=|eidolonProposal=|[a-f0-9-]{36}/u)
+    expect(summary).toContain('不查询本机文件、数据库、服务或环境变量')
+    expect(summary).not.toMatch(/ownerId=|eidolonProposal=|[a-f0-9-]{36}/u)
     expect(proposalChip(t, localVersion).ref).toBe('\n[proposal:' + localVersion.versionId + ']\n' + summary + '\n')
     const evaluation = proposalPrompt(t, { ...localVersion, choices: { ...localVersion.choices, stage: 'compare' } })
     expect(evaluation).not.toContain(zh.dpoHint)
@@ -770,11 +570,11 @@ describe('Playground', () => {
     })
     const prepareDraft = vi.fn<PrepareDraft>()
     const editor = { preview, open, save, cite: vi.fn() }
-    const props = { t: translate(zh), prepareDraft, beginExploration: () => ({ ...blankExploration(), proposal: editor }) } as ComponentProps<typeof Preferences>
+    const props = { t: translate(zh), prepareDraft, beginExploration: () => ({ ...blankExploration(), proposal: editor }) } as ComponentProps<typeof ExploreMenu>
     const dialog = () => page.current!.document.querySelector<HTMLElement>('[role=dialog]')!
     const choose = async (name: string) => act(async () => { click(name, dialog()) })
-    act(() => { root.render(<Preferences {...props} />) })
-    click(label)
+    renderExplore(props)
+    suggestion(label)
     const scenarioFirst = label === zh.exploreScenario
     await choose(scenarioFirst ? zh.replyRewrite : zh.dpo)
     await choose(scenarioFirst ? zh.exploreAlternatives : zh.exploreUseCases)
@@ -855,7 +655,7 @@ describe('Playground', () => {
       state: 'ready', clientReady: false, assessment: { signal: 'preferences', issues: [], next: [] },
     })
     const editor = { preview, save: vi.fn(), open: vi.fn(), cite: vi.fn<ProposalEditor['cite']>().mockReturnValue('added') }
-    const props = { t: translate(copy), beginExploration: () => ({ ...blankExploration(), proposal: editor }), prepareDraft: vi.fn() } as ComponentProps<typeof Preferences>
+    const props = { t: translate(copy), beginExploration: () => ({ ...blankExploration(), proposal: editor }), prepareDraft: vi.fn() } as ComponentProps<typeof ExploreMenu>
     act(() => { root.render(<ProposalControls {...props} version={localVersion} versions={[localVersion]} />) })
     const actions = [...container.querySelectorAll('button')]
     expect(actions.map(button => button.getAttribute('aria-label') ?? button.textContent)).toEqual([
@@ -877,7 +677,7 @@ describe('Playground', () => {
     const save = vi.fn<ProposalEditor['save']>().mockResolvedValueOnce({ state: 'conflict' })
       .mockResolvedValueOnce({ state: 'unavailable' }).mockResolvedValueOnce({ state: 'ready', version: localVersion })
     const editor = { preview, save, open: vi.fn(), cite: vi.fn() }
-    const props = { t: translate(zh), beginExploration: () => ({ ...blankExploration(), proposal: editor }), prepareDraft: vi.fn() } as ComponentProps<typeof Preferences>
+    const props = { t: translate(zh), beginExploration: () => ({ ...blankExploration(), proposal: editor }), prepareDraft: vi.fn() } as ComponentProps<typeof ExploreMenu>
     act(() => { root.render(<ProposalControls {...props} version={localVersion} versions={[localVersion]} />) })
     const dialog = () => page.current!.document.querySelector<HTMLElement>('[role=dialog]')!
     const choose = async (name: string) => act(async () => { click(name, dialog()) })
@@ -906,10 +706,9 @@ describe('Playground', () => {
     expect(save.mock.calls[2]![0]).toEqual(save.mock.calls[1]![0])
     expect(editor.open).toHaveBeenCalledOnce()
   })
-  it('drafts the same scoped preferences from either direction without changing projects', () => {
+  it('drafts the same scoped preferences from either direction without changing playgrounds', () => {
     const prepareDraft = vi.fn<PrepareDraft>().mockReturnValue('added')
-    const openWorkspace = vi.fn()
-    const props = { t: translate(zh), sessionId: SESSION, prepareDraft, openWorkspace, beginExploration: blankExploration } as ComponentProps<typeof TrainingHero>
+    const props = { t: translate(zh), sessionId: SESSION, prepareDraft, beginExploration: blankExploration } as ComponentProps<typeof ExploreMenu>
     const modal = () => page.current!.document.querySelector<HTMLElement>('[role=dialog]')!
     const choose = (name: string) => click(name, modal())
     const fill = (selector: string, value: string) => {
@@ -920,8 +719,8 @@ describe('Playground', () => {
         input.dispatchEvent(new view.Event('input', { bubbles: true }))
       })
     }
-    act(() => { root.render(<TrainingHero {...props} />) })
-    click(zh.start)
+    renderExplore(props)
+    click(zh.explore)
     click(zh.exploreMethod, page.current!.document)
     choose(zh.dpo)
     choose(zh.exploreUseCases)
@@ -941,10 +740,9 @@ describe('Playground', () => {
       方法 · 直接偏好优化（DPO） · 已锁定，修改前请先征得我同意
       参数更新 · LoRA"
     `)
-    expect(openWorkspace).not.toHaveBeenCalled()
 
-    renderTab(() => live({ state: 'empty' }), { prepareDraft })
-    click(zh.exploreScenario)
+    renderExplore({ prepareDraft })
+    suggestion(zh.exploreScenario)
     fill('input[type=search]', '退款')
     expect(modal().textContent).toContain(zh.refundPolicy)
     expect(modal().textContent).not.toContain(zh.generation)
@@ -956,13 +754,13 @@ describe('Playground', () => {
     choose(zh.addPreferences)
     expect(prepareDraft).toHaveBeenCalledTimes(2)
     expect(prepareDraft.mock.calls[1]?.[0]).toEqual(prepareDraft.mock.calls[0]?.[0])
-    renderTab(() => live({ state: 'empty' }), {
+    renderExplore({
       prepareDraft, beginExploration: () => ({
         ...blankExploration(),
         previous: { scenario: 'refundPromise', method: 'dpo', updates: 'lora', locked: ['method'] },
       }),
     })
-    click(zh.exploreScenario)
+    suggestion(zh.exploreScenario)
     expect(modal().querySelector<HTMLInputElement>('input[list]')!.value).toBe('LoRA')
     fill('input[type=search]', '根据门店时序预估每日订单量')
     expect(modal().textContent).toContain(zh.exploreEmpty)
@@ -985,13 +783,13 @@ describe('Playground', () => {
   it('can cancel exploration before drafting and cancel a native append preview without submitting', () => {
     const confirm = vi.fn(() => 'added' as const)
     const prepareDraft = vi.fn<PrepareDraft>(prompt => ({ prompt, confirm }))
-    renderTab(() => live({ state: 'empty' }), { prepareDraft, lang: en })
+    renderExplore({ prepareDraft, lang: en })
     const choose = (name: string) => click(name, page.current!.document)
-    click(en.exploreMethod)
+    suggestion(en.exploreMethod, en)
     choose(en.dpo)
     choose(en.cancel)
     expect(prepareDraft).not.toHaveBeenCalled()
-    click(en.exploreScenario)
+    suggestion(en.exploreScenario, en)
     choose(en.forecast)
     choose(en.addPreferences)
     expect(prepareDraft.mock.calls[0]?.[0]).toBe(en.preferencePrompt + '\nScenario · ' + en.forecast)
@@ -999,25 +797,88 @@ describe('Playground', () => {
     expect(confirm).not.toHaveBeenCalled()
   })
 
-  it('offers six localized draft starts and opens the workspace independently', () => {
-    const openWorkspace = vi.fn()
-    const prepareDraft = vi.fn<PrepareDraft>().mockReturnValue('added')
-    const props = { t: translate(zh), sessionId: SESSION, prepareDraft, openWorkspace } as ComponentProps<typeof TrainingHero>
-    act(() => { root.render(<TrainingHero {...props} />) })
-    const entries = [
-      [zh.define, zh.definePrompt], [zh.prepare, zh.preparePrompt], [zh.compare, zh.comparePrompt],
-      [zh.improve, zh.improvePrompt], [zh.reproduce, zh.reproducePrompt], [zh.deliver, zh.deliverPrompt],
-    ] as const
-    for (const [label, prompt] of entries) {
-      click(zh.start)
-      click(label, page.current?.document)
-      expect(prepareDraft).toHaveBeenLastCalledWith(prompt)
+  it('offers only scenario and method exploration on the home screen', () => {
+    renderExplore()
+    expect(container.textContent).toBe(zh.explore)
+    click(zh.explore)
+    const modal = page.current!.document.querySelector('[role=dialog]')!
+    expect(modal.querySelector('button[aria-pressed="true"]')?.textContent).toBe(zh.exploreScenario)
+    expect(modal.querySelector('button[aria-pressed="false"]')?.textContent).toBe(zh.exploreMethod)
+    expect(modal.querySelector('details')?.open).toBe(false)
+  })
+
+  it('reveals the first new result once and never opens historical content on a Session switch', () => {
+    const revealFirstResult = vi.fn()
+    const openPlayground = vi.fn()
+    const render = (sessionId: SessionId, revision: number, saved = false) => {
+      const props = {
+        sessionId, t: translate(zh), revealFirstResult, openPlayground,
+        useTrainingCommand: () => undefined,
+        useResource: () => ({ status: 'live', value: { state: 'ready', head: { revision }, hasContent: saved || revision > 0 } }),
+      } as ComponentProps<typeof ComposerOverlay> & ComponentProps<typeof PlaygroundButton>
+      act(() => { root.render(<><ComposerOverlay {...props} /><PlaygroundButton {...props} /></>) })
     }
-    expect(openWorkspace).not.toHaveBeenCalled()
-    click(zh.start)
-    click(zh.openPlayground, page.current?.document)
-    expect(openWorkspace).toHaveBeenCalledOnce()
-    expect(prepareDraft).toHaveBeenCalledTimes(6)
+    render(SESSION, 0)
+    const launcher = container.querySelector('button')!
+    expect(launcher.getAttribute('aria-label')).toBe(zh.openPlayground)
+    expect(launcher.textContent).toBe('')
+    expect(launcher.querySelector('svg')).not.toBeNull()
+    render(SESSION, 1)
+    expect(revealFirstResult).toHaveBeenCalledOnce()
+    render(SESSION, 2)
+    render(OTHER, 0)
+    render(SESSION, 2)
+    render(OTHER, 0, true)
+    act(() => { container.querySelector('button')!.click() })
+    expect(openPlayground).toHaveBeenCalledOnce()
+    render(OTHER, 1)
+    expect(revealFirstResult).toHaveBeenCalledOnce()
+  })
+
+  it('opens the cited research version and offers a discussion draft without execution controls', () => {
+    const prepareDraft = vi.fn<PrepareDraft>(() => 'added')
+    const base = {
+      id: first, version: 1, title: 'Initial input', question: 'Which evidence?', files: [],
+      deliverable: 'proposal', selected: false, status: 'proposed', missing: [], dependsOn: [],
+    } as const
+    const study: EidolonPlan = {
+      ownerId, revision: 3, goal: 'Evaluate two models', items: [
+        { ...base, version: 2, title: 'Newer input' },
+        { ...base, id: next, title: 'Correction', sources: [{ id: first, version: 1, relation: 'revise', role: 'labels' }] },
+        base,
+      ],
+    }
+    renderTab(() => live({ state: 'empty', plan: study }), { prepareDraft })
+    expect(container.querySelector('input[type=checkbox]')).toBeNull()
+    expect(container.textContent).not.toContain(zh.previewScope)
+    expect(container.textContent).toContain(zh.researchProposal)
+    click('修订自 · labels · Initial input')
+    expect(container.textContent).not.toContain('Newer input')
+    expect(container.textContent).toContain('Initial input')
+    expect(prepareDraft).not.toHaveBeenCalled()
+    click(zh.planDiscuss)
+    expect(prepareDraft).toHaveBeenCalledWith(expect.stringContaining('input_check 第 1 版'),
+      expect.objectContaining({ target: { itemId: first, version: 1, ownerId } }))
+  })
+
+  it.each([
+    ['ready', zh.experimentStart], ['pending', zh.experimentFollow], ['failed', zh.experimentRetry], ['stopped', zh.experimentRetry],
+  ] as const)('prepares only the relevant chat request when an experiment is %s', (status, label) => {
+    const prepareDraft = vi.fn<PrepareDraft>(() => 'added')
+    const study: EidolonPlan = { ownerId, revision: 1, goal: 'Review code', items: [{
+      id: first, title: 'Check script', question: 'Does it work?', version: 2, selected: true, deliverable: 'experiment',
+      experiment: { entry: 'entry.py', seconds: 30, gpus: 0, outputs: ['file'] }, files: ['entry.py'],
+      status, missing: [], dependsOn: [], ...status !== 'ready' && { run: 'original-42' },
+    }] }
+    renderTab(() => live({ state: 'empty', plan: study }), { prepareDraft })
+    expect(prepareDraft).not.toHaveBeenCalled()
+    for (const other of [zh.experimentStart, zh.experimentFollow, zh.experimentRetry]) {
+      if (label !== other) expect(container.textContent).not.toContain(other)
+    }
+    click(label)
+    expect(prepareDraft).toHaveBeenCalledWith(expect.stringContaining('input_check 第 2 版'),
+      expect.objectContaining({ target: { itemId: first, version: 2, ownerId } }))
+    if (status !== 'ready') expect(prepareDraft.mock.calls[0]![0]).toContain('original-42')
   })
 
   it('keeps scope edits through a refresh, previews only ids and resets them on revision changes', () => {
@@ -1056,7 +917,7 @@ describe('Playground', () => {
     const item = plan.items[2]!
     const latest = { ...plan, items: [item] }
     const prepareDraft = vi.fn<PrepareDraft>(() => 'added')
-    const params = { sessionId: SESSION, training: { projectId, itemId: first, version: 1, focus: 'data' } }
+    const params = { sessionId: SESSION, training: { ownerId, itemId: first, version: 1, focus: 'data' } }
     renderTab(() => live({ state: 'empty', plan: latest }), { prepareDraft, params })
     const record = container.querySelector('article')!
     expect(record.querySelector('h3')?.textContent).toBe(item.title)
@@ -1065,14 +926,14 @@ describe('Playground', () => {
     expect(record.querySelector('summary')?.textContent).not.toContain(item.id)
     expect(prepareDraft).not.toHaveBeenCalled()
     click(zh.analyzeReport)
-    expect(prepareDraft.mock.calls[0]?.[1]).toMatchObject({ revision: latest.revision, projectId, quote: expect.stringContaining(item.id) })
+    expect(prepareDraft.mock.calls[0]?.[1]).toMatchObject({ revision: latest.revision, ownerId, quote: expect.stringContaining(item.id) })
     renderTab(() => live(currentPlan), { prepareDraft, params })
     expect(container.textContent).not.toContain(zh.analyzeReport)
   })
 
   it('shows the exact historical result and refuses a replaced plan or version', () => {
     const read = () => live(currentPlan)
-    const params = { sessionId: SESSION, training: { projectId, itemId: first, version: 1 } }
+    const params = { sessionId: SESSION, training: { ownerId, itemId: first, version: 1 } }
     renderTab(read, { params })
     expect(container.textContent).toContain('Original check')
     expect(container.textContent).toContain('600 / 12,002 条与参考不一致（5.0%）')
@@ -1086,7 +947,7 @@ describe('Playground', () => {
     ] } }), { params, lang: en })
     expect(container.textContent).toContain(en.unmeasured)
     expect(container.textContent).not.toContain('%')
-    renderTab(read, { revision: 2, params: { sessionId: SESSION, training: { projectId, plan: true, version: 2 } } })
+    renderTab(read, { revision: 2, params: { sessionId: SESSION, training: { ownerId, plan: true, version: 2 } } })
     expect(container.textContent).toContain('无法打开第 2 版方案')
     expect(container.textContent).not.toContain(plan.goal)
     click(zh.current)
@@ -1095,23 +956,23 @@ describe('Playground', () => {
     expect(container.textContent).toContain(zh.mismatch)
   })
 
-  it('watches report jobs without any classifier project and sends only project identity to the Host', async () => {
+  it('watches report jobs without any classifier record and sends only record identity to the Host', async () => {
     const snapshot = vi.fn(async () => ({ ok: true, value: currentPlan } as const))
     const source = new TrainingResources({ snapshot }, connection())
     const controller = new AbortController()
-    const address = trainingAddress(SESSION, 'scope', { projectId, itemId: first, version: 2 })
+    const address = trainingAddress(SESSION, 'scope', { ownerId, itemId: first, version: 2 })
     const roster = observable<JobsSnapshot>({ rows: {}, observed: {} })
     const dispose = source.watch({ state: roster, watchRows: () => () => {} })
     const stream = source.open(address, controller)[Symbol.asyncIterator]()
     await stream.next()
-    expect(snapshot).toHaveBeenCalledWith({ sessionId: SESSION, projectId }, expect.any(AbortSignal))
+    expect(snapshot).toHaveBeenCalledWith({ sessionId: SESSION }, expect.any(AbortSignal))
     const job: JobView = { id: 'report-1' as JobView['id'], kind: 'report', label: 'Report', startedAt: 5,
       status: 'running', output: { total: 0, earliest: 0 } }
     const update = stream.next()
     roster.set({ rows: { [SESSION]: [job] }, observed: {} })
     await update
     expect(snapshot).toHaveBeenCalledTimes(2)
-    source.refreshFromChat(SESSION, { projectId, version: 3, plan: true })
+    source.refreshFromChat(SESSION, { ownerId, version: 3, plan: true })
     await stream.next()
     expect(snapshot).toHaveBeenCalledTimes(3)
     controller.abort()
@@ -1135,13 +996,13 @@ describe('Training resource', () => {
     expect((await first).value).toEqual({ ok: true, value: { state: 'disconnected' } })
     generation.set({ id: 2, host: { home: '/new-home' } })
     expect((await stream.next()).value).toEqual(empty)
-    expect(snapshot).toHaveBeenLastCalledWith({ sessionId: SESSION, ...firstTarget }, expect.any(AbortSignal))
+    expect(snapshot).toHaveBeenLastCalledWith({ sessionId: SESSION, runId: firstTarget.runId, version: firstTarget.version }, expect.any(AbortSignal))
     controller.abort()
     expect((await stream.next()).done).toBe(true)
     expect(generation.listeners.size).toBe(0)
   })
 
-  it('clears stale snapshots on a permission denial and observes Jobs only for authorized projects', async () => {
+  it('clears stale snapshots on a permission denial and observes Jobs only for authorized playgrounds', async () => {
     const error = new RemoteError('remote-access/denied', 'private', { action: 'eidolonTraining/snapshot', reason: 'no-allow' })
     const snapshot = vi.fn(async (): Promise<RemoteResult<EidolonTrainingSnapshot>> => ({ ok: false, error }))
       .mockResolvedValueOnce({ ok: true, value: ready })
@@ -1223,26 +1084,21 @@ describe('Self-test review', () => {
     expect(readPage).toHaveBeenLastCalledWith(errorsAddress(SESSION, firstTarget, 10))
     pick()
     expect(container.textContent).toContain('源表第 3, 86 条')
-    const box = container.querySelector('textarea')!
-    act(() => {
-      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')?.set?.call(box, '分开处理撤回的请求')
-      box.dispatchEvent(new Event('input', { bubbles: true }))
-    })
+    expect(container.querySelector('textarea')).toBeNull()
+    expect(container.textContent).toContain(zh.reviseInChat)
     expect(append).not.toHaveBeenCalled()
     await act(async () => { click(zh.append) })
     expect(container.textContent).toContain(zh.draftBlocked)
-    expect(box.value).toBe('分开处理撤回的请求')
     await act(async () => { click(zh.append) })
     const { target, offset, prompt, selected } = append.mock.calls[1]![0]
     expect(selected).toEqual([{ row: 3, offset: 0 }, { row: 86, offset: 10 }])
     expect(target).toEqual(firstTarget)
     expect(offset).toEqual(10)
     expect(prompt).toMatchInlineSnapshot(`
-      "请核对第 1 版任务书的 run-1 自测错例（源表第 3, 86 条，不含表头）。我的纠正建议是
-      分开处理撤回的请求
+      "请核对第 1 版训练方案的 run-1 自测错例（源表第 3, 86 条，不含表头）。
       请先和我确认下一版规则，或另存一份修正后的数据。保留原表，训练前请先征求确认。"
     `)
-    for (const secret of ['Sensitive input', 'Original label', 'Wrong guess', '/first', projectId]) {
+    for (const secret of ['Sensitive input', 'Original label', 'Wrong guess', '/first', ownerId]) {
       expect(prompt).not.toContain(secret)
     }
     expect(container.textContent).toContain(zh.added)
@@ -1260,7 +1116,7 @@ describe('Self-test review', () => {
     const controller = new AbortController()
     const stream = pages.open(errorsAddress(SESSION, firstTarget, 10), controller)[Symbol.asyncIterator]()
     const frame = stream.next()
-    expect(read).toHaveBeenCalledWith({ sessionId: SESSION, ...firstTarget, offset: 10 }, controller.signal)
+    expect(read).toHaveBeenCalledWith({ sessionId: SESSION, runId: firstTarget.runId, version: firstTarget.version, offset: 10 }, controller.signal)
     controller.abort()
     pending.resolve({ ok: true, value: errorsPage(10) })
     expect((await frame).done).toBe(true)
@@ -1284,7 +1140,7 @@ describe('Self-test review', () => {
     let binding: typeof current | undefined = current
     const noop = () => () => {}
     const publication: ArtifactOccurrence = {
-      target: { ...firstTarget, projectId: support.projectId },
+      target: { ...firstTarget, ownerId: support.ownerId },
       resultSeq: 7 as ArtifactOccurrence['resultSeq'], callSeq: 6 as ArtifactOccurrence['callSeq'],
       turnSeq: 1 as ArtifactOccurrence['turnSeq'], callId: 'score' as ArtifactOccurrence['callId'],
       commitId: '00000000-0000-4000-8000-000000000001' as ArtifactOccurrence['commitId'], kinds: ['evaluation'],
@@ -1296,11 +1152,11 @@ describe('Self-test review', () => {
       { kind: 'submitted', runId: firstTarget.runId, commitId: publication.commitId },
     ] } }))
     ctx.provide('remote', {
-      eidolonTraining: { selfTestErrors, history, projects: () => ({ ok: true, value: directory.getSnapshot().value }) },
+      eidolonTraining: { selfTestErrors, history },
     })
     const proposals = observable({ status: 'live', value: { state: 'ready', versions: [localVersion] } })
     ctx.provide('resources', { source: (address: string) => address.startsWith('dsh-resource://eidolon-board/') ? proposals
-      : address === directoryAddress(SESSION) ? directory : address === 'scope' ? scope : held })
+      : address === stateAddress(SESSION) ? directory : address === 'scope' ? scope : held })
     let fullscreen = false
     const exitFullscreen = vi.fn(() => { fullscreen = false })
     ctx.provide('sidebarRight', { mounted, isFullscreen: () => fullscreen, exitFullscreen })
@@ -1321,11 +1177,11 @@ describe('Self-test review', () => {
       const prepare = draftFor(ctx, SESSION, generation)
       const drafts = new ExplorationDrafts(ctx, generation)
       const beginExploration = () => drafts.open(SESSION)
-      const hero = { t: translate(zh), sessionId: SESSION, prepareDraft: prepare, openWorkspace: vi.fn(), beginExploration } as ComponentProps<typeof TrainingHero>
+      const hero = { t: translate(zh), sessionId: SESSION, prepareDraft: prepare, beginExploration } as ComponentProps<typeof ExploreMenu>
       const dialog = () => page.current!.document.querySelector<HTMLElement>('[role=dialog]')!
       const choose = (label: string) => click(label, dialog())
-      act(() => { root.render(<TrainingHero {...hero} />) })
-      click(zh.start)
+      renderExplore(hero)
+      click(zh.explore)
       click(zh.exploreMethod, page.current!.document)
       choose(zh.dpo)
       act(() => { [...dialog().querySelectorAll('label')].find(row => row.textContent === '锁定方法')!.click() })
@@ -1336,8 +1192,8 @@ describe('Self-test review', () => {
       expect(original).toContain(zh.refundPromise)
       const chosen: ExplorationEdit['previous'] = { scenario: 'refundPromise', method: 'dpo', locked: ['method'] }
       expect(beginExploration()?.previous).toEqual(chosen)
-      renderTab(() => live({ state: 'empty' }), { prepareDraft: prepare, beginExploration })
-      click(zh.exploreScenario)
+      renderExplore({ prepareDraft: prepare, beginExploration })
+      suggestion(zh.exploreScenario)
       expect(dialog().textContent).toContain(zh.dpoHint)
       expect(dialog().querySelector<HTMLInputElement>('input[type=checkbox]:checked')).not.toBeNull()
       choose(zh.classification)
@@ -1345,7 +1201,7 @@ describe('Self-test review', () => {
       choose(zh.cancel)
       expect(editor.state.getSnapshot().draft).toBe(original)
       expect(beginExploration()?.previous).toEqual(chosen)
-      click(zh.exploreScenario)
+      suggestion(zh.exploreScenario)
       choose(zh.classification)
       choose(zh.addPreferences)
       choose(zh.append)
@@ -1366,11 +1222,6 @@ describe('Self-test review', () => {
       expect(beginExploration()?.previous).toEqual({})
       editor.setDraft(original)
       expect(beginExploration()?.previous).toEqual({})
-      const select = (project: PlaygroundProject) => {
-        const preview = prepare('', undefined, project)
-        if (typeof preview === 'string') throw new Error('Missing project preview')
-        return preview
-      }
       const readBoard = vi.fn(async () => ({ ok: true, value: proposals.getSnapshot().value }))
       Object.assign(ctx.remote, { eidolonBoard: { board: readBoard, artifacts } })
       const format = ctx.locale.bind('eidolonTraining')
@@ -1395,7 +1246,6 @@ describe('Self-test review', () => {
       const citedProposal = editor.state.getSnapshot()
       expect(citedProposal.draft).toContain(existing.draft)
       expect(citedProposal.occurrences).toMatchObject([chip])
-      expect(ordinaryDraft(citedProposal)).toBe(false)
       const request = new AbortController().signal
       expect(await codec.serialize(chip.ref, request)).toBe(chip.ref)
       expect(readBoard).toHaveBeenCalledWith({ sessionId: SESSION }, request)
@@ -1415,117 +1265,52 @@ describe('Self-test review', () => {
       expect(editor.state.getSnapshot().draft).toContain('把方法改成 SFT。')
       proposals.set({ status: 'live', value: { state: 'ready', versions: [] } })
       await expect(codec.serialize(revisionRef, request)).rejects.toThrow()
-      editor.setDraft('只核对规则。')
-      const preview = select(support)
-      expect(editor.state.getSnapshot().draft).toBe('只核对规则。')
-      expect(preview.confirm()).toBe('added')
-      expect(editor.state.getSnapshot().draft).toBe(projectReference(support) + ' 只核对规则。')
-      expect(editor.state.getSnapshot().occurrences).toMatchObject([projectChip(support)])
-      const source = projectSource(ctx, generation)
+
       const signal = new AbortController().signal
-      const ref = projectReference(support)
-      expect(await source.codec?.serialize(ref, signal)).toBe(ref)
       const attachment = 'sheet' as Parameters<typeof editor.addAttachments>[0][number]
-      expect(editor.addAttachments([attachment])).toBe(true)
-      const evidence = { projectId, revision: plan.revision, address: 'scope', quote: '数据质量报告 · 第 1 版，共 10 条' }
-      const previewQuote = prepare(zh.analyzeQuestion, evidence)
-      if (typeof previewQuote === 'string') throw new Error('Missing quote preview')
-      expect(editor.state.getSnapshot().draft).not.toContain(evidence.quote)
-      scope.set({ status: 'live', value: structuredClone(currentPlan) })
-      fullscreen = true
-      expect(previewQuote.confirm()).toBe('added')
-      expect(fullscreen).toBe(false)
-      const reviewed = editor.state.getSnapshot()
-      expect(reviewed.draft).toContain(evidence.quote)
-      expect(reviewed.draft).toContain(zh.analyzeQuestion)
-      expect(reviewed.draft).toContain('只核对规则。')
-      expect(draftTarget(reviewed.draft)).toBe(ref)
-      expect(reviewed.attachmentIds).toEqual([attachment])
-      expect(prepare('', evidence)).toBe('duplicate')
+      const asset = {
+        id: 'a'.repeat(64) as ReusableAsset['id'], kind: 'dataset', title: '已核对的语料', version: 2,
+        created: '2026-05-01T00:00:00Z', content: '{"file":"rows.csv","digest":"verified"}',
+      } as const
+      const assets = vi.fn(async () => ({ ok: true, value: { state: 'ready', assets: [asset] } }))
+      Object.assign(ctx.remote.eidolonTraining, { assets })
+      const { addAsset } = assetActions(ctx, SESSION)
+      editor.setDraft('基于这批数据再试一次')
+      expect(addAsset(asset)).toBe('added')
+      expect(addAsset(asset)).toBe('duplicate')
+      const reused = editor.state.getSnapshot().occurrences[0]!
+      const reuse = assetSource(ctx, generation).codec!
+      expect(reuse.clipboardText(reused.ref)).toBe(reused.clipboardText)
+      expect(await reuse.serialize(reused.ref, signal)).toContain(asset.content)
+      expect(assets).toHaveBeenCalledWith({ sessionId: SESSION }, signal)
+      assets.mockResolvedValueOnce({ ok: true, value: { state: 'ready', assets: [] } })
+      await expect(reuse.serialize(reused.ref, signal)).rejects.toThrow()
+      expect(editor.state.getSnapshot().draft).toContain('基于这批数据')
       editor.setDraft('')
-      const linkedPlan = { ...plan, projectId: support.projectId }
-      scope.set({ status: 'live', value: { state: 'empty', plan: linkedPlan } })
-      const item = linkedPlan.items[2]!
-      const t = translate(zh) as ComponentProps<typeof ReportReference>['t']
-      act(() => { root.render(<ReportReference t={t} plan={linkedPlan} item={item} address="scope"
-        prepareDraft={(text, selection) => prepare(text, selection, support)} />) })
-      click(zh.analyzeReport)
-      const popup = page.current!.document
-      const info = popup.querySelector('details')
-      expect(info?.open).toBe(false)
-      expect(info?.textContent).toContain(support.projectId)
-      expect(info?.textContent).toContain(item.id)
-      expect(popup.body.textContent).toContain('本轮默认仅讨论')
-      expect(popup.body.textContent).toContain(projectChip(support).label)
-      expect(popup.body.textContent).toContain('12002')
-      click(zh.append, popup)
-      const quoted = editor.state.getSnapshot()
-      expect(quoted.draft).toContain(support.projectId)
-      expect(quoted.draft).toContain(item.id)
-      expect(quoted.draft).toContain(zh.analyzeQuestion)
-      expect(draftTarget(quoted.draft)).toBeUndefined()
-      const operation = { projectId: support.projectId, address: 'scope', version: 1, runId: 'run-1', scoring: undefined }
-      editor.setDraft(artifactReference(publication, 'evaluation'))
-      expect(prepare('Try the model', operation, support)).toBe('finishDiscussion')
-      scope.set({ status: 'live', value: { ...ready, project: { ...ready.project, id: support.projectId, version: 1 }, selected: historical } })
-      editor.setDraft('My existing notes')
-      const trial = () => {
-        const preview = prepare('Try the model', operation, support)
-        if (typeof preview === 'string') throw new Error('Expected a trial preview')
-        return preview
-      }
-      const staleTrial = trial()
-      editor.setDraft('Edited notes')
-      expect(staleTrial.confirm()).toBe('draftBlocked')
-      const revokedTrial = trial()
-      directory.set({ status: 'live', value: { ...workspace, projects: [] } })
-      expect(revokedTrial.confirm()).toBe('draftBlocked')
-      directory.set({ status: 'live', value: workspace })
-      expect(editor.state.getSnapshot().draft).toEqual('Edited notes')
-      const automatic = draftFor(ctx, SESSION, generation, () => support)('Try a preview', operation, support)
-      if (typeof automatic === 'string') throw new Error('Expected an automatic project preview')
-      expect(automatic.marker).toBeUndefined()
-      expect(automatic.confirm()).toBe('added')
-      expect(editor.state.getSnapshot().draft).toEqual('Edited notes\nTry a preview')
-      editor.setDraft('Edited notes')
-      expect(trial().confirm()).toBe('added')
-      expect(editor.state.getSnapshot().draft).toContain('Edited notes\nTry the model')
-      expect(draftTarget(editor.state.getSnapshot().draft)).toBe(ref)
-      scope.set({ status: 'live', value: currentPlan })
-      editor.removeAttachment(attachment)
-      editor.setDraft('只核对规则。')
-      expect(select(support).confirm()).toBe('added')
-      const result = projectRule.match(ref, 0, { read: () => undefined })
-      expect(result?.data).toEqual({ projectId: support.projectId, revision: support.revision })
-      expect(projectRule.match(ref, 1, { read: () => undefined })).toBeUndefined()
-      const stale = select(routing)
-      directory.set({ status: 'live', value: { ...workspace, projects: [support, { ...routing, revision: 4 }] } })
-      expect(stale.confirm()).toBe('draftBlocked')
-      expect(editor.state.getSnapshot().draft).toBe(projectReference(support) + ' 只核对规则。')
-      const replace = select({ ...routing, revision: 4 })
-      expect(replace.replacing).toBe(true)
-      expect(replace.confirm()).toBe('added')
-      await expect(source.codec?.serialize(ref, signal)).rejects.toThrow()
-      expect(editor.state.getSnapshot().draft).toBe(projectReference({ ...routing, revision: 4 }) + ' 只核对规则。')
+      const focus = vi.spyOn(editor, 'focus')
+      expect(prepare('Check the baseline')).toBe('added')
+      expect(focus).toHaveBeenCalledOnce()
       editor.setDraft('')
       fullscreen = true
-      expect(prepare(zh.definePrompt)).toBe('added')
+      expect(prepare('Inspect labels')).toBe('added')
       expect(fullscreen).toBe(false)
-      expect(editor.state.getSnapshot().draft).toBe(zh.definePrompt)
-      expect(prepare(zh.definePrompt)).toBe('duplicate')
+      expect(editor.state.getSnapshot().draft).toBe('Inspect labels')
+      expect(prepare('Inspect labels')).toBe('duplicate')
+      expect(focus).toHaveBeenCalledOnce()
+      focus.mockRestore()
       editor.setDraft('First draft')
-      const pending = prepare(zh.preparePrompt)
+      const pending = prepare('Check the baseline')
       expect(editor.state.getSnapshot().draft).toBe('First draft')
       if (typeof pending === 'string') throw new Error('No append preview')
       editor.setDraft('Edited before confirming')
       expect(pending.confirm()).toBe('added')
-      expect(editor.state.getSnapshot().draft).toBe('Edited before confirming\n' + zh.preparePrompt)
-      const changed = prepare(zh.comparePrompt)
+      expect(editor.state.getSnapshot().draft).toBe('Edited before confirming\n' + 'Check the baseline')
+      const changed = prepare('Compare options')
       if (typeof changed === 'string') throw new Error('No selection preview')
       binding = { ...current }
       expect(changed.confirm()).toBe('draftBlocked')
       binding = current
-      const selection = { projectId, revision: plan.revision, address: 'scope' }
+      const selection = { ownerId, revision: plan.revision, address: 'scope' }
       const refreshed = prepare('Select first item', selection)
       const outdated = prepare('Remove every selection', selection)
       if (typeof refreshed === 'string' || typeof outdated === 'string') throw new Error('No plan preview')
@@ -1536,76 +1321,37 @@ describe('Self-test review', () => {
       expect(editor.state.getSnapshot().draft).not.toContain('Remove every selection')
       editor.setDraft('Existing draft')
       const add = feedbackFor(ctx, SESSION, generation)
-      const correction = () => add({ prompt: 'Check these labels', target: { ...firstTarget, projectId: support.projectId },
-        recordAddress: 'record', offset: 0, selected: [{ row: 3, offset: 0 }] })
       expect(editor.addAttachments([attachment])).toBe(true)
-      expect(await correction()).toBe('feedbackNeedsProject')
-      expect(select({ ...routing, revision: 4 }).confirm()).toBe('added')
-      expect(await correction()).toBe('feedbackOtherProject')
-      expect(selfTestErrors).not.toHaveBeenCalled()
-      expect(editor.state.getSnapshot().draft).toBe(projectReference({ ...routing, revision: 4 }) + ' Existing draft')
-      expect(select(support).confirm()).toBe('added')
-      const switching = correction()
-      expect(select({ ...routing, revision: 4 }).confirm()).toBe('added')
-      expect(await switching).toBe('blocked')
-      expect(editor.state.getSnapshot().draft).not.toContain('Check these labels')
-      expect(select(support).confirm()).toBe('added')
-      directory.set({ status: 'live', value: { ...workspace, projects: [{ ...support, revision: 5 }] } })
-      expect(await correction()).toBe('targetExpired')
-      directory.set({ status: 'live', value: workspace })
-      expect(await correction()).toBe('added')
-      expect(editor.state.getSnapshot().draft).toBe(ref + ' Existing draft\nCheck these labels')
-      expect(editor.state.getSnapshot().attachmentIds).toEqual([attachment])
-      editor.setDraft('Existing draft')
-      let selected: PlaygroundProject | undefined = support
-      directory.set({ status: 'live', value: { ...workspace, projects: [support] } })
-      const autoAdd = feedbackFor(ctx, SESSION, generation, () => selected)
-      const correctDefault = () => autoAdd({ prompt: 'Check these labels', target: { ...firstTarget, projectId: support.projectId },
-        recordAddress: 'record', offset: 0, selected: [{ row: 3, offset: 0 }] })
-      const beforeDiscussion = correctDefault()
-      selected = undefined
-      expect(await beforeDiscussion).toBe('blocked')
-      expect(await correctDefault()).toBe('feedbackNeedsProject')
-      expect(editor.state.getSnapshot().draft).toBe('Existing draft')
-      selected = support
-      expect(await correctDefault()).toBe('added')
-      expect(editor.state.getSnapshot().draft).toBe('Existing draft\nCheck these labels')
-      expect(editor.state.getSnapshot().attachmentIds).toEqual([attachment])
-      directory.set({ status: 'live', value: workspace })
       editor.setDraft('Keep my question')
       const pinned = {
-        origin: { project: support, occurrence: publication, kind: 'evaluation' as const },
-        target: { ...firstTarget, projectId: support.projectId, commitId: publication.commitId },
+        origin: { record: support, occurrence: publication, kind: 'evaluation' as const },
+        target: { ...firstTarget, ownerId: support.ownerId, commitId: publication.commitId },
         recordAddress: 'record', offset: 10, selected: [{ row: 3, offset: 0 }, { row: 86, offset: 10 }], prompt: zh.errorQuestion,
       }
       const { serialize, clipboardText } = errorSource(ctx, generation).codec!
       fullscreen = true
       expect(await add(pinned)).toBe('added')
       expect(fullscreen).toBe(false)
-      expect(exitFullscreen).toHaveBeenCalledTimes(4)
+      expect(exitFullscreen).toHaveBeenCalledTimes(3)
       const first = editor.state.getSnapshot()
       expect(first.draft).toContain('Keep my question')
       expect(first.draft).toContain(zh.errorQuestion)
       expect(first.draft).not.toContain('Sensitive input')
       expect(first.attachmentIds).toEqual([attachment])
-      expect(ordinaryDraft(first)).toBe(false)
       const line = await serialize(first.occurrences[0]!.ref, signal)
       expect(line).toContain('[self-test:rows:0.3,10.86]')
       expect(line).toContain('/evaluation]')
       expect(selfTestErrors).toHaveBeenLastCalledWith(expect.objectContaining({ commitId: runEnd }), signal)
-      expect(line).not.toContain(support.projectId)
+      expect(line).not.toContain(support.ownerId)
       expect(line).not.toContain('Sensitive input')
       expect(await add(pinned)).toBe('errorDuplicate')
       editor.setDraft('Target stays')
-      expect(select(routing).confirm()).toBe('added')
-      const manualTarget = draftTarget(editor.state.getSnapshot().draft)
       const examples = [sample(3), sample(86)]
       vi.stubGlobal('crypto', {})
       expect(await add({ ...pinned, examples })).toBe('excerptUnavailable')
       vi.stubGlobal('crypto', webcrypto)
       expect(await add({ ...pinned, examples })).toBe('added')
       const saved = editor.state.getSnapshot()
-      expect(draftTarget(saved.draft)).toBe(manualTarget)
       const error = saved.occurrences.find(item => item.source === 'eidolon-self-test')!
       expect(JSON.stringify(saved)).not.toMatch(/Sensitive input|Original label|Wrong guess/u)
       expect(error.label).toBe('errorExcerptLabel')
@@ -1614,17 +1360,9 @@ describe('Self-test review', () => {
       const excerptPreview = errorSummary(String, publication, pinned.selected, examples)
       expect(sent).toContain(excerptPreview.replaceAll('\n', '\n> '))
       expect(sent).toContain('[self-test:examples:0.3,10.86]')
-      expect(sent).not.toContain(support.projectId)
-      const revoked = { ...support, linkedSessionIds: [OTHER] }
-      selfTestErrors.mockImplementationOnce(async () => {
-        directory.set({ status: 'live', value: { ...workspace, projects: [routing, revoked] } })
-        return { ok: true, value: errorsPage(0) }
-      })
+      expect(sent).not.toContain(support.ownerId)
+      history.mockResolvedValueOnce({ ok: true, value: { state: 'ready', versions: [] } })
       await expect(serialize(error.ref, signal)).rejects.toThrow('errorExpired')
-      await expect(serialize(error.ref, signal)).rejects.toThrow('errorExpired')
-      expect(editor.state.getSnapshot()).toMatchObject({ draft: saved.draft, attachmentIds: [attachment] })
-      expect(draftTarget(saved.draft)).toBe(manualTarget)
-      directory.set({ status: 'live', value: workspace })
       const staleRead = serialize(error.ref, signal)
       generation.set({ id: 2, host: { home: '/other' } })
       await expect(staleRead).rejects.toThrow('errorExpired')
@@ -1652,7 +1390,7 @@ describe('Self-test review', () => {
       await expect(serialize(previous.ref, signal)).rejects.toThrow('errorExpired')
       editor.setDraft('Review the completed run')
       const run: ArtifactOccurrence = { ...publication, kinds: ['run'], assessment: 'independent' }
-      expect(await add({ ...pinned, origin: { project: support, occurrence: run, kind: 'run', runEnd },
+      expect(await add({ ...pinned, origin: { record: support, occurrence: run, kind: 'run', runEnd },
         target: { ...pinned.target, commitId: runEnd } })).toBe('added')
       const runRef = editor.state.getSnapshot().occurrences[0]!.ref
       const entry = { ok: true, value: { state: 'ready', page: { entries: [run] } } }
@@ -1677,7 +1415,7 @@ describe('Self-test review', () => {
       binding = { ...current }
       expect(await inFlight).toBe('blocked')
       selfTestErrors.mockResolvedValueOnce({ ok: true, value: { state: 'mismatch' } })
-      expect(await append('Wrong project')).toBe('mismatch')
+      expect(await append('Wrong record')).toBe('mismatch')
       selfTestErrors.mockResolvedValueOnce({ ok: true, value: errorsPage(0) })
         .mockResolvedValueOnce({ ok: true, value: { ...errorsPage(10), rows: [sample(72)] } })
       expect(await append('Changed record')).toBe('mismatch')
@@ -1699,171 +1437,6 @@ async function pageModule() {
   return await page.current?.modules.import('@deepseek-ai/dsh-client-ui-conversation/client') as
     typeof import('@deepseek-ai/dsh-client-ui-conversation/client')
 }
-
-it('publishes an action on a successful training turn through live updates and replay', async () => {
-  const lib = await page.current?.modules.import('@deepseek-ai/dsh-client-ui-conversation/client') as
-    typeof import('@deepseek-ai/dsh-client-ui-conversation/client')
-  const ctx = new Context()
-  const registry = new lib.ConversationEventRegistry(ctx)
-  const target: ConversationViewDefinition<ConversationViewNode, ConversationTimelineSnapshot> = {
-    target: 'test',
-    create: () => ({
-      empty: { turnOrder: [], turns: new Map() },
-      replace: ({ timeline }) => timeline,
-      apply: ({ timeline }) => timeline,
-    }),
-  }
-  const at = (seq: number, type: string, data: object) => ({
-    type: 'event' as const,
-    event: { seq, time: seq * 1000, type, data, ...type === 'tool/result' ? { surfaceOp: 'append' } : {} } as SessionEvent,
-  })
-  const call = (seq: number, callId: string, name: string) =>
-    at(seq, 'tool/call', { turn: 1, step: 1, name, callId, arguments: '{}' })
-  const result = (seq: number, callId: string, isError = false, meta?: unknown) => at(seq, 'tool/result', {
-    turn: 1, meta, step: 1, message: { id: 'result-' + callId, role: 'tool', source: { kind: 'tool', callId }, isError, content: [] },
-  })
-  const earlier = [
-    at(1, 'turn/start', { turn: 1 }), call(2, 'train', 'train_run'), result(3, 'train', true),
-    call(4, 'other', 'read'), result(5, 'other'), call(6, 'brief', 'train_brief'),
-  ]
-  const success = result(7, 'brief')
-  const openTraining = vi.fn()
-  try {
-    registry.register(trainingTurn)
-    const model = new lib.ConversationNodeAssembler(registry, { entries: () => [target] })
-    const view = (number = 1) => {
-      const timeline = model.snapshot('test') as ConversationTimelineSnapshot
-      const turn = timeline.turns.get(number)
-      const props = {
-        turn, t: translate(zh), openTraining, sessionId: SESSION,
-        useResource: () => ({ status: 'live', value: workspace }),
-      } as ComponentProps<typeof TrainingAction>
-      act(() => { root.render(<TrainingAction {...props} />) })
-    }
-    model.replaceWindow(earlier, false)
-    model.activateTarget('test')
-    view()
-    expect(container.textContent).toBe('')
-    model.append(success)
-    model.flush()
-    view()
-    click(zh.open)
-    expect(openTraining).toHaveBeenCalledOnce()
-    model.replaceWindow([...earlier, success], false)
-    model.flush()
-    view()
-    expect(container.textContent).toBe(zh.open)
-
-    const inspections = [
-      at(1, 'turn/start', { turn: 1 }), call(2, 'legacy', 'train_inspect'), result(3, 'legacy'),
-      call(4, 'stats', 'train_inspect'), result(5, 'stats', false, null), call(6, 'preview', 'train_inspect'),
-    ]
-    model.replaceWindow(inspections, false)
-    model.flush()
-    view()
-    expect(container.textContent).toBe('')
-    const brief = { projectId, version: 2 }
-    const preview = result(7, 'preview', false, { eidolonTraining: brief })
-    model.append(preview)
-    model.flush()
-    view()
-    expect(container.textContent).toBe('查看第 2 版任务书')
-    click('查看第 2 版任务书')
-    expect(openTraining).toHaveBeenLastCalledWith({ ...brief, focus: 'overview' })
-    model.replaceWindow([...inspections, preview], false)
-    model.flush()
-    view()
-    expect(container.textContent).toBe('查看第 2 版任务书')
-
-    const exact = { eidolonTraining: { ...firstTarget, ignored: 'not for display' } }
-    const linked = [
-      at(1, 'turn/start', { turn: 1 }),
-      call(2, 'audit', 'train_review'), result(3, 'audit', false, { eidolonTraining: brief }),
-      call(4, 'status', 'train_status'), result(5, 'status', false, exact),
-      call(6, 'again', 'train_status'), result(7, 'again', false, exact),
-      call(8, 'verify', 'train_verify'), result(9, 'verify', false, exact),
-    ]
-    model.replaceWindow(linked, false)
-    model.flush()
-    view()
-    expect([...container.querySelectorAll('button')].map(button => button.textContent)).toMatchInlineSnapshot(`
-      [
-        "查看评测对比 第 1 版",
-        "查看训练记录 第 1 版",
-        "更多 · 1",
-      ]
-    `)
-    click('更多')
-    click(zh.openReview, page.current?.document)
-    expect(openTraining).toHaveBeenLastCalledWith({ ...brief, focus: 'data' })
-    click(zh.openTraining)
-    expect(openTraining).toHaveBeenLastCalledWith({ ...firstTarget, focus: 'experiments' })
-    click(zh.openEvaluation)
-    expect(openTraining).toHaveBeenLastCalledWith({ ...firstTarget, focus: 'evaluation' })
-    model.append(call(10, 'next', 'train_brief'))
-    model.append(result(11, 'next', false, { eidolonTraining: { projectId, version: 3 } }))
-    model.flush()
-    view()
-    click('更多')
-    click('查看第 3 版任务书', page.current?.document)
-    expect(openTraining).toHaveBeenLastCalledWith({ projectId, version: 3, focus: 'overview' })
-    model.replaceWindow([...earlier, result(7, 'brief', false, { eidolonTraining: { version: 1, runId: 'run-1' } })], false)
-    model.flush()
-    view()
-    expect(container.textContent).toBe('')
-    const proposal = { projectId, version: 3, plan: true }
-    const work = { projectId, version: 1, itemId: first }
-    model.replaceWindow([
-      at(1, 'turn/start', { turn: 1 }),
-      call(2, 'plan', 'train_plan'), result(3, 'plan', false, { eidolonTraining: proposal }),
-      call(4, 'report', 'train_report'), result(5, 'report', false, { eidolonTraining: work }),
-    ], false)
-    model.flush()
-    view()
-    click('更多')
-    click('查看第 3 版方案', page.current?.document)
-    expect(openTraining).toHaveBeenLastCalledWith({ ...proposal, focus: 'overview' })
-    click(zh.openReport)
-    expect(openTraining).toHaveBeenLastCalledWith({ ...work, focus: 'data' })
-    model.append(call(6, 'support', 'train_status'))
-    model.append(result(7, 'support', false, { eidolonTraining: { ...firstTarget, projectId: support.projectId } }))
-    model.append(call(8, 'routing', 'train_status'))
-    model.append(result(9, 'routing', false, { eidolonTraining: { ...firstTarget, projectId: routing.projectId } }))
-    model.flush()
-    view()
-    expect(container.textContent).toContain(routing.title)
-    click('更多')
-    click(support.title, page.current?.document)
-    expect(openTraining).toHaveBeenLastCalledWith({ ...firstTarget, projectId: support.projectId, focus: 'experiments' })
-    const teacher = readFileSync(resolve(import.meta.dirname, '../../../evals/replay/teacher/session.v4.jsonl'), 'utf8')
-    const events = teacher.trim().replaceAll('{{project:1}}', support.projectId).split('\n').flatMap((line, index) => {
-      const event: { type: string; data: object } = JSON.parse(line)
-      return ['turn/start', 'tool/call', 'tool/result'].includes(event.type) ? [at(index, event.type, event.data)] : []
-    })
-    model.replaceWindow(events, false)
-    model.flush()
-    const labels = events.filter(({ event }) => event.type === 'turn/start').map(({ event }) => {
-      if (event.type !== 'turn/start') throw new Error('Missing teacher turn')
-      view(event.data.turn)
-      return container.textContent
-    })
-    expect(labels).toMatchInlineSnapshot(`
-      [
-        "查看第 1 版任务书",
-        "",
-        "",
-        "查看标注审核 第 1 版",
-        "",
-        "查看标注审核 第 1 版",
-        "",
-        "",
-        "",
-      ]
-    `)
-  } finally {
-    await ctx.fiber.dispose()
-  }
-})
 
 it('tracks the active Host training plugin and clears even a held tab on hot disable', async () => {
   const ctx = new Context()
@@ -1896,7 +1469,7 @@ it('tracks the active Host training plugin and clears even a held tab on hot dis
   const register = vi.fn((_definition: SidebarRightTabDefinition) => unregisterType)
   const unregisterLocale = vi.fn()
   const unregisterTurn = vi.fn()
-  const slots = new Map<string, { name: string; key?: string; inject?: (sessionId: SessionId) => TrainingActionInjected }>()
+  const slots = new Map<string, { name: string; key?: string }>()
   ctx.provide('remote', {
     $mount: async () => unmount, eidolonTraining: remote, eidolonBoard: {}, pluginInventory: { list },
     $on: (event: string, fn: () => void) => {
@@ -1905,6 +1478,11 @@ it('tracks the active Host training plugin and clears even a held tab on hot dis
     },
   })
   ctx.provide('remote:pluginInventory', { list })
+  const commands = new Map<string, string>()
+  ctx.provide('commandUi', { register: ({ name, label }: { name: string; label(): string }) => {
+    commands.set(name, label())
+    return () => { commands.delete(name) }
+  } })
   ctx.provide('sidebarRightTabs', { register })
   ctx.provide('sidebarRight', { openTab, mounted: observable(SESSION) })
   ctx.provide('uiWorkspace', {})
@@ -1946,10 +1524,7 @@ it('tracks the active Host training plugin and clears even a held tab on hot dis
     expect(slots.get('sidebar.right.pane.tab')?.key).toBe(tab?.id)
     expect(slots.get('sidebar.right.pane.tab.title')?.key).toBe(tab?.id)
     expect(slots.has('tool.call.toolview')).toBe(false)
-    slots.get('conversation.chat.turnTail')?.inject?.(SESSION).openTraining()
-    expect(openTab).toHaveBeenCalledWith(tab?.kind)
-    slots.get('conversation.chat.turnTail')?.inject?.(SESSION).openTraining(firstTarget)
-    expect(openTab).toHaveBeenLastCalledWith(tab?.kind, { params: { sessionId: SESSION, training: firstTarget } })
+    expect(slots.has('conversation.chat.turnTail')).toBe(false)
     expect(remote.snapshot).not.toHaveBeenCalled()
     const source = ctx.resources.source(trainingAddress(SESSION, 'directory'))
     const release = source.subscribe(() => {})
@@ -1959,6 +1534,7 @@ it('tracks the active Host training plugin and clears even a held tab on hot dis
     changed()
     changed()
     await vi.waitFor(() => { expect(slots.size).toBe(0) })
+    expect(commands.size).toBe(0)
     expect(unmount).not.toHaveBeenCalled()
     expect(source.getSnapshot()).toMatchObject({ status: 'none', value: undefined })
     late.resolve(active)
@@ -1969,10 +1545,15 @@ it('tracks the active Host training plugin and clears even a held tab on hot dis
     ctx.emit('connection/reset')
     await vi.waitFor(() => { expect(register).toHaveBeenCalledTimes(2) })
     expect(slots.has('conversation.hero.options')).toBe(true)
-    expect(slots.has('conversation.input.dock')).toBe(true)
+    expect(slots.has('conversation.input.dock')).toBe(false)
+    expect(slots.has('conversation.input.overlay')).toBe(true)
+    expect(slots.has('conversation.session.header.utilities')).toBe(true)
     expect(slots.has('conversation.user.text.node')).toBe(true)
     expect(slots.has('conversation.chat.node')).toBe(true)
-    expect(slots.size).toBe(7)
+    expect(slots.has('conversation.input.placeholder')).toBe(false)
+    expect(slots.has('conversation.session.header.actions')).toBe(false)
+    expect(slots.size).toBe(8)
+    expect([...commands]).toEqual([['reuse', zh.reuse], ['explore', zh.exploreTitle]])
     expect(remote.snapshot).toHaveBeenCalledTimes(2)
     release()
     const afterUnload = Promise.withResolvers<typeof active>()
@@ -1984,6 +1565,7 @@ it('tracks the active Host training plugin and clears even a held tab on hot dis
     await Promise.resolve()
     expect(register).toHaveBeenCalledTimes(2)
     expect(slots.size).toBe(0)
+    expect(commands.size).toBe(0)
     expect(changes.listeners.size).toBe(0)
     expect(unmount).toHaveBeenCalledOnce()
     for (const dispose of [unregisterType, unregisterLocale]) expect(dispose).toHaveBeenCalledTimes(2)

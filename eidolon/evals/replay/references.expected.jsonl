@@ -1,0 +1,1 @@
+{"kind":"dataset","version":1,"summary":{"type":"split","train":28,"dev":6,"test":6,"teacher":true,"comparison":{"compared":28,"disagreements":14}},"trialAvailable":false,"fields":["file","input","answer","current","filters","splitByTime","digest","train","selfTest","acceptance","teacher","partitions"]}

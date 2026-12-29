@@ -48,14 +48,14 @@ export const draftSchema = z.strictObject({
   goal: text(1000),
   teacher: teacherSchema.optional(),
   data: z.strictObject({
-    /** Path of the table, relative to the project folder when it is inside. */
+    /** Path of the table, relative to the working directory when it is inside. */
     file: text(1000),
     input: z.array(column).min(1).max(16),
     answer: column,
     /** The column with what is used today, compared on the same rows. */
     current: column.optional(),
     filters: z.array(filter).max(16),
-    /** A date column puts the newest rows into self-test and acceptance; without it rows are drawn at random. */
+    /** A date column puts the newest rows into self-test and acceptance; otherwise a stable hash groups matching inputs. */
     splitByTime: column.optional(),
   })
     .refine(({ input, answer, current }) => !input.includes(answer) && current !== answer, 'the answer column cannot be an input')
@@ -71,7 +71,7 @@ export const draftSchema = z.strictObject({
   method: z.strictObject({
     /** One sentence for the user, such as "fine-tune Qwen3-0.6B". */
     summary: text(200),
-    /** Folder with the training code, inside the project folder. */
+    /** Folder with the training code, inside the working directory. */
     code: text(1000),
     gpus: z.number().int().min(0).max(8),
     /** Memory of the run in GiB; absent for the configured amount. */

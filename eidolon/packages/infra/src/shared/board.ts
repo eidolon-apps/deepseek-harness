@@ -1,9 +1,12 @@
 /** Local, owner-visible Playground versions and manual placements. No execution authority is portable. */
+import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { Branded } from '@deepseek-ai/dsh-brand'
 import type { SessionLogOffset, SessionSeq } from '@deepseek-ai/dsh-session/types'
 import type { ArtifactCitation, ArtifactKind } from './artifacts.ts'
+import type { ArchiveEntry } from './archive.ts'
+import type { ReusableAsset } from './assets.ts'
 import type { Exploration, ExplorationAssessment } from './exploration.ts'
-import type { EidolonTrainingTarget, EidolonWorkId, PlaygroundFailure, PlaygroundProjectId, PlaygroundSession } from './training.ts'
+import type { EidolonTrainingTarget, EidolonWorkId, PlaygroundFailure, PlaygroundSession } from './training.ts'
 
 /** Stable proposal identity within one main Session. */
 export type ProposalId = Branded<'EidolonProposalId'>
@@ -11,9 +14,9 @@ export type ProposalId = Branded<'EidolonProposalId'>
 export type ProposalVersionId = Branded<'EidolonProposalVersionId'>
 /** Local write identity reused only for retries of the same confirmation. */
 export type SaveOperationId = Branded<'EidolonSaveOperationId'>
-/** Reference to a published project decision, never a directory or an execution credential. */
+/** Reference to a published record decision, never a directory or an execution credential. */
 interface PublishedDecision {
-  readonly projectId: PlaygroundProjectId
+  readonly ownerId: SessionId
   readonly commitId: Branded<'EidolonCommitId'>
 }
 
@@ -48,7 +51,7 @@ export interface SavedProposal {
 }
 
 /** Several queries in one published commit can point to different runs or work items. */
-export interface ProjectCard extends PublishedDecision {
+export interface ResultAddress extends PublishedDecision {
   readonly kind: ArtifactKind
   /** Older evaluation placements did not distinguish an internal score from a retest. */
   readonly assessment?: 'internal' | 'independent'
@@ -57,15 +60,15 @@ export interface ProjectCard extends PublishedDecision {
   readonly itemId?: EidolonWorkId
 }
 
-/** A key cannot grant access to a project or to an unpublished proposal version. */
+/** A key cannot grant access to a record or to an unpublished proposal version. */
 export type CardAddress =
   | { readonly kind: 'proposal'; readonly versionId: ProposalVersionId }
-  | ProjectCard
+  | ResultAddress
 
 /** @param card - one public section of a decision. @returns its identity for both layout storage and window navigation. */
 export function cardKey(card: CardAddress): string {
   if (card.kind === 'proposal') return card.kind + ':' + card.versionId
-  const key = [card.projectId, card.commitId, card.kind, card.version, card.runId, card.itemId].join(':')
+  const key = [card.ownerId, card.commitId, card.kind, card.version, card.runId, card.itemId].join(':')
   return card.assessment ? key + ':' + card.assessment : key
 }
 
@@ -97,6 +100,12 @@ export type BoardSnapshot = PlaygroundFailure | {
   /** Results below this native fork offset belong to Chat history only. */
   readonly inheritedEventCount?: SessionLogOffset
   readonly artifactSeq?: SessionSeq
+  readonly archive?: readonly ArchiveEntry[]
+  readonly references?: readonly {
+    readonly id: ReusableAsset['id']
+    readonly citation: ArtifactCitation
+    readonly asset?: ReusableAsset
+  }[]
   readonly layout: BoardLayout | null
 }
 
@@ -110,7 +119,7 @@ export interface ExplorationPreview extends PlaygroundSession {
   readonly source?: ProposalSource
 }
 
-/** Observations describe the selected project revision only, without raw samples, files or credentials. */
+/** Observations describe the selected record revision only, without raw samples, files or credentials. */
 export interface SourceFacts {
   readonly title: string
   readonly goal?: string

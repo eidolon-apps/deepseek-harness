@@ -25,14 +25,14 @@ English | [中文](README.zh.md)
 
 [Monostate’s training page](https://monostate.ai/training) groups 13 examples of specialized models under language models, text, vision, tabular data and semantic matching. It marks five more as coming soon. See the [training page review](../references/monostate/training/README.md) for individual examples. These groups help people find familiar terms. For a request like “reduce disputes over returns,” choosing a single data type up front hides other approaches.
 
-Use the same proposal from a [blank session or an existing canvas](../playground/README.md#entry). Start with a goal or an artifact and skip classification entirely. The six stage choices only describe where to begin and when to stop. Scenario and method can be left open independently or combined.
+Describe the goal in the [main composer](../playground/README.md#entry) or add data, models or evaluations from another chat. For guidance, select **Choose a task or method**. Leave either scenario or method open or combine them.
 
 | Entry | What appears first | What to decide next |
 | --- | --- | --- |
 | Chat directly | One example and two plausible interpretations. When someone asks to check refunds, ask whether to find promises or verify payments | Show an extraction example for promises. Request transactions only for payment checks. Stop at export for a one-time list |
 | Explore by scenario | Browse [scenarios](#scenarios) by finding evidence and extracting fields, deciding and predicting, generating and rewriting, or taking action. Search by business terms, materials, inputs and desired outputs | Choose refund promise extraction and inspect when fields stay blank and which mistakes matter. Compare rules, retrieval and learning options against demonstrations, feedback and baselines |
 | Explore by training method | Search [method families](#methods) and aliases. Show the intended change, learning signal, minimal example and constraints. Offer baselines that need no training separately | Start with DPO and find tasks with ranked answers to the same input. Keep just the method until data clarifies the goal. Lock LoRA independently as an update strategy |
-| Continue from an artifact | Preview origin, permitted use and version. Try another method from a candidate, or use a report to select errors to reduce | Decide whether the candidate is a baseline or a starting checkpoint. Reuse allowed inputs, preserve old results and redefine outputs and acceptance for a different scenario |
+| Continue from an artifact | Preview origin, permitted use and version. Choose “Rethink this plan” on a version or discuss which errors to reduce from an evaluation | Decide whether the candidate is a baseline or a starting checkpoint. Reuse allowed inputs, preserve old results and redefine outputs and acceptance for a different scenario |
 
 **How the paths converge.** Given the same materials, goal, locks and site, choosing method or scenario first must produce the same missing requirements and feasibility judgment. Order only changes what gets explained first. Both entries share a search state and keep selections on switching. Clearing a filter affects the list alone. Removing a constraint takes explicit action. Preserve conflicting locks and explain why they conflict.
 

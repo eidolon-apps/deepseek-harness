@@ -1,5 +1,5 @@
 - insert:
-    - id: eidolon-project-storage
+    - id: eidolon-playground-storage
       name: cordis:group
       group: true
       isolate:
@@ -13,10 +13,10 @@
           name: '@deepseek-ai/dsh-storage-domain'
           config:
             backend: sqlite
-        - id: eidolon-projects
-          name: '@eidolon-apps/dsh-infra/projects'
+        - id: eidolon-playgrounds
+          name: '@eidolon-apps/dsh-infra/playgrounds'
           config:
-            path: !!js dshPath('data', 'eidolon', 'projects.sqlite')
+            path: !!js dshPath('data', 'eidolon', 'playgrounds.sqlite')
     - id: eidolon-infra
       name: '@eidolon-apps/dsh-infra'
     - id: eidolon-train

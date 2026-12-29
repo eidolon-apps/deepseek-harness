@@ -68,23 +68,23 @@ function holdout() {
 }
 
 /**
- * @param env - private SDK directory, installed package, project and connected CLI runner.
+ * @param env - private SDK directory, installed package, workDir and connected CLI runner.
  * @returns the teacher evidence and the student brief parameters.
  */
-export function prepare({ root, project, plugin, eidolon }) {
+export function prepare({ root, workDir, plugin, eidolon }) {
   const request = join(root, 'teacher.json')
   const test = holdout()
   writeFileSync(join(root, 'holdout.json'), JSON.stringify(test), { mode: 0o600 })
   writeFileSync(request, JSON.stringify(teacherRequest()), { mode: 0o600 })
   const script = join(plugin, 'skills/eidolon-training/teacher/label.py')
-  const result = JSON.parse(eidolon(['python', script, request, join(project, 'tickets.csv')]))
+  const result = JSON.parse(eidolon(['python', script, request, join(workDir, 'tickets.csv')]))
   assert.equal(result.rows, 12000)
   assert.equal(result.seeds, 108)
   assert.equal(result.state, 'STOPPED')
   assert.equal(result.tasks, 0)
   const { model, instruction, sourceDigest, callDigest } = result
   console.log('Teacher release confirmed', result.rows, model, callDigest.slice(0, 10), result.state, result.tasks)
-  cpSync(join(import.meta.dirname, 'student'), join(project, 'student'), { recursive: true })
+  cpSync(join(import.meta.dirname, 'student'), join(workDir, 'student'), { recursive: true })
   return {
     goal: 'Extract the refund status and method from synthetic tickets',
     current: 'current',

@@ -2,15 +2,15 @@
 import { resolve } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import { defineTool, type PreToolDecision, type ToolExecution } from '@deepseek-ai/dsh-tools'
-import type { LearningSummary } from '../shared/learning.ts'
-import { approvalQuote as quote, projectCard } from './approval.ts'
+import type { LearningSummary, TextRelease } from '../shared/learning.ts'
+import { approvalQuote as quote, confirmationCard } from './approval.ts'
 import type { Brief } from './brief.ts'
 import { sourceComparison } from './comparison.ts'
+import { TEXT_ROUTE } from './code.ts'
 import { TrainingError } from './error.ts'
 import { reviewSchema } from './learning.ts'
 import { located, locatedOutput } from './output.ts'
-import { projectParameters } from './project-target.ts'
-import type { Project } from './record.ts'
+import { acceptedText, type TrainingRecord, type Run } from './record.ts'
 import { verifiedSample } from './review-sample.ts'
 import type { Runs } from './runs.ts'
 import { readTable } from './table.ts'
@@ -18,7 +18,7 @@ import { readTable } from './table.ts'
 /** Input for previously generated examples. Teacher metadata cannot grant permission to train. */
 export const teacherParameter = {
   type: 'object', additionalProperties: false,
-  description: 'For generated labels, record their source and teacher invocation. Use a linked Playground project. Review every new version separately.',
+  description: 'For generated labels, record their source and teacher invocation. Review every new version separately.',
   properties: {
     model: { type: 'string', required: true, description: 'Teacher name and version.' },
     inputSource: { type: 'string', description: 'Optional input dataset name and revision, up to 160 characters. No file paths, URLs or raw examples.' },
@@ -37,20 +37,20 @@ export const teacherParameter = {
   },
 } as const
 
-/** Project evidence suitable for the conversation or a client viewing the selected version. */
-export function learningSummary(project: Project, brief: Brief, run?: string, sessionId = project.sessionId): LearningSummary | undefined {
+/** TrainingRecord evidence suitable for the conversation or a client viewing the selected version. */
+export function learningSummary(record: TrainingRecord, brief: Brief, run?: string, sessionId = record.sessionId): LearningSummary | undefined {
   const teacher = brief.draft.teacher
   if (!teacher) return
   const { model, sourceDigest, callDigest, gate, inputSource } = teacher
   const { current } = brief.draft.data
   const { comparison } = brief.facts
-  const review = project.review(brief.version)
-  const evaluation = run ? project.evaluation(run) : undefined
-  const selected = run && evaluation ? project.run(run) : undefined
+  const review = record.review(brief.version)
+  const evaluation = run ? record.evaluation(run) : undefined
+  const selected = run && evaluation ? record.run(run) : undefined
   const canDeliver = sessionId && selected?.authorization?.sessionId === sessionId && selected.gpus === 1
     && teacher.artifact === 'student.safetensors' && evaluation?.verdict === 'passed'
     && evaluation.version === brief.version && selected.end?.result?.model.verification?.weights === evaluation.weights
-  const delivery = run ? project.delivery(run) : undefined
+  const delivery = run ? record.delivery(run) : undefined
   return {
     model, sourceDigest, callDigest, ...gate ? { gate } : {},
     ...inputSource ? { inputSource } : {}, ...current ? { current } : {}, ...comparison ? { comparison } : {},
@@ -75,7 +75,7 @@ export function learningSummary(project: Project, brief: Brief, run?: string, se
 const reviewArgs = reviewSchema.pick({ version: true, decision: true, reason: true }).strip()
 
 function refuse(): never {
-  throw new TrainingError('Review the latest teacher batch in its linked Playground project and confirm the exact version.', 'BRIEF_OUTDATED')
+  throw new TrainingError('Review the latest teacher batch in Playground and confirm the exact version.', 'BRIEF_OUTDATED')
 }
 
 function excerpt(text: string, length: number): string {
@@ -94,17 +94,17 @@ function exampleText(row: ReturnType<typeof verifiedSample>['rows'][number]) {
   }
 }
 
-function decisionFor(project: Project, exec: ToolExecution) {
+function decisionFor(record: TrainingRecord, exec: ToolExecution) {
   const args = reviewArgs.safeParse(exec.arguments)
-  const brief = project.brief
+  const brief = record.brief
   const teacher = brief?.draft.teacher
-  if (!brief || !teacher || !project.sessionId || !args.success || args.data.version !== brief.version) refuse()
-  const table = readTable(resolve(project.folder, brief.draft.data.file))
-  const { rows, comparison, sampledDisagreements } = verifiedSample(project, brief, table)
+  if (!brief || !teacher || !args.success || args.data.version !== brief.version) refuse()
+  const table = readTable(resolve(record.folder, brief.draft.data.file))
+  const { rows, comparison, sampledDisagreements } = verifiedSample(record, brief, table)
   const coverage = { sampleSize: rows.length, ...comparison && { ...comparison, sampledDisagreements } }
   const decision = {
     kind: 'review' as const, ...args.data, trainDigest: brief.facts.digests.train,
-    sessionId: project.sessionId, callId: exec.callId, sample: rows.map(row => row.id),
+    sessionId: record.sessionId, callId: exec.callId, sample: rows.map(row => row.id),
     ...brief.facts.comparison ? { sampledDisagreements } : {},
   }
   const preview = rows.map(exampleText)
@@ -118,7 +118,7 @@ function decisionFor(project: Project, exec: ToolExecution) {
     }
     : { en: 'No reference column.', zh: '未设置对照列。' }
   const accept = decision.decision === 'accept'
-  const { reason: audit, displayReason: header } = projectCard(project, {
+  const { reason: audit, displayReason: header } = confirmationCard(record, {
     en: accept
       ? `Allow student use of ${brief.facts.train} teacher-labeled training examples? Decline to stop here. Training needs separate approval.\n${summary.en}\n${description}`
       : `Reject this batch of ${brief.facts.train} examples and stop training preparations? Decline to leave the decision unchanged.\n${summary.en}\n${description}`,
@@ -133,11 +133,11 @@ function decisionFor(project: Project, exec: ToolExecution) {
     en: [header.en, 'Instruction ' + instruction, 'Selected excerpts cannot establish accuracy.', ...preview.map(row => row.en), 'Reason ' + quote(decision.reason)].join('\n'),
     zh: [header.zh, '标注依据 ' + instruction, '抽样片段不能代表整批准确率。', ...preview.map(row => row.zh), '理由 ' + quote(decision.reason)].join('\n'),
   }
-  return { decision, reason, card, coverage, binding: JSON.stringify([project.viewId, project.projectRevision, decision, reason, card]) }
+  return { decision, reason, card, coverage, binding: JSON.stringify([record.sessionId, record.revision, decision, reason, card]) }
 }
 
-/** Register review, independently approved evaluation and local verification for the selected project. */
-export function registerTeaching(ctx: Context, runs: Runs, read: (exec: ToolExecution) => Project | undefined): void {
+/** Register review, independently approved evaluation and local verification for the selected record. */
+export function registerTeaching(ctx: Context, runs: Runs, read: (exec: ToolExecution) => TrainingRecord | undefined): void {
   const cards = new WeakMap<ToolExecution['token'], string>()
   ctx.on('tools/pre-execute', async (exec, next): Promise<PreToolDecision> => {
     const prior = await next()
@@ -145,10 +145,10 @@ export function registerTeaching(ctx: Context, runs: Runs, read: (exec: ToolExec
     if (exec.name === 'train_verify') {
       const { action, run } = exec.arguments as { action?: string; run: string }
       if (action !== 'evaluate') return prior
-      const project = read(exec) ?? refuse()
-      const { text, binding } = await runs.evaluation(project, run, exec.signal)
+      const record = read(exec) ?? refuse()
+      const { text, binding } = await runs.evaluation(record, run, exec.signal)
       cards.set(exec.token, binding)
-      return { kind: 'ask', ...projectCard(project, text) }
+      return { kind: 'ask', ...confirmationCard(record, text) }
     }
     if (exec.name !== 'train_review') return prior
     const { card, reason, binding } = decisionFor(read(exec) ?? refuse(), exec)
@@ -159,7 +159,7 @@ export function registerTeaching(ctx: Context, runs: Runs, read: (exec: ToolExec
     name: 'train_review',
     description: 'Request a decision on using teacher labels. For review, audit, preview or training always propose accept so the user can inspect disagreements and decide. Only propose reject if the user explicitly asks to exclude the batch. Summary-only clients must check the source rows. A successful return means the card has already been answered. Training needs a separate card.',
     parameters: {
-      ...projectParameters, version: { type: 'integer', required: true },
+      version: { type: 'integer', required: true },
       decision: { type: 'string', required: true, enum: ['accept', 'reject'], description: 'accept opens the review card. reject records an explicitly requested exclusion.' },
       reason: { type: 'string', required: true, description: 'Reason for the proposed decision, without sample content.' },
     },
@@ -168,15 +168,15 @@ export function registerTeaching(ctx: Context, runs: Runs, read: (exec: ToolExec
     execute: async (_args, exec) => {
       const card = cards.get(exec.token)
       cards.delete(exec.token)
-      const project = read(exec) ?? refuse()
-      const { decision, binding, coverage } = decisionFor(project, exec)
+      const record = read(exec) ?? refuse()
+      const { decision, binding, coverage } = decisionFor(record, exec)
       if (!card || card !== binding) refuse()
-      project.append(decision)
-      await project.commit()
+      record.append(decision)
+      await record.commit()
       const next = decision.decision === 'accept'
-        ? 'Label use is approved. If the user requested training, call train_run now for the separate training card using this version and the original project target.'
+        ? 'Label use is approved. If the user requested training, call train_run now for the separate training card using this version.'
         : 'Label use is rejected. Stop and discuss what to change. Do not request training.'
-      return located(exec, project, decision.version, {
+      return located(exec, record, decision.version, {
         decision: decision.decision, version: decision.version, trainingStarted: false, coverage,
         next: next + ' Report disagreements out of compared separately from sampledDisagreements out of sampleSize. Omit missing counts. Never claim human review.',
       })
@@ -186,7 +186,7 @@ export function registerTeaching(ctx: Context, runs: Runs, read: (exec: ToolExec
     name: 'train_verify',
     description: 'For an explicit request to reload and independently evaluate a completed bundled student, use evaluate to ask for separate GPU and CPU approval. Use check (default) to import a supplied report locally. Recompute field and critical errors. No deployment.',
     parameters: {
-      ...projectParameters, run: { type: 'string', required: true },
+      run: { type: 'string', required: true },
       action: { type: 'string', enum: ['check', 'evaluate'] },
     },
     output: locatedOutput,
@@ -200,16 +200,32 @@ export function registerTeaching(ctx: Context, runs: Runs, read: (exec: ToolExec
         if (!card) throw new TrainingError('Request a separate evaluation confirmation.', 'BRIEF_OUTDATED')
         await runs.evaluate(read(exec) ?? refuse(), run, card, exec.signal)
       }
-      const project = read(exec) ?? refuse()
-      const summary = runs.verify(project, run)
-      await project.commit()
+      const record = read(exec) ?? refuse()
+      const summary = runs.verify(record, run)
+      await record.commit()
       const source = action === 'evaluate' ? 'independent Infra reload and scoring, recomputed locally' : 'supplied report, scores recomputed locally'
       const note = `Reload reproduced all ${summary.matched} original acceptance predictions. A separate set of ${summary.rows} sealed examples was scored. Whole and critical counts are errors. Do not combine the two sets.`
         + ' Passing requires internal acceptance met, fewer whole errors, eligible critical cases and no breach of maxErrors. A negative wholeErrorChange means fewer errors.'
         + ' Internal acceptance measures teacher agreement. An unclear limit has insufficient evidence. If given, needed is the total eligible count at the observed rate, not additional examples.'
         + ' Explain the verdict using this report alone. Do not inspect files, source code or use more tools.'
-      const comparison = sourceComparison(project, project.run(run))
-      return located(exec, project, summary.version, { ...summary, source, note, ...comparison && { comparison } }, run)
+      const comparison = sourceComparison(record, record.run(run))
+      return located(exec, record, summary.version, { ...summary, source, note, ...comparison && { comparison } }, run)
     },
   }))
+}
+
+/** @param record - owner history. @param brief - selected version. @param run - selected execution.
+ * @param session - caller's current Session.
+ * @returns eligibility and the last public receipt without teaching claims or call inputs.
+ */
+export function textRelease(record: TrainingRecord, brief: Brief, run?: Run, session = record.sessionId): TextRelease | undefined {
+  if (brief.draft.method?.code !== TEXT_ROUTE || run?.version !== brief.version || !run.end?.result) return
+  const delivery = record.delivery(run.id)
+  const eligible = session === record.sessionId && run.authorization.sessionId === session && run.gpus === 0 && acceptedText(brief, run.end)
+  return {
+    run: run.id, ...eligible && { canDeliver: true, weights: eligible },
+    ...delivery && { delivery: {
+      run: delivery.run, action: delivery.action, state: delivery.state, name: delivery.name, rows: delivery.rows, at: delivery.at,
+    } },
+  }
 }

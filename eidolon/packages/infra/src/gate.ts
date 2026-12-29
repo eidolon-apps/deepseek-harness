@@ -1,13 +1,18 @@
 /** Asks the user before the agent's shell starts compute or deletes something with the `eidolon` command. */
 
 import type { Context } from '@deepseek-ai/cordis'
-import type { PreToolDecision } from '@deepseek-ai/dsh-tools'
+import type {} from '@deepseek-ai/dsh-shell-env'
+import type { PreToolDecision, ToolExecution } from '@deepseek-ai/dsh-tools'
 import { PROGRAM } from './cli.ts'
 import { dictionaries, type InfraTextKey } from './locales.ts'
 
 const RULES: readonly { readonly commands: string; readonly text: Extract<InfraTextKey, `gate.${string}`> }[] = [
   {
-    commands: String.raw`run|deploy|serve|shell|python|endpoint\s+create|server\s+deploy|image\s+build|app\s+(?:rollback|rollover)`,
+    commands: 'run',
+    text: 'gate.compute',
+  },
+  {
+    commands: String.raw`deploy|serve|shell|python|endpoint\s+create|server\s+deploy|image\s+build|app\s+(?:rollback|rollover)`,
     text: 'gate.compute',
   },
   {
@@ -17,8 +22,12 @@ const RULES: readonly { readonly commands: string; readonly text: Extract<InfraT
 ]
 // Asking for a command's help starts nothing.
 const PATTERNS = RULES.map(({ commands, text }) => ({
-  text, pattern: new RegExp(String.raw`\b${PROGRAM}(?:\.exe)?["']?\s+(?:${commands})\b(?![^;&|\n]*\s--help\b)`, 'u'),
+  commands, text, pattern: new RegExp(String.raw`\b${PROGRAM}(?:\.exe)?["']?\s+(?:${commands})\b(?![^;&|\n]*\s(?:--help|-h)\b)`, 'u'),
 }))
+
+function matchingRule(command: string) {
+  return PATTERNS.find(({ pattern }) => pattern.test(command))
+}
 
 /**
  * Find why a shell command needs the user's approval.
@@ -26,21 +35,33 @@ const PATTERNS = RULES.map(({ commands, text }) => ({
  * @returns the text key of the reason, or undefined when the command starts and deletes nothing.
  */
 export function approvalReason(command: string): (typeof RULES)[number]['text'] | undefined {
-  return PATTERNS.find(({ pattern }) => pattern.test(command))?.text
+  return matchingRule(command)?.text
 }
 
 /**
- * Ask before such a command runs. This guards against compute started by mistake, not against an agent that hides the
- * command in a script. Without anyone to answer, or with approvals turned off, DSH refuses the command.
+ * Ask before starting compute or deleting resources. The bundled client also checks indirect run commands.
+ * Shell environment checks prevent mistakes and cannot contain deliberate tampering.
  * @param ctx - the plugin's Context, which owns the listener.
  */
 export function registerGate(ctx: Context): void {
+  // Only dispatched calls collect shell variables. A wrapper that hides the command never went through this check.
+  const directRuns = new WeakSet<ToolExecution>()
+  ctx.inject(['shellEnv'], scope => {
+    scope.shellEnv.register({
+      name: 'eidolon-infra',
+      variables: { DSH_EIDOLON_RUN: { description: 'The shell command included an Eidolon Infra run submitted for review.' } },
+      resolve: exec => directRuns.has(exec) ? { DSH_EIDOLON_RUN: '1' } : {},
+    })
+  })
   ctx.on('tools/pre-execute', async (exec, next): Promise<PreToolDecision> => {
     const decision = await next()
     const command = (exec.arguments as { readonly command?: unknown } | undefined)?.command
-    if (decision.kind !== 'allow' || typeof command !== 'string') return decision
-    const reason = approvalReason(command)
-    if (reason === undefined) return decision
+    if (typeof command !== 'string') return decision
+    const rule = matchingRule(command)
+    if (rule === undefined) return decision
+    if (rule.commands === 'run' && (decision.kind === 'allow' || decision.kind === 'ask')) directRuns.add(exec)
+    if (decision.kind !== 'allow') return decision
+    const reason = rule.text
     return {
       kind: 'ask', reason: dictionaries.en[reason],
       displayReason: { en: dictionaries.en[reason], zh: dictionaries.zh[reason] },

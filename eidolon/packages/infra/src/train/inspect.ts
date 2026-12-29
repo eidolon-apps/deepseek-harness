@@ -2,7 +2,7 @@
 
 import { inputText, kept, verifiedParts } from './split.ts'
 import type { Filter } from './brief.ts'
-import type { Project } from './record.ts'
+import type { TrainingRecord } from './record.ts'
 import type { Row, Table } from './table.ts'
 
 const MOST_VALUES = 12
@@ -146,18 +146,18 @@ function show(rows: readonly Row[], requested: readonly number[]): NonNullable<I
  * Check a table.
  * @param table - the table.
  * @param options - optional filters, proposed columns and requested row numbers. None can change the recorded split.
- * @param project - the current project, absent before the first brief.
+ * @param record - the current record, absent before the first brief.
  * @returns anonymous counts before a matching brief, otherwise a report limited to its training rows.
  */
 export function inspect(
   table: Table, options: { filters?: readonly Filter[]; input?: readonly string[]; answer?: string; rows?: readonly number[] },
-  project?: Project,
+  record?: TrainingRecord,
 ): Inspection {
-  const brief = project?.brief
+  const brief = record?.brief
   let source = table.rows
   let version: number | undefined
-  if (project !== undefined && brief?.facts.file === table.digest) {
-    const { train } = verifiedParts(table, brief, project).parts
+  if (record !== undefined && brief?.facts.file === table.digest) {
+    const { train } = verifiedParts(table, brief, record).parts
     source = train.map(({ id }) => table.rows[id - 1]!)
     version = brief.version
   }

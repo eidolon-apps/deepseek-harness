@@ -6,13 +6,13 @@
  * Needs EIDOLON_EVAL_HOME (a DSH home whose `sdk` profile has the plugin), EIDOLON_EVAL_OUT, and the provider's key.
  */
 
-import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { DeepSeekHarness } from '../../../packages/sdk/client/src/index.ts'
-import { describeProject } from '../../packages/infra/src/train/context.ts'
-import { Project } from '../../packages/infra/src/train/record.ts'
+import { describe, describeRun } from '../../packages/infra/src/train/context.ts'
+import { TrainingRecord, type Entry } from '../../packages/infra/src/train/record.ts'
 import { cases, World, type Case, type Line } from './cases.ts'
 import { grade, questions, type Call, type Card, type Played, type Turn } from './grade.ts'
 import type { Control } from './scripted.ts'
@@ -101,17 +101,25 @@ function turnOf(user: string, events: readonly Event[]): Turn {
 
 async function play(item: Case): Promise<{ played: Played; failures: string[]; error?: string }> {
   const root = mkdtempSync(join(OUT, `${item.id}-`))
-  const folder = join(root, 'project')
+  const folder = join(root, 'inputs')
   const home = join(root, 'home')
   const world = new World(folder, home)
   await item.history?.(world)
-  const before = Project.read(folder)
-  const context = before === undefined ? '' : describeProject(before)
+  await world.record.commit()
+  const before = world.record
+  const context = [...before.briefs.flatMap(describe), ...before.runs.map(describeRun)].join('\n')
+  const history = join(root, 'history.json')
+  writeFileSync(history, JSON.stringify(world.entries))
+  const snapshot = () => new TrainingRecord(folder, {
+    sessionId: before.sessionId, entries: JSON.parse(readFileSync(history, 'utf8')) as Entry[], revision: 0,
+    reopen: () => { throw new Error('Snapshot') }, publish: () => { throw new Error('Snapshot') },
+  })
   const controlPath = join(root, 'control.json')
   const control: Control = { ...item.control }
   writeFileSync(controlPath, JSON.stringify(control))
   const patch = join(root, 'patch.yml')
   writeFileSync(patch, [
+    '- id: eidolon-playgrounds', '  config:', `    path: '${join(root, 'playgrounds.sqlite')}'`,
     '- id: eidolon-infra', '  disabled: true',
     '- insert:', '    - id: scripted-infra', `      name: '${join(HERE, 'scripted.ts')}'`,
     '- id: eidolon-train', '  config:', `    home: '${home}'`, '',
@@ -121,7 +129,7 @@ async function play(item: Case): Promise<{ played: Played; failures: string[]; e
   let approvals = item.approves ?? 0
   const harness = new DeepSeekHarness({
     profile: 'sdk', dshHome: HOME, patches: [join(HERE, 'models.patch.yml'), patch], cwd: folder, provider: options.provider, model: options.model,
-    approvalRequests: true, initializeTimeoutMs: 120_000, env: { ...process.env, EIDOLON_EVAL_CONTROL: controlPath },
+    approvalRequests: true, initializeTimeoutMs: 120_000, env: { ...process.env, EIDOLON_EVAL_CONTROL: controlPath, EIDOLON_EVAL_HISTORY: history, EIDOLON_EVAL_SESSION_ID: before.sessionId },
     onUserQuestion: async ({ questions: asked }) => ({
       answers: await Promise.all(asked.map(async ({ id, question, options: choices = [] }) => ({
         id, selected: [],
@@ -148,7 +156,7 @@ async function play(item: Case): Promise<{ played: Played; failures: string[]; e
         for (;;) log.push((await feed.next()).params['event'] as Event)
       } catch (_closed) { /* The client closed, which ends the feed. */ }
     })()
-    const session = harness.session()
+    const session = harness.session(before.sessionId)
     const count = (type: string, kind?: string): number => log.filter(event => event.type === type && (kind === undefined || event.data['kind'] === kind)).length
     /** Wait until a training that ended has been told to the agent and the agent is idle again. */
     const quiet = async (): Promise<void> => {
@@ -164,8 +172,8 @@ async function play(item: Case): Promise<{ played: Played; failures: string[]; e
       }
     }
     const state = (): { briefs: number; failed: number } => {
-      const project = Project.read(folder)
-      return { briefs: project?.briefs.length ?? 0, failed: project?.runs.filter(run => run.end?.status === 'failed').length ?? 0 }
+      const record = snapshot()
+      return { briefs: record?.briefs.length ?? 0, failed: record?.runs.filter(run => run.end?.status === 'failed').length ?? 0 }
     }
 
     const lines: Line[] = [...item.lines]
@@ -206,7 +214,7 @@ async function play(item: Case): Promise<{ played: Played; failures: string[]; e
   } finally {
     await harness.close().catch((closing: unknown) => { error ??= String(closing) })
   }
-  const after = Project.read(folder)
+  const after = snapshot()
   const played: Played = {
     turns, cards, home,
     before: { briefs: before?.briefs ?? [], runs: before?.runs ?? [], context },

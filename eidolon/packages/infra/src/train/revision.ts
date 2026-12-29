@@ -1,4 +1,4 @@
-/** Resolve a suggestion against this turn's sent proposal, without a project write or execution. */
+/** Resolve a suggestion against this turn's sent proposal, without a record write or execution. */
 import { randomUUID } from 'node:crypto'
 import type { Context } from '@deepseek-ai/cordis'
 import { extractTextContent } from '@deepseek-ai/dsh-llm/message'
@@ -9,7 +9,7 @@ import { latestProposal, revisedChoices, revisionPatch, REVISION_TOOL } from '..
 import type { ArtifactLocations } from './artifacts.ts'
 import { TrainingError } from './error.ts'
 import { json } from './output.ts'
-import { projectStore } from './project-access.ts'
+import { playgroundStore } from './access.ts'
 
 function stale(): never {
   throw new TrainingError('Ask the user to request changes from the latest plan in Playground. Do not look up identifiers or use other tools.', 'BRIEF_OUTDATED')
@@ -28,15 +28,15 @@ export function currentProposal(ctx: Context, locations: Pick<ArtifactLocations,
     || (peer && (peer.principal.kind !== 'owner' || peer.signal.aborted))) stale()
   const registry = ctx.get('workspaceRegistry')
   const owner = registry?.resolveBySession(session.id)
-  if (!registry || !owner || registry.archivedSessionIds.includes(session.id)) stale()
-  const message = session.deriveMessages().findLast(row => row.role === 'user')
-  if (!message || message.source.kind !== 'user') stale()
+  if (!registry || registry.archivedSessionIds.includes(session.id)) stale()
+  const message = session.deriveMessages().findLast(row => row.role === 'user' && row.source.kind === 'user')
+  if (!message) stale()
   const marker = proposalMention(extractTextContent(message.content, { separator: '\n' }))
   if (!marker?.revise) stale()
   const citation = locations.proposalCitations(session).get(marker.versionId)
   const turn = ctx.get('agents')?.turnBoundaryOf(session).openTurnStartSeq
   if (!citation || citation.turnSeq !== turn || citation.messageId !== message.id) stale()
-  const board = projectStore(ctx).readBoard(session.id, owner.id)
+  const board = playgroundStore(ctx).readBoard(session.id, owner?.id ?? null)
   if (board.state !== 'ready') stale()
   const base = board.versions.find(row => row.versionId === marker.versionId)
   if (!base || latestProposal(board.versions, base) !== base) stale()

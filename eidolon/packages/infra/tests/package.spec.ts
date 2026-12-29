@@ -12,12 +12,12 @@ it('packs everything the installed plugin reads', () => {
   const paths = files.map(file => file.path)
   expect(paths).toEqual(expect.arrayContaining([
     'cordis.patch.yml', 'icon.svg', 'lib/index.js', 'lib/train/index.js', 'lib/train/work-tools.js', 'lib/client.js',
-    'lib/train/projects/board-remote.js', 'lib/train/projects/board.js', 'lib/train/projects/watch.js',
+    'lib/train/playgrounds/board-remote.js', 'lib/train/playgrounds/board.js', 'lib/train/playgrounds/watch.js',
     'lib/shared/board.d.ts', 'lib/shared/exploration.d.ts', 'lib/shared/artifacts.d.ts',
     'lib/types/client/index.d.ts', 'lib/shared/training.d.ts', 'lib/typert.host.js', 'lib/typert.host.d.ts',
     'lib/typert.remote-client.js', 'lib/typert.remote-client.d.ts', 'lib/typert.remote-client.d.ts.map',
     'locale/en.json', 'locale/zh.json', 'python/requirements.lock', 'skills/eidolon-infra/SKILL.md',
-    'skills/eidolon-training/SKILL.md', 'train/launch.py', 'train/job.py', 'train/identity.py', 'train/report.py',
+    'skills/eidolon-training/SKILL.md', 'skills/eidolon-training/classification.md', 'train/launch.py', 'train/job.py', 'train/identity.py', 'train/report.py', 'train/experiment.py',
     ...['label.py', 'llm.py', 'verification.py'].map(file => `skills/eidolon-training/teacher/${file}`),
     ...['train.py', 'predict.py', 'learner.py', 'requirements.txt', 'stage.py'].map(file => `skills/eidolon-training/student/${file}`),
   ]))
@@ -26,9 +26,9 @@ it('packs everything the installed plugin reads', () => {
   expect(paths.filter(path => /^(tests|scripts|src|python\/eidolon_cli)\/|\.tsbuildinfo$/u.test(path))).toEqual([])
 })
 
-it('publishes strict, cancellable project and training methods without client directory or acceptance arguments', () => {
+it('publishes strict, cancellable record and training methods without client directory or acceptance arguments', () => {
   const methods = [trainingRemote.methods['eidolonTraining/selfTestErrors'], trainingRemote.methods['eidolonTraining/snapshot']]
-  const names = ['followProjects', 'history', 'legacyProject', 'manageProject', 'projects', 'reviewExamples', 'selfTestErrors', 'snapshot']
+  const names = ['assets', 'followTraining', 'history', 'reviewExamples', 'selfTestErrors', 'snapshot']
   const board = ['artifacts', 'board', 'followBoard', 'preview', 'saveLayout', 'saveProposal']
   const paths = [...board.map(name => `eidolonBoard/${name}`), ...names.map(name => `eidolonTraining/${name}`)]
   expect(Object.keys(trainingRemote.methods).sort()).toEqual(paths)
@@ -39,12 +39,12 @@ it('publishes strict, cancellable project and training methods without client di
   })
   const session = { sessionId: 'demo' }
   const review = trainingRemote.methods['eidolonTraining/reviewExamples'].input({ strict: true }).create()
-  const sample = { ...session, projectId: 'project', version: 2, revision: 4 }
+  const sample = { ...session, version: 2, revision: 4 }
   expect(review.parse({ input: sample })).toEqual({ input: sample })
   for (const key of ['file', 'rows', 'offset', 'runId', 'commitId']) {
     expect(() => review.parse({ input: { ...sample, [key]: 'x' } })).toThrow()
   }
-  const target = { projectId: 'a'.repeat(64), runId: 'run-2', version: 1 }
+  const target = { runId: 'run-2', version: 1 }
   for (const method of methods) {
     const input = method.input({ strict: true }).create()
     const page = method === trainingRemote.methods['eidolonTraining/selfTestErrors']
@@ -61,27 +61,13 @@ it('publishes strict, cancellable project and training methods without client di
   }
 })
 
-it('rejects missing or mixed management inputs at the Remote boundary', () => {
-  const input = trainingRemote.methods['eidolonTraining/manageProject'].input({ strict: true }).create()
-  const common = { sessionId: 'acting', workspaceId: 'expected' }
-  const create = { ...common, action: 'create', title: 'A', operationId: 'operation' }
-  const link = { ...common, action: 'link', projectId: 'project', revision: 1 }
-  const legacy = { ...common, action: 'import', title: 'A', mode: 'decisions', source: { sourceId: 'a'.repeat(64), digest: 'b'.repeat(64) } }
-  const reference = { ...link, action: 'reference', sourceRevision: 2, reference: { sourceId: 'A', sourceCommit: 'published', purpose: 'review' } }
-  for (const request of [create, link, { ...link, action: 'unlink' }, legacy, reference]) {
-    expect(input.parse({ input: request })).toEqual({ input: request })
-    for (const key of Object.keys(request)) expect(() => input.parse({ input: { ...request, [key]: undefined } })).toThrow()
-    for (const key of ['cwd', 'directory', 'file', 'targetSessionId', 'linkedSessionIds']) {
-      expect(() => input.parse({ input: { ...request, [key]: 'x' } })).toThrow()
-    }
+it('accepts only a receiving Session when listing reusable assets', () => {
+  const input = trainingRemote.methods['eidolonTraining/assets'].input({ strict: true }).create()
+  const session = { sessionId: 'main' }
+  expect(input.parse({ input: session })).toEqual({ input: session })
+  for (const key of ['workspaceId', 'ownerId', 'sourceId', 'file', 'approval']) {
+    expect(() => input.parse({ input: { ...session, [key]: 'other' } })).toThrow()
   }
-  expect(() => input.parse({ input: { ...create, ...link } })).toThrow()
-  expect(() => input.parse({ input: { ...link, action: 'delete' } })).toThrow()
-  expect(() => input.parse({ input: { ...legacy, mode: 'orders' } })).toThrow()
-  expect(() => input.parse({ input: { ...reference, reference: { ...reference.reference, purpose: 'train' } } })).toThrow()
-  const preflight = trainingRemote.methods['eidolonTraining/legacyProject'].input({ strict: true }).create()
-  expect(preflight.parse({ input: common })).toEqual({ input: common })
-  expect(() => preflight.parse({ input: { ...common, directory: 'elsewhere' } })).toThrow()
 })
 
 it('accepts typed local edits but refuses caller identity, site claims and extra placement data', () => {

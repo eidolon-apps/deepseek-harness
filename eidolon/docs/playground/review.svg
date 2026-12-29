@@ -100,10 +100,6 @@
 <use href="#dsw-icon-copy-outline-regular" x="250" y="676" width="16" height="16" color="#586376"/>
 <use href="#dsw-icon-like-outline-regular" x="283" y="676" width="16" height="16" color="#586376"/>
 <use href="#dsw-icon-dislike-outline-regular" x="316" y="676" width="16" height="16" color="#586376"/>
-<use href="#dsw-icon-folder-open-outline-regular" x="245" y="727" width="16" height="16" color="#586376"/>
-<text x="269" y="740" font-size="14" fill="#586376" font-weight="500" text-anchor="start">Write to</text>
-<text x="331" y="740" font-size="14" fill="#141921" font-weight="500" text-anchor="start">Service quality</text>
-<use href="#dsw-icon-chevron-down-outline-regular" x="427" y="727" width="16" height="16" color="#586376"/>
 <text x="655" y="740" font-size="13" fill="#586376" font-weight="400" text-anchor="end">Draft</text>
 <rect x="239" y="758" width="430" height="150" rx="20" fill="#fff" stroke="#91affe" stroke-width="1.5"/>
 <rect x="252" y="772" width="404" height="40" rx="8" fill="#eff4ff" stroke="none" stroke-width="1"/>

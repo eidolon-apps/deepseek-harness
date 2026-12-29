@@ -1,7 +1,7 @@
 /** A read-only combination check. Only Host observations can satisfy material or site requirements. */
 import type { EidolonTrainingTarget } from '../shared/training.ts'
 import type { SourceFacts } from '../shared/board.ts'
-import type { ProjectSnapshot } from './projects/store.ts'
+import type { TrainingSnapshot } from './playgrounds/store.ts'
 import { explorationChanges, type Exploration, type ExplorationAssessment } from '../shared/exploration.ts'
 import { choiceId, explorationCatalog } from '../shared/exploration-catalog.ts'
 
@@ -57,13 +57,15 @@ export function resolveExploration(choices: Exploration, evidence?: ExplorationE
 }
 
 /**
- * @param snapshot - exact published decision after checking current membership.
+ * @param snapshot - exact published decision after checking Session access.
  * @param target - selected task, report or run within that decision, when known.
  * @returns historical input format and measured counts, or nothing for an unresolvable selection.
  */
 export function sourceFacts(
-  { name: title, entries }: Pick<ProjectSnapshot, 'name' | 'entries'>, target?: EidolonTrainingTarget,
+  { entries }: Pick<TrainingSnapshot, 'entries'>, target?: EidolonTrainingTarget,
 ): SourceFacts | undefined {
+  const latest = entries.findLast(item => item.kind === 'brief' || item.kind === 'plan')
+  const title = latest?.kind === 'brief' ? latest.brief.draft.goal : latest?.goal ?? ''
   const last = !target ? entries.at(-1) : entries.findLast(entry => {
     if (target.plan) return entry.kind === 'plan' && entry.revision === target.version
     if (target.itemId) return (entry.kind === 'report' || entry.kind === 'report-end')
@@ -78,7 +80,7 @@ export function sourceFacts(
       ? entries.find(entry => entry.kind === 'report' && entry.run === last.run) : undefined
     const plan = last.kind === 'plan' ? last : entries.findLast(entry => entry.kind === 'plan'
       && entry.items.some(item => item.id === last.id && item.version === last.version))
-    const report = last.kind === 'report-end' && last.outcome.status === 'done' && last.releaseDigest
+    const report = last.kind === 'report-end' && 'scores' in last.outcome && last.releaseDigest
       && start?.kind === 'report' && start.authorization ? last.outcome.scores : undefined
     return {
       title, ...plan?.kind === 'plan' ? { goal: plan.goal, planRevision: plan.revision } : {},

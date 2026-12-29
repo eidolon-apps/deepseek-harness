@@ -100,10 +100,6 @@
 <use href="#dsw-icon-copy-outline-regular" x="250" y="676" width="16" height="16" color="#586376"/>
 <use href="#dsw-icon-like-outline-regular" x="283" y="676" width="16" height="16" color="#586376"/>
 <use href="#dsw-icon-dislike-outline-regular" x="316" y="676" width="16" height="16" color="#586376"/>
-<use href="#dsw-icon-folder-open-outline-regular" x="245" y="727" width="16" height="16" color="#586376"/>
-<text x="269" y="740" font-size="14" fill="#586376" font-weight="500" text-anchor="start">Write to</text>
-<text x="331" y="740" font-size="14" fill="#141921" font-weight="500" text-anchor="start">Service quality</text>
-<use href="#dsw-icon-chevron-down-outline-regular" x="427" y="727" width="16" height="16" color="#586376"/>
 <text x="655" y="740" font-size="13" fill="#586376" font-weight="400" text-anchor="end">Draft</text>
 <rect x="239" y="758" width="430" height="150" rx="20" fill="#fff" stroke="#d7dfeb" stroke-width="1"/>
 <text x="257" y="796" font-size="15" fill="#141921" font-weight="400" text-anchor="start">Find the cause first. Don’t retrain.</text>
@@ -123,14 +119,7 @@
 <use href="#dsw-icon-close-outline-regular" x="829" y="22" width="16" height="16" color="#586376"/>
 <use href="#dsw-icon-plus-outline-regular" x="874" y="22" width="16" height="16" color="#586376"/>
 <text x="914" y="35" font-size="13" fill="#586376" font-weight="400" text-anchor="start">Design · Simulated data</text>
-<g id="explore">
-<rect x="1083" y="13" width="179" height="34" rx="8" fill="#fff" stroke="#dee4ed"/>
-<use href="#dsw-icon-search-outline-regular" x="1099" y="22" width="16" height="16" color="#245ad8"/>
-<text x="1185" y="35" font-size="14" fill="#245ad8" font-weight="500" text-anchor="middle">Explore by scenario</text>
-<rect x="1273" y="13" width="213" height="34" rx="8" fill="#fff" stroke="#dee4ed"/>
-<use href="#dsw-icon-sliders-two-outline-regular" x="1284" y="22" width="16" height="16" color="#245ad8"/>
-<text x="1393" y="35" font-size="14" fill="#245ad8" font-weight="500" text-anchor="middle">Explore by training method</text>
-</g>
+<use href="#dsw-icon-gauge-outline-regular" x="1464" y="22" width="16" height="16" color="#586376"/>
 <use href="#dsw-icon-fullscreen-outline-regular" x="1502" y="22" width="16" height="16" color="#586376"/>
 <use href="#dsw-icon-panel-left-outline-regular" x="1540" y="22" width="16" height="16" color="#586376"/>
 <path d="M688 59L1580 59" stroke="#dee4ed" stroke-width="1" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
@@ -140,10 +129,6 @@
 <rect x="688" y="119" width="892" height="811" rx="0" fill="url(#dots)" stroke="none" stroke-width="1"/>
 <text x="712" y="96" font-size="17" fill="#141921" font-weight="500" text-anchor="start">Session canvas</text>
 <text x="852" y="96" font-size="14" fill="#586376" font-weight="400" text-anchor="start">6 items</text>
-<use href="#dsw-icon-folder-open-outline-regular" x="1074" y="83" width="16" height="16" color="#586376"/>
-<text x="1098" y="96" font-size="14" fill="#586376" font-weight="500" text-anchor="start">Projects · 2</text>
-<use href="#dsw-icon-chevron-down-outline-regular" x="1190" y="83" width="16" height="16" color="#586376"/>
-<path d="M1223 80L1223 101" stroke="#dee4ed" stroke-width="1" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
 <use href="#dsw-icon-search-outline-regular" x="1243" y="83" width="16" height="16" color="#586376"/>
 <use href="#dsw-icon-sliders-two-outline-regular" x="1284" y="83" width="16" height="16" color="#586376"/>
 <text x="1311" y="96" font-size="14" fill="#586376" font-weight="500" text-anchor="start">Filter</text>

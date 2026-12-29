@@ -2,12 +2,9 @@
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { z } from 'zod'
 import { artifactKinds, destinations, readTarget, type ArtifactOccurrence } from './artifacts.ts'
-import { isProjectId } from './project-target.ts'
 
-/** Legacy folder digests cannot address published Workspace commits. */
 export const destination = z.unknown().transform(value => {
-  const target = readTarget(value)
-  if (target && isProjectId(target.projectId)) return target
+  return readTarget(value)
 }).nonoptional()
 /** A revision can supply multiple distinct destinations in one message. */
 export const published = z.strictObject({

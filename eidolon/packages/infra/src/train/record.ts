@@ -1,13 +1,14 @@
-/** The project's record: every version of the brief and every run, kept in the project folder. */
+/** Versioned training decisions and execution evidence for a main Session. */
 
-import { createHash, randomUUID } from 'node:crypto'
-import { appendFileSync, closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, realpathSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { createHash } from 'node:crypto'
+import { closeSync, constants, fstatSync, lstatSync, openSync, readSync, realpathSync } from 'node:fs'
+import { dirname } from 'node:path'
+import type { Branded } from '@deepseek-ai/dsh-brand'
+import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { z } from 'zod'
-import type { EidolonTrainingProjectId, PlaygroundProjectId } from '../shared/training.ts'
-import type { ProjectSummary } from './projects/store.ts'
 import { baselineSchema, type Baseline } from './baseline.ts'
 import { briefSchema, type Brief } from './brief.ts'
+import { TEXT_ROUTE } from './code.ts'
 import { TrainingError } from './error.ts'
 import { DeliveryHistory, deliverySchema, evaluationSchema, reviewSchema, type Delivery } from './learning.ts'
 import { authorization, workEntries, workHistory, type WorkHistory } from './plan.ts'
@@ -22,6 +23,9 @@ const report = z.object({
 const result = z.object({
   /** Rows no training code saw; decides whether the standard is met. */
   acceptance: report,
+  byClass: z.array(z.strictObject({
+    label: z.string(), name: z.string(), actual: z.int().nonnegative(), missed: z.int().nonnegative(), extra: z.int().nonnegative(),
+  })).max(20).optional(),
   self_test: report,
   /** What is used today on the acceptance rows. */
   baseline_on_acceptance: report.optional(),
@@ -46,14 +50,13 @@ export const trainingCurve = z.strictObject({
   points: z.array(z.strictObject({ step: z.int().positive(), loss: z.number().nonnegative() })).min(1).max(64),
 }).refine(({ points, total }) => points.every(({ step }, index) => step <= total && step > (points[index - 1]?.step ?? 0)))
 
-/** Persisted decisions and evidence accepted by both storage formats. */
+/** Persisted decisions and evidence accepted by the training store. */
 export const entry = z.discriminatedUnion('kind', [
-  z.object({ kind: z.literal('project'), at, id: z.uuid() }),
   ...workEntries, reviewSchema, evaluationSchema, deliverySchema,
   z.object({ kind: z.literal('brief'), at, brief: briefSchema }),
   z.object({ kind: z.literal('baseline'), at, baseline: baselineSchema }),
   // Written before the submission, so that a crash in between never leads to a second one.
-  z.object({ kind: z.literal('run'), authorization: authorization.optional(), at, id: z.string(), version: z.number(), minutes: z.number(), gpus: z.number(), memory_gib: z.number() }),
+  z.object({ kind: z.literal('run'), authorization, at, id: z.string(), version: z.number(), minutes: z.number(), gpus: z.number(), memory_gib: z.number() }),
   z.object({ kind: z.literal('submitted'), at, id: z.string(), call: z.string().min(1).optional() }),
   z.object({
     kind: z.literal('end'), at, id: z.string(), status: z.enum(['done', 'failed', 'stopped']), seconds: z.number().optional(),
@@ -65,12 +68,13 @@ export const entry = z.discriminatedUnion('kind', [
 export type Entry = z.infer<typeof entry>
 type Without<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never
 type WorkEntry = z.infer<typeof workEntries[number]>
-const isWork = (event: Entry): event is WorkEntry =>
+/** Select only work plan decisions and report receipts. */
+export const isWork = (event: Entry): event is WorkEntry =>
   event.kind === 'plan' || event.kind === 'standard' || event.kind === 'report' || event.kind === 'report-end'
 
 /** One training run with everything recorded about it. */
 export interface Run {
-  readonly authorization?: z.infer<typeof authorization>
+  readonly authorization: z.infer<typeof authorization>
   readonly id: string
   readonly version: number
   readonly minutes: number
@@ -81,9 +85,17 @@ export interface Run {
   readonly end?: Extract<Entry, { kind: 'end' }> | undefined
 }
 
-/** Folder of the record inside the project folder. */
-export const RECORD_FOLDER = '.eidolon'
-const FILE = 'project.jsonl'
+/**
+ * @param brief - original training recipe and partition.
+ * @param end - observed terminal result.
+ * @returns the exact built-in weights eligible for internal trials, never an independent verdict.
+ */
+export function acceptedText(brief?: Brief, end?: Run['end']): string | undefined {
+  if (brief?.draft.method?.code !== TEXT_ROUTE || brief.draft.teacher || brief.draft.method.gpus !== 0
+    || end?.status !== 'done' || !end.releaseDigest || end.result?.acceptance.verdict !== 'met'
+    || !brief.facts.test || end.result.acceptance.rows !== brief.facts.test) return
+  return end.result.model.verification?.weights
+}
 
 /**
  * Read a bounded regular file for the training workspace.
@@ -120,146 +132,76 @@ export function readLocalFile(path: string, maxBytes: number): string {
   return readLocalBytes(path, maxBytes).toString('utf8')
 }
 
-/** The Host publishes an authorized batch, or reopens the same project to reconcile receipts. */
-export interface ProjectBinding extends Pick<ProjectSummary, 'commitId' | 'revision'> {
-  readonly projectId: PlaygroundProjectId
-  readonly entries: readonly Entry[]
-  readonly sessionId?: string
-  readonly names?: { readonly workspace: string; readonly project: string }
-  checkDispatch?(revision: number): void
-  publish(entries: Entry[]): Promise<Pick<ProjectSummary, 'commitId' | 'revision'>>
-  reopen(): Project
+interface Publication {
+  readonly commitId?: Branded<'EidolonCommitId'>
+  readonly revision: number
 }
 
-/** One training decision in progress, based on a published snapshot or a legacy folder. */
-export class Project {
+/** A working copy can only publish to its originating main Session. */
+export interface TrainingBinding extends Publication {
+  readonly sessionId: SessionId
+  readonly entries: readonly Entry[]
+  readonly workspace?: string
+  checkDispatch?(revision: number): void
+  publish(entries: Entry[]): Promise<Publication>
+  reopen(): TrainingRecord
+}
+
+/**
+ * @param sessionId - opaque main Session identifier.
+ * @returns the filesystem-safe namespace for orders and remote volumes.
+ */
+export function trainingKey(sessionId: SessionId): string {
+  return createHash('sha256').update(sessionId).digest('hex').slice(0, 32)
+}
+
+/** @param sessionId - initiating Session. @returns the remote volume for its cleaned tables. */
+export function reportVolume(sessionId: SessionId): string { return `eidolon-reports-${trainingKey(sessionId)}` }
+
+/** Local edits to one Session's training record. */
+export class TrainingRecord {
   private readonly pending: Entry[] = []
-  private publication: Pick<ProjectSummary, 'commitId' | 'revision'> | undefined
+  private publication: Publication
+  private readonly entries: Entry[]
+  readonly id: string
 
-  private constructor(
-    private readonly directory: string | undefined, readonly id: string, private readonly entries: Entry[],
-    private readonly binding?: ProjectBinding, private readonly fingerprint?: string,
-  ) { this.publication = binding }
-
-  /**
-   * @param directory - live authorized source directory, omitted for metadata-only readers.
-   * @param binding - one immutable published history and its authorized operations.
-   * @returns a fresh working copy without any directory-based lookup.
-   */
-  static fromSnapshot(directory: string | undefined, binding: ProjectBinding): Project {
-    return new Project(directory, binding.projectId, [...binding.entries], binding)
+  constructor(private readonly directory: string | undefined, private readonly binding: TrainingBinding) {
+    this.publication = binding
+    this.entries = [...binding.entries]
+    // Session ids are opaque and cannot be used as path components or Infra application names.
+    this.id = trainingKey(binding.sessionId)
   }
 
-  /** A source path is only available when the Host verified a local working directory. */
   get folder(): string {
     if (this.directory === undefined) throw new TrainingError('Open the material on this Host.', 'BRIEF_NOT_READY')
     return this.directory
   }
 
-  /** Latest published revision for this copy. Absent on C1 records. */
-  get projectRevision(): number | undefined { return this.publication?.revision }
-
-  /** Immutable commit carrying this result, even if a later write changes the head. */
-  get commitId(): ProjectSummary['commitId'] | undefined { return this.publication?.commitId }
-
-  /** Session entitled to dispatch or reconcile this project's execution. */
-  get sessionId(): string | undefined { return this.binding?.sessionId }
-
-  /** Names copied from the authorized Workspace and published project at tool admission. */
-  get names(): ProjectBinding['names'] { return this.binding?.names }
+  get revision(): number { return this.publication.revision }
+  get commitId(): Publication['commitId'] { return this.publication.commitId }
+  get sessionId(): SessionId { return this.binding.sessionId }
+  get workspace(): string | undefined { return this.binding.workspace }
 
   /** Recheck the originating Session at the latest published revision before contacting the site. */
   checkDispatch(): void {
-    if (!this.binding) return
     if (!this.binding.checkDispatch) throw new TrainingError('This view cannot launch work.', 'BRIEF_OUTDATED')
-    this.binding.checkDispatch(this.projectRevision ?? this.binding.revision)
+    this.binding.checkDispatch(this.revision)
   }
 
-  /** @returns the current record of the original project, regardless of the user's current selection. */
-  reopen(): Project {
-    if (this.binding) return this.binding.reopen()
-    const current = Project.read(this.folder)
-    if (current?.id !== this.id) throw new TrainingError('The original project is no longer available.', 'BRIEF_OUTDATED')
-    return current
-  }
+  /** @returns a fresh view for reconciliation, independent of the active tab. */
+  reopen(): TrainingRecord { return this.binding.reopen() }
 
-  /** Publish all staged entries before returning a decision or dispatching any remote work. */
+  /** Publish staged entries before returning a decision or dispatching remote work. */
   async commit(): Promise<void> {
-    if (!this.binding || !this.pending.length) return
-    const batch = this.pending.splice(0)
-    const { commitId, revision } = await this.binding.publish(batch)
-    this.publication = { commitId, revision }
+    if (!this.pending.length) return
+    this.publication = await this.binding.publish(this.pending.splice(0))
   }
 
-  /**
-   * Read a folder's record.
-   * @param folder - the project folder.
-   * @param options - localOnly refuses linked records and limits reads to maxViewBytes. Tool reads omit both.
-   * @returns the record, or undefined when the folder has none.
-   * @throws {TrainingError} for malformed records or a workspace read outside the local file and size limits.
-   */
-  static read(folder: string, options?: { readonly localOnly: true; readonly maxViewBytes: number }): Project | undefined {
-    // A missing Session directory is a read failure. Only a missing record means the project is empty.
-    if (options?.localOnly === true && (realpathSync.native(folder) !== folder || !lstatSync(folder).isDirectory())) {
-      throw new TrainingError('The working directory is not a local project folder', 'RECORD_DAMAGED')
-    }
-    const path = join(folder, RECORD_FOLDER, FILE)
-    let text: string
-    try {
-      text = options?.localOnly === true ? readLocalFile(path, options.maxViewBytes) : readFileSync(path, 'utf8')
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined
-      throw error
-    }
-    const lines = text.split('\n')
-    const unfinished = lines.pop()
-    const entries = lines.map((line, index) => {
-      const parsed = entry.safeParse(parseJson(line))
-      if (!parsed.success) throw new TrainingError(`line ${String(index + 1)} of ${path} is damaged`, 'RECORD_DAMAGED')
-      return parsed.data
-    })
-    if (unfinished !== undefined && unfinished !== '') throw new TrainingError(`the last line of ${path} is unfinished; remove it`, 'RECORD_DAMAGED')
-    const [first] = entries
-    if (first?.kind !== 'project') throw new TrainingError(`${path} does not start with the project's id`, 'RECORD_DAMAGED')
-    if (options?.localOnly) checkHistory(entries)
-    return new Project(folder, first.id, entries, undefined, options?.localOnly ? createHash('sha256').update(text).digest('hex') : undefined)
-  }
-
-  /** @returns the exact directory identity and decisions read under the local file policy. */
-  legacyRecord() {
-    if (this.binding || !this.fingerprint) throw new TrainingError('Check the original local record first.', 'RECORD_DAMAGED')
-    return {
-      source: { uuid: this.id, sourceId: this.viewId, digest: this.fingerprint },
-      entries: this.entries.slice(1),
-    }
-  }
-
-  /**
-   * Read a folder's record, or start one.
-   * @param folder - the project folder.
-   * @returns the record.
-   */
-  static open(folder: string): Project {
-    const existing = Project.read(folder)
-    if (existing !== undefined) return existing
-    mkdirSync(join(folder, RECORD_FOLDER), { recursive: true })
-    const project = new Project(folder, randomUUID(), [])
-    project.append({ kind: 'project', id: project.id })
-    return project
-  }
-
-  /** Stable across restarts, distinct for copies of the record and new projects in the same directory. */
-  get viewId(): EidolonTrainingProjectId {
-    if (this.binding) return this.binding.projectId
-    const identity = JSON.stringify([this.id, realpathSync.native(this.folder)])
-    return createHash('sha256').update(identity).digest('hex') as EidolonTrainingProjectId
-  }
-
-  /** Independent proposals and reports share this project without taking its classifier run lock. */
+  /** Independent proposals and reports share this record without taking its classifier run lock. */
   get work(): WorkHistory { return workHistory(this.entries.filter(isWork)) }
 
   /** Remote data versions are isolated from trained models and their evaluation inputs. */
-  get reportVolume(): string { return `eidolon-reports-${this.id}` }
+  get reportVolume(): string { return reportVolume(this.sessionId) }
 
   /** Every version, oldest first. */
   get briefs(): Brief[] { return this.entries.flatMap(item => item.kind === 'brief' ? [item.brief] : []) }
@@ -310,13 +252,13 @@ export class Project {
       const { id, version, minutes, gpus, memory_gib } = item
       return [{
         id, version, minutes, gpus, memory_gib, created: item.at,
-        ...item.authorization ? { authorization: item.authorization } : {},
+        authorization: item.authorization,
         submitted: submitted.has(id), end: ends.get(id),
       }]
     })
   }
 
-  /** The run that has not ended; a project has one at a time. */
+  /** The run that has not ended; a record has one at a time. */
   get active(): Run | undefined { return this.runs.find(({ end }) => end === undefined) }
 
   /**
@@ -327,7 +269,7 @@ export class Project {
    */
   run(id?: string): Run {
     const run = id === undefined ? this.runs.at(-1) : this.runs.find(other => other.id === id)
-    if (run === undefined) throw new TrainingError(id === undefined ? 'this project has no run yet' : `this project has no run "${id}"`, 'RUN_NOT_FOUND')
+    if (run === undefined) throw new TrainingError(id === undefined ? 'this record has no run yet' : `this record has no run "${id}"`, 'RUN_NOT_FOUND')
     return run
   }
 
@@ -337,8 +279,7 @@ export class Project {
    */
   append(value: Without<Entry, 'at'>): void {
     const complete = { at: new Date().toISOString(), ...value } as Entry
-    if (this.binding) this.pending.push(complete)
-    else appendFileSync(join(this.folder, RECORD_FOLDER, FILE), `${JSON.stringify(complete)}\n`)
+    this.pending.push(complete)
     this.entries.push(complete)
   }
 }
@@ -355,7 +296,7 @@ export function checkHistory(entries: readonly Entry[]): void {
   const verified = new Set<string>()
   const deliverable = new Map<string, string>()
   const deliveries = new DeliveryHistory()
-  for (const [index, item] of entries.entries()) {
+  for (const item of entries) {
     if (isWork(item)) continue
     if (item.kind === 'brief' && item.brief.version === latest + 1) {
       const { sourceRun, basedOn } = item.brief
@@ -370,7 +311,7 @@ export function checkHistory(entries: readonly Entry[]): void {
         || (comparison && item.sampledDisagreements === undefined)
         || (item.sampledDisagreements !== undefined && (!comparison || item.sampledDisagreements > comparison.disagreements
           || item.sampledDisagreements > item.sample.length))) {
-        throw new TrainingError('Invalid teacher review counts. Check the original project.', 'RECORD_DAMAGED')
+        throw new TrainingError('Invalid teacher review counts. Check the original record.', 'RECORD_DAMAGED')
       }
       if (item.decision === 'accept') accepted.add(item.version)
       else accepted.delete(item.version)
@@ -382,6 +323,8 @@ export function checkHistory(entries: readonly Entry[]): void {
     } else if (item.kind === 'end' && runs.has(item.id) && !ended.has(item.id) && (item.status === 'done') === !!item.result) {
       ended.add(item.id)
       if (item.result) completed.set(item.id, versions.get(item.id)!)
+      const weights = acceptedText(briefs.get(versions.get(item.id)!), item)
+      if (weights) deliverable.set(item.id, weights)
     } else if (item.kind === 'evaluation' && completed.get(item.run) === item.version && !verified.has(item.run)
       && briefs.get(item.version)?.draft.teacher?.gate && item.matched === briefs.get(item.version)?.facts.test) {
       verified.add(item.run)
@@ -389,12 +332,8 @@ export function checkHistory(entries: readonly Entry[]): void {
     } else if (item.kind === 'delivery' && completed.get(item.run) === item.version
       && deliverable.get(item.run) === item.weights && deliveries.accept(item)) {
       continue
-    } else if (item.kind !== 'baseline' && item.kind !== 'submitted' && index !== 0) {
+    } else if (item.kind !== 'baseline' && item.kind !== 'submitted') {
       throw new TrainingError('Ambiguous training history', 'RECORD_DAMAGED')
     }
   }
-}
-
-function parseJson(line: string): unknown {
-  try { return JSON.parse(line) } catch (_damaged) { return undefined }
 }

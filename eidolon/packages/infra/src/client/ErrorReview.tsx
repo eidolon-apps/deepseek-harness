@@ -1,6 +1,6 @@
 /** Self-test selection lives only while the review is open. Excerpts require an explicit opt-in before quoting. */
 import { useEffect, useRef, useState } from 'react'
-import { Button, Checkbox, FailureNotice } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { Button, Checkbox, FailureNotice, IconChevronDownOutlineRegular, IconChevronUpOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { UseResource } from '@deepseek-ai/dsh-client-resources/client'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
@@ -8,6 +8,7 @@ import type { EidolonTrainingErrorRow } from '../shared/training.ts'
 import { errorSummary, PAGE_SIZE } from './ErrorReference.ts'
 import { errorsAddress, type ErrorOrigin, type AppendFeedback, type DraftResult, type MarkedRow, type RunTarget } from './feedback.ts'
 import type { NS } from './locales.ts'
+import canvas from './Canvas.module.css'
 import css from './TrainingTab.module.css'
 
 type Copy = PropsLocale<typeof NS>
@@ -23,10 +24,12 @@ export function ErrorReview(props: Props) {
   const [open, setOpen] = useState(!!props.origin?.row)
   const { t } = props
   return <div className={css.group}>
-    <div>
-      <Button size="sm" variant="outline" aria-expanded={open} onClick={() => { setOpen(!open) }}>
+    <div className={css.reviewLine}>
+      <Button size="sm" variant="outline" className={canvas.inspect} aria-expanded={open} onClick={() => { setOpen(!open) }}>
         {t(open ? 'hideErrors' : 'showErrors')}
+        {open ? <IconChevronUpOutlineRegular size={14} /> : <IconChevronDownOutlineRegular size={14} />}
       </Button>
+      {!open && <span className={css.label}>{t('selfTestInfo')}</span>}
     </div>
     {open && <ErrorList {...props} />}
   </div>
@@ -46,8 +49,8 @@ function Example({ item, t, checked, disabled, toggle, focused }: Copy & {
     <Checkbox label={t('record', { number: item.row })} checked={checked} disabled={disabled} onChange={toggle} />
     <div className={css.goal} dir="auto">{item.input}</div>
     <div className={css.facts}>
-      <span>{t('right')} <bdi>{item.right}</bdi></span>
-      <span>{t('prediction')} <bdi>{item.model}</bdi></span>
+      <span>{t('right')} <strong><bdi>{item.right}</bdi></strong></span>
+      <span>{t('prediction')} <strong><bdi>{item.model}</bdi></strong></span>
       {item.confidence !== undefined && <span>{t('confidence', { value: Math.round(item.confidence * 1000) / 10 })}</span>}
     </div>
   </div>
@@ -57,7 +60,8 @@ function ErrorList({ t, origin, recordAddress, sessionId, target, useResource, r
   const [offset, move] = useState(origin?.row?.offset ?? 0)
   const [choices, select] = useState<readonly (MarkedRow & { example: EidolonTrainingErrorRow })[]>([])
   const [include, share] = useState(false)
-  const [text, edit] = useState(origin ? t('errorQuestion') : '')
+  const [question, choose] = useState<'errorQuestion' | 'errorStrategy'>('errorQuestion')
+  const text = t(question)
   const selected = choices.map(({ offset, row }) => ({ offset, row }))
   const examples = include ? choices.map(item => item.example) : undefined
   const [result, report] = useState<DraftResult | 'checking'>()
@@ -83,9 +87,9 @@ function ErrorList({ t, origin, recordAddress, sessionId, target, useResource, r
   const lead = origin ? errorSummary(t, origin.occurrence, selected, examples) : t('feedbackRecord', { version: target.version, id: target.runId, rows: selected.map(item => item.row).join(', ') })
   const next = t('feedbackNext')
   const add = async () => {
-    if (!selected.length || !text.trim() || busy) return
+    if (!selected.length || busy) return
     report('checking')
-    const prompt = origin ? text.trim() : [lead, text.trim(), next].join('\n')
+    const prompt = origin ? text : [lead, next].join('\n')
     const outcome = await appendFeedback({ target, offset, recordAddress, selected, prompt, ...origin && { origin }, ...examples && { examples } })
     report(outcome)
   }
@@ -108,29 +112,25 @@ function ErrorList({ t, origin, recordAddress, sessionId, target, useResource, r
     {selected.length === 0 ? <div className={css.label}>{t(origin ? 'errorPick' : 'pick')}</div> : <>
       <h4 className={css.heading}>{t('draftPreview')}</h4>
       {origin && <>
-        <div className={css.label}>{origin.project.title}</div>
+        <div className={css.label}>{origin.record.title}</div>
         {full && <div className={css.label}>{t('errorLimit', { count: PAGE_SIZE })}</div>}
         <Checkbox label={t('errorInclude')} disabled={busy} checked={include}
           onChange={checked => { share(checked); report(undefined) }} />
       </>}
       <div className={css.goal} dir="auto">{lead}</div>
-      {origin && (text === t('errorQuestion') || text === t('errorStrategy')) && <div className={css.actions}>
-        <Button size="sm" disabled={busy} aria-pressed={text === t('errorQuestion')} onClick={() => {
-          report(undefined); edit(t('errorQuestion'))
+      {origin && <div className={css.actions}>
+        <Button size="sm" disabled={busy} aria-pressed={question === 'errorQuestion'} onClick={() => {
+          report(undefined); choose('errorQuestion')
         }}>{t('analyzeCauses')}</Button>
-        <Button size="sm" disabled={busy} aria-pressed={text === t('errorStrategy')} onClick={() => {
-          report(undefined); edit(t('errorStrategy'))
+        <Button size="sm" disabled={busy} aria-pressed={question === 'errorStrategy'} onClick={() => {
+          report(undefined); choose('errorStrategy')
         }}>{t('planImprovement')}</Button>
       </div>}
-      <label className={css.editor}>
-        {t(origin ? 'errorAsk' : 'suggestion')}
-        <textarea rows={3} value={text} disabled={busy} autoComplete="off" placeholder={t('suggestionHint')}
-          onChange={event => { report(undefined); edit(event.currentTarget.value) }} />
-      </label>
-      {!origin && <div>{next}</div>}
+      <div>{origin ? text : next}</div>
+      <div className={css.label}>{t('reviseInChat')}</div>
       <div className={css.label}>{t(origin ? 'errorPrivacy' : 'privacy')}</div>
       <div>
-        <Button variant="primary" size="sm" disabled={busy || !text.trim() || result === 'added' || result === 'duplicate' || result === 'quoteOnly'}
+        <Button variant="primary" size="sm" disabled={busy || result === 'added' || result === 'duplicate' || result === 'quoteOnly'}
           onClick={() => { void add() }}>{t(busy ? 'checkingDraft' : 'append')}</Button>
       </div>
       {(result === 'added' || result === 'duplicate') && <div role="status">{t(result)}</div>}

@@ -1,6 +1,7 @@
 """Entry point: `eidolon auth …`, `eidolon python …`, and every other argument unchanged to the client."""
 
 import argparse
+import os
 import runpy
 import sys
 from collections.abc import Callable
@@ -73,6 +74,19 @@ def main() -> None:
         print(f"eidolon: {error}", file=sys.stderr)
         sys.exit(2)
     command = arguments[0] if arguments else None
+    # Shell wrappers can hide a submission from DSH's command review. Refuse before importing the user's job.
+    if (
+        command == "run"
+        and arguments[1:] not in (["--help"], ["-h"])
+        and os.environ.get("DSH_SHELL") == "1"
+        and os.environ.get("DSH_EIDOLON_RUN") != "1"
+    ):
+        print(
+            "eidolon: no job submitted. Run the bundled eidolon run --detach job.py command directly "
+            "in the DSH shell so the user can review it. Stop if approval was denied.",
+            file=sys.stderr,
+        )
+        sys.exit(2)
     if command in REPLACED:
         print(f"eidolon: `{command}` is not available here; use {REPLACED[command]}.", file=sys.stderr)
         sys.exit(2)

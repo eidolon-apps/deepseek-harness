@@ -1,30 +1,27 @@
 /** Model requests are editable drafts. Only the training Session can receive a delivery approval. */
 import { useState } from 'react'
 import type { UseResource } from '@deepseek-ai/dsh-client-resources/client'
-import { Button, FailureNotice, Tag } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { Button, FailureNotice, IconChevronRightOutlineRegular, IconListPenOutlineRegular, Tag } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
-import { canStart, isTrialInput, MAX_TRIAL_INPUTS, type LearningSummary } from '../shared/learning.ts'
-import type { EidolonTrainingRunDetail, PlaygroundProject } from '../shared/training.ts'
+import { canStart, modelPage, type LearningSummary, type TextRelease } from '../shared/learning.ts'
+import type { EidolonTrainingRunDetail, TrainingHead } from '../shared/training.ts'
+import { deliveryActions, deliveryStates, returnedPredictions, type Delivery } from './delivery.ts'
 import type { PrepareDraft } from './draft.ts'
 import type { NS } from './locales.ts'
 import { DraftReview } from './Playground.tsx'
 import { trainingAddress } from './resource.ts'
 import { matchesTarget } from './target.ts'
+import canvas from './Canvas.module.css'
 import css from './TrainingTab.module.css'
 
 type Copy = PropsLocale<typeof NS>
-type Delivery = NonNullable<LearningSummary['delivery']>
+type Release = TextRelease | LearningSummary
 type RunProps = Copy & {
-  sessionId: SessionId; directory: string; project: PlaygroundProject; run: EidolonTrainingRunDetail
-  initial: LearningSummary; focus: 'evaluation' | 'models'; useResource: UseResource; prepareDraft: PrepareDraft
+  sessionId: SessionId; directory: string; record: TrainingHead; run: EidolonTrainingRunDetail
+  initial: Release; focus: 'evaluation' | 'models'; useResource: UseResource; prepareDraft: PrepareDraft
   openModel(): void; refresh(address: string): void
 }
-const states = {
-  ready: 'deliveryResponded', released: 'deliveryReleased', stopped: 'deliveryStopped', unknown: 'deliveryUnknown',
-  cancelled: 'deliveryCancelled',
-} as const
-const actions = { trial: 'deliveryTrial', deploy: 'deliveryDeploy', invoke: 'deliveryInvoke', stop: 'deliveryStop' } as const
 
 function modelAction(delivery: Delivery | undefined) {
   if (delivery?.state === 'unknown') return { entry: 'resolveVersion', heading: 'resolveService' } as const
@@ -33,91 +30,98 @@ function modelAction(delivery: Delivery | undefined) {
 }
 
 const options = [
-  { action: 'trial', label: 'previewTrial', prompt: 'trialPrompt', variant: 'primary' },
-  { action: 'deploy', label: 'previewDeploy', prompt: 'deployPrompt', variant: 'outline' },
-  { action: 'invoke', label: 'previewInvoke', prompt: 'invokePrompt', variant: 'primary' },
-  { action: 'stop', label: 'previewStop', prompt: 'stopPrompt', variant: 'outline' },
+  { action: 'trial', label: 'previewTrial', prompt: 'trialPrompt' },
+  { action: 'deploy', label: 'previewDeploy', prompt: 'deployPrompt' },
+  { action: 'invoke', label: 'previewInvoke', prompt: 'invokePrompt' },
+  { action: 'stop', label: 'previewStop', prompt: 'stopPrompt' },
 ] as const
-
-/** @param receipt - one observation, including unsuccessful attempts with input counts.
- * @returns whether a successful call recorded predictions in its original Chat result.
- */
-export function returnedPredictions(receipt: Delivery): boolean {
-  return receipt.action !== 'stop' && receipt.rows > 0 && (receipt.state === 'ready' || receipt.state === 'released')
-}
 
 /** @param props - one published receipt, without inputs or predictions.
  * @returns a dated observation. Only the current run can offer follow-up actions.
  */
-export function Receipt({ t, receipt, compact }: Copy & { receipt: Delivery; compact?: boolean }) {
+export function Receipt({ t, receipt, latest }: Copy & { receipt: Delivery; latest?: boolean }) {
   const { action, name, state, rows, at } = receipt
   const when = new Date(at)
-  return <div className={compact ? css.group : css.highlight}>
-    <div className={css.row}>
-      <strong className={css.heading}>{t(actions[action])}</strong>
-      <Tag tone={state === 'unknown' ? 'warning' : 'neutral'}>{t(states[state])}</Tag>
+  const time = <time dateTime={at}>{t('receiptTime', { time: when.toLocaleString() })}</time>
+  const count = returnedPredictions(receipt) && t('deliveryRows', { count: rows })
+  if (!latest) return <details className={css.details}>
+    <summary>{t('originalReceipt')} · {t(deliveryActions[action])} · {t(deliveryStates[state])}</summary>
+    <div className={css.facts}>{count && <span>{count}</span>}{time}</div>
+    <div>{t('privateFunctionName')} <bdi>{name}</bdi></div>
+  </details>
+  return <section className={css.report}>
+    <div className={css.reportTitle}>
+      <strong className={css.heading}>{t('lastReceipt')} · {t(deliveryActions[action])}</strong>
+      <Tag tone={state === 'unknown' ? 'warning' : 'neutral'}>{t(deliveryStates[state])}</Tag>
     </div>
-    {returnedPredictions(receipt) && <div>{t('deliveryRows', { count: rows })}</div>}
-    {!compact && <details className={css.details}>
+    <div className={css.facts}>{count && <span>{count}</span>}{time}</div>
+    <details className={css.details}>
       <summary>{t('privateFunctionName')}</summary>
       <bdi>{name}</bdi>
-    </details>}
-    <time className={css.label} dateTime={at}>{t('receiptTime', { time: when.toLocaleString() })}</time>
-  </div>
+    </details>
+  </section>
 }
 
-/** @param props - originating record and active project membership.
+/** @param props - originating record and current Session.
  * @returns follow-up drafts scoped to the selected run, after rechecking its latest publication.
  */
 export function RunActions(props: RunProps) {
-  const { sessionId, directory, project, run, useResource, refresh, t, initial } = props
-  const target = { projectId: project.projectId, version: run.version, runId: run.id }
-  const address = trainingAddress(sessionId, directory, target, project)
+  const { sessionId, directory, record, run, useResource, refresh, t, initial } = props
+  const target = { ownerId: record.ownerId, version: run.version, runId: run.id }
+  const address = trainingAddress(sessionId, directory, target, record)
   const { status, value } = useResource<'eidolon-training'>(address)
-  if (status === 'loading') return <span role="status">{t('loading')}</span>
-  const now = value?.state === 'ready' ? value.learning : undefined
-  const evidence = now?.evaluation
-  const before = initial.evaluation
+  const source = props.focus === 'models' && initial.delivery?.run === run.id && <Receipt t={t} receipt={initial.delivery} />
+  if (status === 'loading') return <>{source}<span role="status">{t('loading')}</span></>
+  const now = value?.state === 'ready' ? value.learning ?? value.textRelease : undefined
+  const evidence = now && 'model' in now ? now.evaluation : undefined
+  const before = 'model' in initial ? initial.evaluation : undefined
   if (status !== 'live' || value?.state !== 'ready' || !matchesTarget(target, value) || !now
+    || ('run' in initial && (!('run' in now) || initial.run !== run.id || now.run !== run.id || initial.weights !== now.weights))
     || value.selected?.status !== 'done' || run.comparisonKey !== value.selected.comparisonKey
     || (before && (!evidence || before.run !== run.id || before.weights !== evidence.weights || before.scoring !== evidence.scoring))
     || (evidence && evidence.run !== run.id) || (now.delivery && now.delivery.run !== run.id)) {
-    return <FailureNotice message={t('modelChanged')} onRetry={() => { refresh(address) }} retryLabel={t('retry')} />
+    return <>{source}<FailureNotice message={t('modelChanged')} onRetry={() => { refresh(address) }} retryLabel={t('retry')} /></>
   }
   const prepare = (text: string) => props.prepareDraft(text, { ...target, address, scoring: evidence?.scoring })
-  const latest = value.project.version === value.project.latestVersion
+  const latest = value.record.version === value.record.latestVersion
   if (props.focus === 'evaluation') {
     return <NextSteps key={address} {...props} latest={latest} data={now} prepare={prepare} />
   }
-  if (!before) return null
+  if (!before && !("run" in initial)) return source
+  const previous = initial.delivery
+  const last = now.delivery
+  const same = previous && last && last.at === previous.at && last.action === previous.action
+    && last.state === previous.state && last.name === previous.name && last.rows === previous.rows
   return <>
-    {now.delivery && (now.delivery.at !== initial.delivery?.at || now.delivery.state !== initial.delivery?.state) && <>
-      <span className={css.label}>{t('lastReceipt')}</span>
-      <Receipt t={t} receipt={now.delivery} />
-    </>}
-    {now.canDeliver && evidence?.verdict === 'passed'
+    {!same && source}
+    {last && <Receipt t={t} receipt={last} latest />}
+    {last?.state === 'ready' && now.canDeliver && <a target="_blank" rel="noopener noreferrer"
+      href={modelPage(sessionId, run.id, last.name)}>{t('openService')}</a>}
+    {now.canDeliver && ('run' in now || evidence?.verdict === 'passed')
       ? <Trial key={address} data={now} run={run} t={t} prepare={prepare} />
-      : <span className={css.label}>{t('modelIneligible')}</span>}
+      : <span className={css.label}>{t('run' in now ? 'internalBlocked' : 'modelIneligible')}</span>}
   </>
 }
 
-type Form = Copy & { data: LearningSummary; run: EidolonTrainingRunDetail; prepare(text: string): ReturnType<PrepareDraft> }
+type Form = Copy & { data: Release; run: EidolonTrainingRunDetail; prepare(text: string): ReturnType<PrepareDraft> }
 
 function NextSteps({ t, run, data, initial, latest, openModel, prepare }: Form & {
-  initial: LearningSummary; latest: boolean; openModel(): void
+  initial: Release; latest: boolean; openModel(): void
 }) {
   const [draft, report] = useState<ReturnType<PrepareDraft>>()
-  const verified = initial.evaluation && data.canDeliver
+  const verified = ('run' in initial || initial.evaluation) && data.canDeliver
   const source = { run: run.id, version: run.version }
   return <div className={css.group}>
-    <div className={css.row} role="group" aria-label={t('run', { id: run.id, version: run.version })}>
-      <Button variant="outline" size="sm" onClick={() => { report(prepare(t('reviseRunPrompt', source))) }}>
+    <div className={css.nextSteps} role="group" aria-label={t('run', { id: run.id, version: run.version })}>
+      <span className={css.label}>{t('versionNext')}</span>
+      <Button variant="outline" size="sm" icon={<IconListPenOutlineRegular size={15} />}
+        onClick={() => { report(prepare(t('reviseRunPrompt', source))) }}>
         {t('newIteration', source)}
       </Button>
-      {verified && <Button variant="primary" size="sm" onClick={openModel}>
-        {t(modelAction(data.delivery).entry, source)}
+      {verified && <Button variant="outline" className={canvas.inspect} size="sm" onClick={openModel}>
+        {t(modelAction(data.delivery).entry, source)}<IconChevronRightOutlineRegular size={14} />
       </Button>}
-      {latest && data.gate && !data.evaluation && <Button variant="primary" size="sm"
+      {latest && 'model' in data && data.gate && !data.evaluation && <Button variant="outline" className={canvas.inspect} size="sm"
         onClick={() => { report(prepare(t('verifyPrompt', source))) }}>{t('checkVersion', source)}</Button>}
     </div>
     <DraftReview t={t} draft={draft} report={report} />
@@ -125,43 +129,31 @@ function NextSteps({ t, run, data, initial, latest, openModel, prepare }: Form &
 }
 
 function Trial({ t, run, data, prepare }: Form) {
-  const [text, edit] = useState('')
   const [draft, report] = useState<ReturnType<PrepareDraft>>()
   const allowed = options.filter(option => canStart(data.delivery, option.action))
   const uncertain = data.delivery?.state === 'unknown'
-  const deployed = canStart(data.delivery, 'invoke')
   const action = modelAction(data.delivery)
-  const inputs = text.split(/\r\n?|[\n\u2028\u2029]/u).filter(row => row.trim())
-  const valid = inputs.length > 0 && inputs.length <= MAX_TRIAL_INPUTS && inputs.every(isTrialInput)
   const preview = (option: typeof options[number]) => {
     const source = { run: run.id, version: run.version }
-    // A data prefix also keeps literal Artifact and proposal references out of the message's navigation.
     const prompt = option.action === 'stop' ? t(option.prompt, source)
-      : t(option.prompt, { ...source, inputs: inputs.map(row => '│ ' + row).join('\n') })
+      : t(option.prompt, { ...source, missingInput: t('trialMissing') })
     report(prepare(prompt))
   }
-  const critical = data.evaluation?.critical
-  return <section className={css.group}>
-    <div className={css.row}>
+  const critical = 'model' in data ? data.evaluation?.critical : undefined
+  return <section className={css.report}>
+    <div className={css.reportTitle}>
       <h3 className={css.heading}>{t(action.heading)}</h3>
-      <span className={css.label}>{t('run', { id: run.id, version: run.version })}</span>
+      <span className={css.label} title={run.id}>{t('canvasVersion', { version: run.version })}</span>
     </div>
     {!uncertain && critical && critical.candidate > critical.baseline && <span className={css.warning}>{t('regression')}</span>}
-    {uncertain ? <span className={css.warning}>{t('serviceUnknown')}</span> : <>
-      <label className={css.editor}>
-        {t(deployed ? 'invokeInputs' : 'trialInputs')}
-        <textarea rows={3} autoComplete="off" value={text} placeholder={t('trialPlaceholder')} onChange={event => {
-          edit(event.currentTarget.value); report(undefined)
-        }} />
-      </label>
-      {text && !valid && <FailureNotice message={t('trialLimit')} />}
-      <div className={css.label}>{t('trialPrivacy')}</div>
-    </>}
-    <div className={css.row}>
-      {allowed.map(option => <Button size="sm" key={option.action} variant={option.variant} disabled={option.action !== 'stop' && !valid}
+    {uncertain ? <span className={css.warning}>{t('serviceUnknown')}</span> : <span>{t('trialInChat')}</span>}
+    <span>{t(canStart(data.delivery, 'stop') ? 'stopHint' : 'deployHint')}</span>
+    <div className={css.nextSteps}>
+      {allowed.map(option => <Button size="sm" key={option.action} variant="outline"
+        className={option.action === 'trial' || option.action === 'invoke' ? canvas.inspect : undefined}
         onClick={() => { preview(option) }}>{t(option.label)}</Button>)}
     </div>
-    <span className={css.label}>{t(canStart(data.delivery, 'stop') ? 'stopHint' : 'deployHint')}</span>
+    {!uncertain && <span className={css.label}>{t('trialPrivacy')}</span>}
     <DraftReview t={t} draft={draft} report={report} />
   </section>
 }

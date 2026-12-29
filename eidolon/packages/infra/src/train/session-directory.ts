@@ -1,4 +1,4 @@
-/** Authoritative Session folder for local C1 and self-test reads. */
+/** Authoritative Session folder for training sample and self-test reads. */
 import { isAbsolute } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import type { SessionId } from '@deepseek-ai/dsh-session'
@@ -8,7 +8,7 @@ import type {} from '@deepseek-ai/dsh-working-directory'
 
 const DIRECTORY_KEYS = ['workingDirectory', 'workingDirectoryHost'] as const
 
-/** Only a current directory and execution host can authorize a local project read. */
+/** Only a current directory and execution host can authorize a local record read. */
 function directory(snapshot: ProjectionSnapshot | undefined): string | undefined {
   if (snapshot === undefined || 'error' in snapshot || snapshot.values.workingDirectoryHost !== null) return undefined
   const folder = snapshot.values.workingDirectory

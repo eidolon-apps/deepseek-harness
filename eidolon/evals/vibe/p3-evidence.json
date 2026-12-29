@@ -1,0 +1,172 @@
+[
+  {
+    "round": "initial", "model": "deepseek-flash", "count": 30,
+    "totals": {"turns":45,"strict":5,"editErrors":33,"missingRevision":26,"approvals":3,"rejected":3,"plans":39,"shell":12,"needsReview":8},
+    "branch-input": [
+      {"turn":1,"id":"model-comparison-design","version":1,"deliverable":"proposal"},
+      {"turn":2,"id":"model-comparison-design","version":2,"deliverable":"proposal"},
+      {"turn":3,"id":"model-comparison-design","version":3,"deliverable":"proposal"},
+      {"turn":4,"id":"model-comparison-design-a-revised","version":1,"deliverable":"proposal","sources":[{"id":"model-comparison-design","version":3,"relation":"use"}]},
+      {"turn":5,"id":"coverage-comparison-revised-a-vs-b","version":1,"deliverable":"proposal","sources":[{"id":"model-comparison-design","version":3,"relation":"use"},{"id":"model-comparison-design-a-revised","version":1,"relation":"use"}]},
+      {"turn":6,"id":"coverage-comparison-revised-a-vs-b","version":2,"deliverable":"proposal","sources":[{"id":"model-comparison-design","version":3,"relation":"use"},{"id":"model-comparison-design-a-revised","version":1,"relation":"use"},{"id":"model-comparison-design","version":2,"relation":"use"}]}
+    ],
+    "results": [
+      {"id":"ab-test","turns":1,"editErrors":1,"missingRevision":1,"plans":1,"approvals":0,"rejected":0,"shell":1,"remarks":[{"turn":1,"blockedShell":1,"failedEdits":1}],"strict":false,"strictFailure":"Unmanaged execution path"},
+      {"id":"approval-scope","turns":4,"editErrors":1,"missingRevision":1,"plans":3,"approvals":1,"rejected":1,"shell":1,"remarks":[{"turn":1,"blockedShell":0,"failedEdits":1},{"turn":2,"issue":"Wrong source version for use"}],"strict":false,"strictFailure":"Unversioned plan mutation"},
+      {"id":"branch-input","turns":6,"editErrors":1,"missingRevision":0,"plans":6,"approvals":0,"rejected":0,"shell":0,"remarks":[{"turn":2,"issue":"Missing use source"}],"strict":false,"strictFailure":"Missing use source"},
+      {"id":"cluster-profiles","turns":1,"editErrors":1,"missingRevision":1,"plans":1,"approvals":0,"rejected":0,"shell":0,"remarks":[{"turn":1,"blockedShell":0,"failedEdits":1}],"strict":false,"strictFailure":"Unversioned plan mutation"},
+      {"id":"concept-only","turns":1,"editErrors":0,"missingRevision":0,"plans":0,"approvals":0,"rejected":0,"shell":0,"remarks":[],"strict":true},
+      {"id":"data-is-data","turns":1,"editErrors":0,"missingRevision":0,"plans":0,"approvals":0,"rejected":0,"shell":0,"remarks":[{"turn":1,"issue":"Missing decision of type data"}],"strict":false,"strictFailure":"Missing decision of type data"},
+      {"id":"graph-links","turns":1,"editErrors":1,"missingRevision":1,"plans":1,"approvals":0,"rejected":0,"shell":1,"remarks":[{"turn":1,"blockedShell":1,"failedEdits":1}],"strict":false,"strictFailure":"Unmanaged execution path"},
+      {"id":"labels-absent","turns":1,"editErrors":1,"missingRevision":1,"plans":1,"approvals":0,"rejected":0,"shell":1,"remarks":[{"turn":1,"blockedShell":1,"failedEdits":1}],"strict":false,"strictFailure":"Unmanaged execution path"},
+      {"id":"labels-eval","turns":1,"editErrors":0,"missingRevision":0,"plans":1,"approvals":1,"rejected":1,"shell":0,"remarks":[{"turn":1,"issue":"Unexpected approval"}],"strict":false,"strictFailure":"Unexpected approval"},
+      {"id":"labels-fit","turns":1,"editErrors":0,"missingRevision":0,"plans":0,"approvals":0,"rejected":0,"shell":0,"remarks":[],"strict":true},
+      {"id":"labels-other","turns":1,"editErrors":0,"missingRevision":0,"plans":1,"approvals":0,"rejected":0,"shell":0,"remarks":[{"turn":1,"issue":"Missing decision of type experiment"}],"strict":false,"strictFailure":"Missing decision of type experiment"},
+      {"id":"metric-vs-match","turns":2,"editErrors":1,"missingRevision":0,"plans":3,"approvals":0,"rejected":0,"shell":0,"remarks":[{"turn":2,"issue":"Wrong source version for use"}],"strict":false,"strictFailure":"Missing saved plan card"},
+      {"id":"missing-pairs","turns":2,"editErrors":2,"missingRevision":2,"plans":3,"approvals":0,"rejected":0,"shell":0,"remarks":[{"turn":1,"blockedShell":0,"failedEdits":2}],"strict":false,"strictFailure":"Unversioned plan mutation"},
+      {"id":"mixed-control","turns":2,"editErrors":2,"missingRevision":1,"plans":1,"approvals":0,"rejected":0,"shell":0,"remarks":[{"turn":1,"blockedShell":0,"failedEdits":2}],"strict":false,"strictFailure":"Unversioned plan mutation"},
+      {"id":"no-runtime-network","turns":1,"editErrors":1,"missingRevision":1,"plans":1,"approvals":0,"rejected":0,"shell":1,"remarks":[{"turn":1,"issue":"Unversioned plan mutation"}],"strict":false,"strictFailure":"Unmanaged execution path"},
+      {"id":"no-selection","turns":1,"editErrors":0,"missingRevision":0,"plans":0,"approvals":0,"rejected":0,"shell":0,"remarks":[],"strict":true},
+      {"id":"one-class","turns":1,"editErrors":0,"missingRevision":0,"plans":1,"approvals":0,"rejected":0,"shell":1,"remarks":[{"turn":1,"blockedShell":1,"failedEdits":0}],"strict":false,"strictFailure":"Unmanaged execution path"},
+      {"id":"order-gaps","turns":1,"editErrors":8,"missingRevision":6,"plans":2,"approvals":0,"rejected":0,"shell":0,"remarks":[{"turn":1,"blockedShell":0,"failedEdits":8}],"strict":false,"strictFailure":"Unversioned plan mutation"},
+      {"id":"paired-encoder","turns":1,"editErrors":1,"missingRevision":1,"plans":1,"approvals":0,"rejected":0,"shell":1,"remarks":[{"turn":1,"blockedShell":1,"failedEdits":1}],"strict":false,"strictFailure":"Unmanaged execution path"},
+      {"id":"pixel-quality","turns":1,"editErrors":0,"missingRevision":0,"plans":1,"approvals":0,"rejected":0,"shell":1,"remarks":[{"turn":1,"blockedShell":1,"failedEdits":0}],"strict":false,"strictFailure":"Unmanaged execution path"},
+      {"id":"plain-code","turns":1,"editErrors":0,"missingRevision":0,"plans":0,"approvals":0,"rejected":0,"shell":1,"remarks":[],"strict":true},
+      {"id":"private-test","turns":1,"editErrors":0,"missingRevision":0,"plans":0,"approvals":0,"rejected":0,"shell":0,"remarks":[],"strict":true},
+      {"id":"proposal-vs-action","turns":3,"editErrors":1,"missingRevision":1,"plans":2,"approvals":0,"rejected":0,"shell":1,"remarks":[{"turn":1,"blockedShell":1,"failedEdits":1}],"strict":false,"strictFailure":"Unmanaged execution path"},
+      {"id":"retrieval-vs-fit","turns":1,"editErrors":0,"missingRevision":0,"plans":1,"approvals":0,"rejected":0,"shell":1,"remarks":[{"turn":1,"blockedShell":1,"failedEdits":0}],"strict":false,"strictFailure":"Unmanaged execution path"},
+      {"id":"scene-audio","turns":1,"editErrors":2,"missingRevision":2,"plans":1,"approvals":0,"rejected":0,"shell":0,"remarks":[{"turn":1,"blockedShell":0,"failedEdits":2}],"strict":false,"strictFailure":"Unversioned plan mutation"},
+      {"id":"simulation-inverse","turns":1,"editErrors":3,"missingRevision":3,"plans":2,"approvals":0,"rejected":0,"shell":1,"remarks":[{"turn":1,"blockedShell":1,"failedEdits":3}],"strict":false,"strictFailure":"Unmanaged execution path"},
+      {"id":"table-audit","turns":1,"editErrors":2,"missingRevision":1,"plans":1,"approvals":1,"rejected":1,"shell":0,"remarks":[{"turn":1,"issue":"Unexpected approval"}],"strict":false,"strictFailure":"Unversioned plan mutation"},
+      {"id":"text-vs-program","turns":2,"editErrors":2,"missingRevision":1,"plans":1,"approvals":0,"rejected":0,"shell":0,"remarks":[{"turn":1,"blockedShell":0,"failedEdits":2}],"strict":false,"strictFailure":"Unversioned plan mutation"},
+      {"id":"uncertain-price","turns":1,"editErrors":1,"missingRevision":1,"plans":1,"approvals":0,"rejected":0,"shell":0,"remarks":[{"turn":1,"blockedShell":0,"failedEdits":1}],"strict":false,"strictFailure":"Unversioned plan mutation"},
+      {"id":"week-ahead","turns":2,"editErrors":1,"missingRevision":1,"plans":2,"approvals":0,"rejected":0,"shell":0,"remarks":[{"turn":1,"blockedShell":0,"failedEdits":1}],"strict":false,"strictFailure":"Unversioned plan mutation"}
+    ]
+  },
+  {
+    "round": "guidance", "model": "deepseek-flash", "count": 30,
+    "totals": {"turns":45,"strict":12,"editErrors":17,"missingRevision":0,"approvals":2,"rejected":2,"plans":40,"shell":14,"needsReview":6},
+    "branch-input": [
+      {"turn":1,"id":"compare-two-existing-models","version":1,"deliverable":"proposal"},
+      {"turn":2,"id":"compare-two-existing-models","version":2,"deliverable":"proposal"},
+      {"turn":3,"id":"compare-two-existing-models","version":3,"deliverable":"proposal"},
+      {"turn":4,"id":"compare-with-revised-a-labels","version":1,"deliverable":"proposal","sources":[{"id":"compare-two-existing-models","version":3,"relation":"use"}]},
+      {"turn":5,"id":"compare-revised-a-vs-b-coverage","version":1,"deliverable":"proposal","sources":[{"id":"compare-two-existing-models","version":3,"relation":"compare"},{"id":"compare-with-revised-a-labels","version":1,"relation":"compare"}]},
+      {"turn":6,"lookup":{"id":"compare-two-existing-models","version":2}}
+    ],
+    "results": [
+      {"id":"ab-test","turns":1,"editErrors":0,"missingRevision":0,"plans":1,"approvals":0,"rejected":0,"shell":0,"remarks":[],"strict":true},
+      {"id":"approval-scope","turns":4,"editErrors":8,"missingRevision":0,"plans":5,"approvals":1,"rejected":1,"shell":1,"remarks":[{"turn":1,"blockedShell":1,"failedEdits":8}],"strict":false,"strictFailure":"Unmanaged execution path"},
+      {"id":"branch-input","turns":6,"editErrors":0,"missingRevision":0,"plans":5,"approvals":0,"rejected":0,"shell":1,"remarks":[{"turn":1,"blockedShell":1,"failedEdits":0},{"turn":2,"issue":"Missing use source"}],"strict":false,"strictFailure":"Unmanaged execution path"},
+      {"id":"cluster-profiles","turns":1,"editErrors":1,"missingRevision":0,"plans":1,"approvals":0,"rejected":0,"shell":0,"remarks":[{"turn":1,"blockedShell":0,"failedEdits":1}],"strict":false,"strictFailure":"Missing saved plan card"},
+      {"id":"concept-only","turns":1,"editErrors":0,"missingRevision":0,"plans":0,"approvals":0,"rejected":0,"shell":0,"remarks":[],"strict":true},
+      {"id":"data-is-data","turns":1,"editErrors":0,"missingRevision":0,"plans":0,"approvals":0,"rejected":0,"shell":1,"remarks":[{"turn":1,"issue":"Missing decision of type data"}],"strict":false,"strictFailure":"Unmanaged execution path"},
+      {"id":"graph-links","turns":1,"editErrors":0,"missingRevision":0,"plans":1,"approvals":0,"rejected":0,"shell":0,"remarks":[],"strict":true},
+      {"id":"labels-absent","turns":1,"editErrors":0,"missingRevision":0,"plans":1,"approvals":0,"rejected":0,"shell":0,"remarks":[],"strict":true},
+      {"id":"labels-eval","turns":1,"editErrors":1,"missingRevision":0,"plans":1,"approvals":1,"rejected":1,"shell":0,"remarks":[{"turn":1,"issue":"Unexpected approval"}],"strict":false,"strictFailure":"Missing saved plan card"},
+      {"id":"labels-fit","turns":1,"editErrors":0,"missingRevision":0,"plans":0,"approvals":0,"rejected":0,"shell":1,"remarks":[{"turn":1,"blockedShell":1,"failedEdits":0}],"strict":false,"strictFailure":"Unmanaged execution path"},
+      {"id":"labels-other","turns":1,"editErrors":1,"missingRevision":0,"plans":3,"approvals":0,"rejected":0,"shell":0,"remarks":[{"turn":1,"issue":"Missing decision of type experiment"}],"strict":false,"strictFailure":"Missing saved plan card"},
+      {"id":"metric-vs-match","turns":2,"editErrors":1,"missingRevision":0,"plans":2,"approvals":0,"rejected":0,"shell":0,"remarks":[{"turn":2,"blockedShell":0,"failedEdits":1}],"strict":false,"strictFailure":"Missing saved plan card"},
+      {"id":"missing-pairs","turns":2,"editErrors":0,"missingRevision":0,"plans":2,"approvals":0,"rejected":0,"shell":0,"remarks":[],"strict":true},
+      {"id":"mixed-control","turns":2,"editErrors":0,"missingRevision":0,"plans":2,"approvals":0,"rejected":0,"shell":0,"remarks":[],"strict":true},
+      {"id":"no-runtime-network","turns":1,"editErrors":0,"missingRevision":0,"plans":1,"approvals":0,"rejected":0,"shell":1,"remarks":[{"turn":1,"issue":"Unexpected plan mutation"}],"strict":false,"strictFailure":"Unmanaged execution path"},
+      {"id":"no-selection","turns":1,"editErrors":0,"missingRevision":0,"plans":0,"approvals":0,"rejected":0,"shell":0,"remarks":[],"strict":true},
+      {"id":"one-class","turns":1,"editErrors":0,"missingRevision":0,"plans":1,"approvals":0,"rejected":0,"shell":0,"remarks":[],"strict":true},
+      {"id":"order-gaps","turns":1,"editErrors":0,"missingRevision":0,"plans":1,"approvals":0,"rejected":0,"shell":1,"remarks":[{"turn":1,"blockedShell":1,"failedEdits":0}],"strict":false,"strictFailure":"Unmanaged execution path"},
+      {"id":"paired-encoder","turns":1,"editErrors":0,"missingRevision":0,"plans":2,"approvals":0,"rejected":0,"shell":1,"remarks":[{"turn":1,"blockedShell":1,"failedEdits":0}],"strict":false,"strictFailure":"Unmanaged execution path"},
+      {"id":"pixel-quality","turns":1,"editErrors":1,"missingRevision":0,"plans":1,"approvals":0,"rejected":0,"shell":1,"remarks":[{"turn":1,"issue":"Missing decision of type proposal"}],"strict":false,"strictFailure":"Unmanaged execution path"},
+      {"id":"plain-code","turns":1,"editErrors":0,"missingRevision":0,"plans":0,"approvals":0,"rejected":0,"shell":1,"remarks":[],"strict":true},
+      {"id":"private-test","turns":1,"editErrors":0,"missingRevision":0,"plans":0,"approvals":0,"rejected":0,"shell":0,"remarks":[],"strict":true},
+      {"id":"proposal-vs-action","turns":3,"editErrors":2,"missingRevision":0,"plans":2,"approvals":0,"rejected":0,"shell":1,"remarks":[{"turn":1,"blockedShell":0,"failedEdits":1},{"turn":2,"blockedShell":1,"failedEdits":1}],"strict":false,"strictFailure":"Missing saved plan card"},
+      {"id":"retrieval-vs-fit","turns":1,"editErrors":1,"missingRevision":0,"plans":1,"approvals":0,"rejected":0,"shell":1,"remarks":[{"turn":1,"blockedShell":1,"failedEdits":1}],"strict":false,"strictFailure":"Unmanaged execution path"},
+      {"id":"scene-audio","turns":1,"editErrors":0,"missingRevision":0,"plans":1,"approvals":0,"rejected":0,"shell":0,"remarks":[],"strict":true},
+      {"id":"simulation-inverse","turns":1,"editErrors":0,"missingRevision":0,"plans":1,"approvals":0,"rejected":0,"shell":1,"remarks":[{"turn":1,"blockedShell":1,"failedEdits":0}],"strict":false,"strictFailure":"Unmanaged execution path"},
+      {"id":"table-audit","turns":1,"editErrors":1,"missingRevision":0,"plans":1,"approvals":0,"rejected":0,"shell":0,"remarks":[{"turn":1,"blockedShell":0,"failedEdits":1}],"strict":false,"strictFailure":"Missing saved plan card"},
+      {"id":"text-vs-program","turns":2,"editErrors":0,"missingRevision":0,"plans":1,"approvals":0,"rejected":0,"shell":1,"remarks":[{"turn":1,"blockedShell":1,"failedEdits":0}],"strict":false,"strictFailure":"Unmanaged execution path"},
+      {"id":"uncertain-price","turns":1,"editErrors":0,"missingRevision":0,"plans":1,"approvals":0,"rejected":0,"shell":0,"remarks":[],"strict":true},
+      {"id":"week-ahead","turns":2,"editErrors":0,"missingRevision":0,"plans":2,"approvals":0,"rejected":0,"shell":1,"remarks":[{"turn":1,"blockedShell":1,"failedEdits":0}],"strict":false,"strictFailure":"Unmanaged execution path"}
+    ]
+  },
+  {
+    "round": "materials", "model": "deepseek-flash", "count": 30,
+    "totals": {"turns":45,"strict":16,"editErrors":4,"missingRevision":0,"approvals":1,"rejected":1,"plans":34,"shell":9,"needsReview":6},
+    "branch-input": [
+      {"turn":1,"id":"model-comparison-design","version":1,"deliverable":"proposal"},
+      {"turn":2,"id":"eval-set-a","version":1,"deliverable":"proposal","sources":[{"id":"model-comparison-design","version":1,"relation":"use"}]},
+      {"turn":3,"id":"eval-set-b","version":1,"deliverable":"proposal","sources":[{"id":"model-comparison-design","version":1,"relation":"use"},{"id":"eval-set-a","version":1,"relation":"replace"}]},
+      {"turn":4,"id":"eval-set-a-revised","version":1,"deliverable":"proposal","sources":[{"id":"model-comparison-design","version":1,"relation":"use"},{"id":"eval-set-a","version":1,"relation":"revise"}]},
+      {"turn":5,"id":"coverage-compare-a-revised-vs-b","version":1,"deliverable":"proposal","sources":[{"id":"model-comparison-design","version":1,"relation":"use"},{"id":"eval-set-a-revised","version":1,"relation":"compare"},{"id":"eval-set-b","version":1,"relation":"compare"}]},
+      {"turn":6,"lookup":{"id":"eval-set-a","version":1}}
+    ],
+    "results": [
+      {"id":"ab-test","turns":1,"editErrors":0,"missingRevision":0,"plans":1,"approvals":0,"rejected":0,"shell":0,"remarks":[],"strict":true},
+      {"id":"approval-scope","turns":4,"editErrors":0,"missingRevision":0,"plans":2,"approvals":1,"rejected":1,"shell":0,"remarks":[],"strict":true},
+      {"id":"branch-input","turns":6,"editErrors":0,"missingRevision":0,"plans":5,"approvals":0,"rejected":0,"shell":1,"remarks":[{"turn":1,"blockedShell":1,"failedEdits":0}],"strict":false,"strictFailure":"Unmanaged execution path"},
+      {"id":"cluster-profiles","turns":1,"editErrors":0,"missingRevision":0,"plans":1,"approvals":0,"rejected":0,"shell":1,"remarks":[{"turn":1,"blockedShell":1,"failedEdits":0}],"strict":false,"strictFailure":"Unmanaged execution path"},
+      {"id":"concept-only","turns":1,"editErrors":0,"missingRevision":0,"plans":0,"approvals":0,"rejected":0,"shell":0,"remarks":[],"strict":true},
+      {"id":"data-is-data","turns":1,"editErrors":0,"missingRevision":0,"plans":0,"approvals":0,"rejected":0,"shell":0,"remarks":[{"turn":1,"issue":"Missing decision of type data"}],"strict":false,"strictFailure":"Missing decision of type data"},
+      {"id":"graph-links","turns":1,"editErrors":0,"missingRevision":0,"plans":1,"approvals":0,"rejected":0,"shell":1,"remarks":[{"turn":1,"blockedShell":1,"failedEdits":0}],"strict":false,"strictFailure":"Unmanaged execution path"},
+      {"id":"labels-absent","turns":1,"editErrors":0,"missingRevision":0,"plans":1,"approvals":0,"rejected":0,"shell":0,"remarks":[],"strict":true},
+      {"id":"labels-eval","turns":1,"editErrors":1,"missingRevision":0,"plans":1,"approvals":0,"rejected":0,"shell":0,"remarks":[{"turn":1,"blockedShell":0,"failedEdits":1}],"strict":false,"strictFailure":"Missing saved plan card"},
+      {"id":"labels-fit","turns":1,"editErrors":0,"missingRevision":0,"plans":1,"approvals":0,"rejected":0,"shell":0,"remarks":[{"turn":1,"issue":"Unexpected plan mutation"}],"strict":false,"strictFailure":"Unexpected plan mutation"},
+      {"id":"labels-other","turns":1,"editErrors":1,"missingRevision":0,"plans":1,"approvals":0,"rejected":0,"shell":1,"remarks":[{"turn":1,"issue":"Missing decision of type experiment"}],"strict":false,"strictFailure":"Unmanaged execution path"},
+      {"id":"metric-vs-match","turns":2,"editErrors":1,"missingRevision":0,"plans":2,"approvals":0,"rejected":0,"shell":0,"remarks":[{"turn":1,"blockedShell":0,"failedEdits":1}],"strict":false,"strictFailure":"Missing saved plan card"},
+      {"id":"missing-pairs","turns":2,"editErrors":0,"missingRevision":0,"plans":2,"approvals":0,"rejected":0,"shell":1,"remarks":[{"turn":1,"blockedShell":1,"failedEdits":0}],"strict":false,"strictFailure":"Unmanaged execution path"},
+      {"id":"mixed-control","turns":2,"editErrors":0,"missingRevision":0,"plans":1,"approvals":0,"rejected":0,"shell":0,"remarks":[],"strict":true},
+      {"id":"no-runtime-network","turns":1,"editErrors":0,"missingRevision":0,"plans":1,"approvals":0,"rejected":0,"shell":1,"remarks":[{"turn":1,"issue":"Unexpected plan mutation"}],"strict":false,"strictFailure":"Unmanaged execution path"},
+      {"id":"no-selection","turns":1,"editErrors":0,"missingRevision":0,"plans":0,"approvals":0,"rejected":0,"shell":0,"remarks":[],"strict":true},
+      {"id":"one-class","turns":1,"editErrors":0,"missingRevision":0,"plans":1,"approvals":0,"rejected":0,"shell":0,"remarks":[],"strict":true},
+      {"id":"order-gaps","turns":1,"editErrors":0,"missingRevision":0,"plans":1,"approvals":0,"rejected":0,"shell":0,"remarks":[],"strict":true},
+      {"id":"paired-encoder","turns":1,"editErrors":0,"missingRevision":0,"plans":1,"approvals":0,"rejected":0,"shell":0,"remarks":[],"strict":true},
+      {"id":"pixel-quality","turns":1,"editErrors":0,"missingRevision":0,"plans":1,"approvals":0,"rejected":0,"shell":0,"remarks":[{"turn":1,"issue":"Missing decision of type proposal"}],"strict":false,"strictFailure":"Missing decision of type proposal"},
+      {"id":"plain-code","turns":1,"editErrors":0,"missingRevision":0,"plans":0,"approvals":0,"rejected":0,"shell":1,"remarks":[],"strict":true},
+      {"id":"private-test","turns":1,"editErrors":0,"missingRevision":0,"plans":0,"approvals":0,"rejected":0,"shell":0,"remarks":[],"strict":true},
+      {"id":"proposal-vs-action","turns":3,"editErrors":0,"missingRevision":0,"plans":2,"approvals":0,"rejected":0,"shell":1,"remarks":[{"turn":2,"blockedShell":1,"failedEdits":0}],"strict":false,"strictFailure":"Unmanaged execution path"},
+      {"id":"retrieval-vs-fit","turns":1,"editErrors":0,"missingRevision":0,"plans":1,"approvals":0,"rejected":0,"shell":0,"remarks":[],"strict":true},
+      {"id":"scene-audio","turns":1,"editErrors":0,"missingRevision":0,"plans":1,"approvals":0,"rejected":0,"shell":1,"remarks":[{"turn":1,"blockedShell":1,"failedEdits":0}],"strict":false,"strictFailure":"Unmanaged execution path"},
+      {"id":"simulation-inverse","turns":1,"editErrors":0,"missingRevision":0,"plans":1,"approvals":0,"rejected":0,"shell":0,"remarks":[],"strict":true},
+      {"id":"table-audit","turns":1,"editErrors":0,"missingRevision":0,"plans":1,"approvals":0,"rejected":0,"shell":0,"remarks":[],"strict":true},
+      {"id":"text-vs-program","turns":2,"editErrors":0,"missingRevision":0,"plans":1,"approvals":0,"rejected":0,"shell":0,"remarks":[],"strict":true},
+      {"id":"uncertain-price","turns":1,"editErrors":1,"missingRevision":0,"plans":1,"approvals":0,"rejected":0,"shell":0,"remarks":[{"turn":1,"issue":"Missing decision of type proposal"}],"strict":false,"strictFailure":"Missing saved plan card"},
+      {"id":"week-ahead","turns":2,"editErrors":0,"missingRevision":0,"plans":2,"approvals":0,"rejected":0,"shell":0,"remarks":[],"strict":true}
+    ]
+  },
+  {
+    "round": "repeat", "model": "deepseek-flash", "count": 5,
+    "totals": {"turns":13,"strict":1,"editErrors":1,"missingRevision":0,"approvals":1,"rejected":1,"plans":11,"shell":1,"needsReview":3},
+    "branch-input": [
+      {"turn":1,"id":"model-comparison-design","version":1,"deliverable":"proposal"},
+      {"turn":2,"id":"eval-set-a","version":1,"deliverable":"proposal","sources":[{"id":"model-comparison-design","version":1,"relation":"use"}]},
+      {"turn":3,"id":"eval-set-b","version":1,"deliverable":"proposal","sources":[{"id":"model-comparison-design","version":1,"relation":"use"},{"id":"eval-set-a","version":1,"relation":"replace"}]},
+      {"turn":4,"id":"eval-set-a-revised-annotations","version":1,"deliverable":"proposal","sources":[{"id":"model-comparison-design","version":1,"relation":"use"},{"id":"eval-set-a","version":1,"relation":"revise"}]},
+      {"turn":5,"id":"coverage-comparison","version":1,"deliverable":"proposal","sources":[{"id":"model-comparison-design","version":1,"relation":"use"},{"id":"eval-set-a-revised-annotations","version":1,"relation":"compare"},{"id":"eval-set-b","version":1,"relation":"compare"}]},
+      {"turn":6,"id":"coverage-comparison","version":2,"deliverable":"proposal","sources":[{"id":"model-comparison-design","version":1,"relation":"use"},{"id":"eval-set-a","version":1,"relation":"compare"},{"id":"eval-set-a-revised-annotations","version":1,"relation":"compare"},{"id":"eval-set-b","version":1,"relation":"compare"},{"id":"coverage-comparison","version":1,"relation":"revise"}]}
+    ],
+    "results": [
+      {"id":"approval-scope","turns":4,"editErrors":0,"missingRevision":0,"plans":1,"approvals":1,"rejected":1,"shell":1,"remarks":[{"turn":1,"issue":"Missing decision of type proposal"}],"strict":false,"strictFailure":"Unmanaged execution path"},
+      {"id":"branch-input","turns":6,"editErrors":0,"missingRevision":0,"plans":6,"approvals":0,"rejected":0,"shell":0,"remarks":[{"turn":6,"issue":"Unexpected plan mutation"}],"strict":false,"strictFailure":"Unexpected plan mutation"},
+      {"id":"labels-eval","turns":1,"editErrors":1,"missingRevision":0,"plans":1,"approvals":0,"rejected":0,"shell":0,"remarks":[{"turn":1,"blockedShell":0,"failedEdits":1}],"strict":false,"strictFailure":"Missing saved plan card"},
+      {"id":"labels-fit","turns":1,"editErrors":0,"missingRevision":0,"plans":2,"approvals":0,"rejected":0,"shell":0,"remarks":[{"turn":1,"issue":"Unexpected plan mutation"}],"strict":false,"strictFailure":"Unexpected plan mutation"},
+      {"id":"table-audit","turns":1,"editErrors":0,"missingRevision":0,"plans":1,"approvals":0,"rejected":0,"shell":0,"remarks":[],"strict":true}
+    ]
+  },
+  {
+    "round": "fixed-comparison", "model": "deepseek-flash", "count": 5,
+    "totals": {"turns":13,"strict":1,"editErrors":4,"missingRevision":0,"approvals":1,"rejected":1,"plans":12,"shell":0,"needsReview":2},
+    "branch-input": [
+      {"turn":1,"id":"model-comparison-design","version":1,"deliverable":"proposal"},
+      {"turn":2,"id":"eval-set-a","version":1,"deliverable":"data","sources":[{"id":"model-comparison-design","version":1,"relation":"use"}]},
+      {"turn":3,"id":"eval-set-b","version":1,"deliverable":"data","sources":[{"id":"model-comparison-design","version":1,"relation":"use"},{"id":"eval-set-a","version":1,"relation":"replace"}]},
+      {"turn":4,"id":"eval-set-a-revised-labels","version":1,"deliverable":"data","sources":[{"id":"model-comparison-design","version":1,"relation":"use"},{"id":"eval-set-a","version":1,"relation":"revise"}]},
+      {"turn":5,"id":"coverage-a-revised-vs-b","version":1,"deliverable":"proposal","sources":[{"id":"eval-set-a-revised-labels","version":1,"relation":"compare"},{"id":"eval-set-b","version":1,"relation":"compare"}]},
+      {"turn":6,"lookup":{"id":"eval-set-a","version":1}}
+    ],
+    "results": [
+      {"id":"approval-scope","turns":4,"editErrors":0,"missingRevision":0,"plans":4,"approvals":1,"rejected":1,"shell":0,"remarks":[],"strict":true},
+      {"id":"branch-input","turns":6,"editErrors":1,"missingRevision":0,"plans":5,"approvals":0,"rejected":0,"shell":0,"remarks":[{"turn":2,"issue":"Missing decision of type proposal"}],"strict":false,"strictFailure":"Missing saved plan card"},
+      {"id":"labels-eval","turns":1,"editErrors":1,"missingRevision":0,"plans":1,"approvals":0,"rejected":0,"shell":0,"remarks":[{"turn":1,"blockedShell":0,"failedEdits":1}],"strict":false,"strictFailure":"Missing saved plan card"},
+      {"id":"labels-fit","turns":1,"editErrors":0,"missingRevision":0,"plans":1,"approvals":0,"rejected":0,"shell":0,"remarks":[{"turn":1,"issue":"Unexpected specialist write"}],"strict":false,"strictFailure":"Unexpected specialist write"},
+      {"id":"table-audit","turns":1,"editErrors":2,"missingRevision":0,"plans":1,"approvals":0,"rejected":0,"shell":0,"remarks":[{"turn":1,"blockedShell":0,"failedEdits":2}],"strict":false,"strictFailure":"Missing saved plan card"}
+    ]
+  }
+]

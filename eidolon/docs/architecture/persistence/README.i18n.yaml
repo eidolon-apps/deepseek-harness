@@ -2,48 +2,33 @@
 # section, a hash of its English and Chinese blocks outside code blocks and generated regions.
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write eidolon/docs/architecture/persistence/README.md
-/sqlite-storage-and-versioning-for-playground:
-  en: 78120b2a398d41f6
-  zh: 93bb58e6dbc9664a
-/sqlite-storage-and-versioning-for-playground/summary:
-  en: 35a31f1576d51a3c
-  zh: f6129e7cd8292f3b
-/sqlite-storage-and-versioning-for-playground/table-of-contents:
-  en: 1699a8fad34e4890
-  zh: c727f7e0a8b1b4ba
-/sqlite-storage-and-versioning-for-playground/identities-and-authoritative-records:
-  en: a8010cde95e33cc4
-  zh: 5860b1033148d98f
-/sqlite-storage-and-versioning-for-playground/connecting-native-dsh-sqlite:
-  en: 4c97fe5847c04af8
-  zh: eacdba2bd80df823
-/sqlite-storage-and-versioning-for-playground/business-objects-and-versions:
-  en: 6ddf87062e3cffd5
-  zh: 64144756fd5f44b7
-/sqlite-storage-and-versioning-for-playground/manually-saved-session-proposals:
-  en: 3125e84963d237d9
-  zh: b140ab25c148b58a
-/sqlite-storage-and-versioning-for-playground/separating-layout-and-business-data:
-  en: 8314c38411eef9fe
-  zh: 88ed13effb554587
-/sqlite-storage-and-versioning-for-playground/publishing-one-decision:
-  en: 12041832a6831500
-  zh: 22510002fa8ef570
-/sqlite-storage-and-versioning-for-playground/publishing-one-decision/links-and-derived-indexes:
-  en: 21939dbad616f82f
-  zh: 9473fde78133768b
-/sqlite-storage-and-versioning-for-playground/run-recovery-and-storage-size:
-  en: 15ccded6650c942f
-  zh: 0bdd6b6a25083db9
-/sqlite-storage-and-versioning-for-playground/concurrency-and-interruption:
-  en: 083cc240dcfa1e50
-  zh: 6fde6b1a9dae38b6
-/sqlite-storage-and-versioning-for-playground/access-and-execution:
-  en: 045a078303c35ab4
-  zh: 3ee6340356a44ef0
-/sqlite-storage-and-versioning-for-playground/c1-compatibility-and-import:
-  en: f9a3d3a4c9883810
-  zh: 363643e29ac58ba7
-/sqlite-storage-and-versioning-for-playground/delivery-and-verification:
-  en: 5762c43aae469aa4
-  zh: cdf79f509b934198
+/playground-storage-and-recovery:
+  en: 5cb21866de61367a
+  zh: 3ac6c9c539f4e116
+/playground-storage-and-recovery/identity-and-access:
+  en: a091be194a5960a0
+  zh: ee567e7ae82066e2
+/playground-storage-and-recovery/native-sqlite:
+  en: 13e2452005b1a885
+  zh: 590728e3da5f32cb
+/playground-storage-and-recovery/publishing-a-decision:
+  en: 51f0f8690464174a
+  zh: bf5050f14eb3372c
+/playground-storage-and-recovery/publishing-a-decision/decision-history-and-actual-inputs:
+  en: ce9701d14d8e47b7
+  zh: 8efc991922668461
+/playground-storage-and-recovery/publishing-a-decision/durability-and-scale:
+  en: 69e7c66409727524
+  zh: b8fbfc0c678a009b
+/playground-storage-and-recovery/proposals-and-layout:
+  en: 1b424ca2c0b6f04b
+  zh: f92c24d2077d5159
+/playground-storage-and-recovery/recovery:
+  en: 40187ab31cf1ef5d
+  zh: 6423808414aa0c31
+/playground-storage-and-recovery/cross-session-reads:
+  en: c81fa8ae12a79e96
+  zh: f2de86a9a9fb608b
+/playground-storage-and-recovery/verification:
+  en: 19cb70cff4ace144
+  zh: 6ef6b1e8bb8222be

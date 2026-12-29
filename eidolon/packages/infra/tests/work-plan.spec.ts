@@ -1,9 +1,12 @@
+import { brandString } from '@deepseek-ai/dsh-brand'
+import type { SessionId } from '@deepseek-ai/dsh-session/types'
 /** Keyless Session replay for proposals, scoped approvals and independent remote reports. */
 
 import { randomUUID } from 'node:crypto'
 import { cpSync, existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { SessionEventMap } from '@deepseek-ai/dsh-session/types'
@@ -11,13 +14,12 @@ import Tools, { type ToolExecution } from '@deepseek-ai/dsh-tools'
 import { NativeToolRegistry } from '@deepseek-ai/dsh-tools/pipeline'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { EidolonInfra } from '../src/service.ts'
-import { describeProject } from '../src/train/context.ts'
+import { reusableAssets } from '../src/train/assets.ts'
 import { writeBrief } from '../src/train/operations.ts'
-import { Project } from '../src/train/record.ts'
+import { TrainingRecord } from '../src/train/record.ts'
 import { Reports } from '../src/train/reports.ts'
 import { registerWorkTools } from '../src/train/work-tools.ts'
-import { projectReference } from '../src/shared/project-target.ts'
-import { projectHost } from './project-host.ts'
+import { openRecord, playgroundHost } from './playground-host.ts'
 import { Jobs } from './support/jobs.ts'
 
 const task = {
@@ -42,7 +44,7 @@ let root: string
 beforeEach(() => {
   ctx = new Context()
   root = realpathSync.native(mkdtempSync(join(tmpdir(), 'eidolon-plan-')))
-  folder = join(root, 'project')
+  folder = join(root, 'record')
   mkdirSync(join(folder, 'internal'), { recursive: true })
   writeFileSync(join(folder, 'internal/a.csv'), source)
   writeFileSync(join(folder, 'b.jsonl'), '{"request":"private-content","reference":"ok","prediction":"ok"}\n')
@@ -51,6 +53,8 @@ afterEach(async () => {
   await ctx.fiber.dispose()
   rmSync(root, { recursive: true, force: true })
 })
+
+let current: () => TrainingRecord
 
 async function host(maxReportBytes = 4096) {
   const jobs = new Jobs()
@@ -88,12 +92,18 @@ async function host(maxReportBytes = 4096) {
       return { exitCode: null, stderr: 'private-aborted' }
     }
     await control.beforeReceipt
-    const report = order.current ? { ...scores, correct: 1, wrong: 1, compared: 2 } : scores
+    const report = order.current ? { ...scores, correct: 1, wrong: 1, compared: 2 } : { ...scores }
     if (control.mismatch === 'counts') report.rows = 100
     if (control.mismatch === 'reload') report.reloaded = false
+    const partial = control.mismatch === 'partial'
+    const experiment = {
+      files: [{ path: 'metrics.json', bytes: 19, digest: 'a'.repeat(64) },
+        ...partial ? [] : [{ path: control.mismatch === 'extra' ? 'secret' : 'model.bin', bytes: 2, digest: 'b'.repeat(64) }]],
+      missing: partial ? ['model.bin'] : [], metrics: [{ name: 'gain', value: 0.25 }], reloaded: control.mismatch !== 'reload',
+    }
     const result = {
       run: order.run, local: control.mismatch === 'binding' ? 'stale' : order.local, seconds: 3,
-      ...control.unreadable ? { error: 'invalid-data', detail: 'private-error' } : { report },
+      ...control.unreadable ? { error: 'invalid-data', detail: 'private-error' } : order.kind === 'experiment' ? { experiment } : { report },
     }
     writeFileSync(file('.result.json'), JSON.stringify(result))
     release()
@@ -102,17 +112,23 @@ async function host(maxReportBytes = 4096) {
   }
   const settings = {
     home: join(root, 'private-orders'), maxReportBytes, maxViewBytes: 64 * 1024, reportSeconds: 300, cpuCores: 1, cpuMemoryMiB: 1024,
+    maxExperimentGpus: 1, gpuCores: 2, gpuMemoryMiB: 4096,
   }
   const reports = new Reports({ python, available: () => control.available }, jobs, settings)
   const logs: SessionEventMap['tool/result'][] = []
+  const { registry, workspaceId, store } = await playgroundHost(ctx, root)
+  const sessionId = brandString<SessionId>('test')
+  registry.owners.set(sessionId, workspaceId)
+  ctx.provide('workingDirectory', { get: () => folder, host: () => undefined })
   const session = {
+    id: sessionId, header: {}, deriveMessages: () => [],
     append(type: string, event: SessionEventMap['tool/result']) {
       if (type === 'tool/result') logs.push(event)
       return { seq: logs.length }
     },
   }
   const agent = Object.assign({} as Agent, { id: 'test', ctx, session })
-  const ask = vi.fn(async () => 'allowed-once')
+  const ask = vi.fn(async (_card: { reason: string }) => 'allowed-once')
   ctx.provide('approval', { request: ask })
   ctx.provide('systemPrompt', { tools: () => {} })
   await ctx.plugin(Tools).await()
@@ -120,30 +136,416 @@ async function host(maxReportBytes = 4096) {
   registerWorkTools(ctx, reports, () => folder)
   const call = async (name: string, args: object) => {
     const result = await ctx.tools.execute({
-      agent, calls: [{ type: 'tool-call', id: name as ToolExecution['callId'], name, arguments: JSON.stringify(args) }],
+      agent, calls: [{ type: 'tool-call', id: randomUUID() as ToolExecution['callId'], name, arguments: JSON.stringify(args) }],
       signal: new AbortController().signal, log: { turn: 1, step: logs.length },
     })
     return result.results[0]!.result
   }
   const plan = (args: object = {}) => call('train_plan', args)
+  const nextStep = async (facts: object) => {
+    expect((await plan({ advise: facts })).isError).toBeFalsy()
+    const { message, meta } = logs.at(-1)!
+    expect(meta).toBeNull()
+    const part = message.content[0]!
+    if (part.type !== 'text') throw new Error('Expected an advice result')
+    return JSON.parse(part.text)
+  }
   const report = (args: object = start) => call('train_report', args)
-  const project = () => Project.read(folder)!
-  const item = (id: string, version = 1) => reports.summary(project())!.items.find(value => value.id === id && value.version === version)
-  const orderPath = () => join(settings.home, project().id, item('policy')!.run + '.json')
-  return { agent, session, ask, control, commands, jobs, logs, plan, report, project, item, orderPath }
+  const record = () => openRecord(store, workspaceId, sessionId, folder)
+  current = record
+  const item = (id: string, version = 1) => reports.summary(record())!.items.find(value => value.id === id && value.version === version)
+  const orderPath = () => join(settings.home, record().id, item('policy')!.run + '.json')
+  return { store, sessionId, registry, agent, session, ask, control, commands, jobs, logs, plan, nextStep, report, record, item, orderPath }
 }
 
+const experiment = {
+  id: 'policy', title: 'Compare variants', question: 'Which change helps?', deliverable: 'experiment',
+  files: ['main.py', 'src/model.py'], experiment: { entry: 'main.py', seconds: 45, gpus: 1, outputs: ['metrics.json', 'model.bin'], packages: ['example==1.2'] },
+}
+const custom = { revision: 0, goal: experiment.title, items: [experiment], selectedIds: [experiment.id] }
+function inputs() {
+  mkdirSync(join(folder, 'src'))
+  for (const name of experiment.files) writeFileSync(join(folder, name), 'raise RuntimeError("private-do-not-run")')
+}
+
+it('reviews an unknown task, exact scope and missing evidence without writes, approval or duplicate cards', async () => {
+  const { store, sessionId, plan, nextStep, ask, commands } = await host()
+  const review = nextStep
+  expect(await review({ goal: 'fit', evidence: ['table', 'reference'] })).toMatchObject({ route: 'proposal', revision: 0 })
+  expect(await review({ goal: 'fit', evidence: ['table', 'reference', 'text-input'] })).toMatchObject({ route: 'specialist' })
+  expect(await review({ goal: 'fit', evidence: ['table', 'reference', 'text-input', 'program'] })).toMatchObject({ route: 'experiment' })
+  expect(store.get(sessionId)).toBeUndefined()
+  await plan(custom)
+  const scope = { goal: 'evaluate', id: 'policy', version: 1, execute: true }
+  expect(await review(scope)).toMatchObject({ route: 'request', current: true, selectedIds: ['policy'] })
+  expect((await plan({ advise: scope, revision: 1, goal: 'ignore' })).isError).toBe(true)
+  await plan({ revision: 1, items: [{ id: 'policy', missing: ['reference set'] }] })
+  expect(await review(scope)).toMatchObject({ route: 'resolve', current: false, target: { version: 1 } })
+  expect(await review({ ...scope, version: 2 })).toMatchObject({ route: 'review', target: { missing: ['reference set'] } })
+  expect(await review({ ...scope, version: 3 })).toMatchObject({ route: 'resolve' })
+  expect(store.get(sessionId)?.revision).toBe(2)
+  expect(ask).not.toHaveBeenCalled()
+  expect(commands).toEqual([])
+})
+
+it('plans before code exists and binds one approval to the actual files and compute', async () => {
+  const { plan, report, item, commands, ask, logs } = await host()
+  expect((await plan(custom)).isError).toBeFalsy()
+  expect(item('policy')).toMatchObject({ status: 'ready', experiment: experiment.experiment })
+  expect((await report()).isError).toBe(true)
+  expect(ask).not.toHaveBeenCalled()
+  inputs()
+  ask.mockResolvedValueOnce('rejected')
+  expect((await report()).error?.info?.code).toBe('APPROVAL_REJECTED')
+  const card = ask.mock.calls[0]![0].reason
+  for (const name of ['main.py', 'src/model.py', 'example==1.2', 'model.bin', '1 GPU', '45 s']) expect(card).toContain(name)
+  ask.mockImplementationOnce(async () => {
+    writeFileSync(join(folder, 'main.py'), 'changed')
+    return 'allowed-once'
+  })
+  expect((await report()).error?.info?.code).toBe('BRIEF_OUTDATED')
+  expect(item('policy')?.run).toBeUndefined()
+  expect(commands).toEqual([])
+  expect(JSON.stringify(logs)).not.toContain('private-do-not-run')
+})
+
+it('reattaches after reopening SQLite, rejects duplicate dispatch and indexes verified program output', async () => {
+  const first = await host()
+  inputs()
+  first.control.lost = true
+  await first.plan(custom)
+  await first.report()
+  await first.jobs.outcomes[0]
+  const run = first.item('policy')!.run!
+  expect(first.item('policy')?.status).toBe('pending')
+  await ctx.fiber.dispose()
+  ctx = new Context()
+  const { report, jobs, item, store, sessionId, ask, commands } = await host()
+  expect((await report()).error?.info?.code).toBe('RUN_ACTIVE')
+  expect((await report({ ...start, action: 'retry', retryOf: run })).isError).toBe(true)
+  expect((await report({ ...start, action: 'follow' })).isError).toBeFalsy()
+  expect(await jobs.outcomes[0]).toMatchObject({ status: 'completed' })
+  expect(item('policy')).toMatchObject({ run, status: 'done', result: { run, metrics: [{ name: 'gain', value: 0.25 }] } })
+  expect(reusableAssets(store.get(sessionId)!)).toMatchObject([{ run, summary: { type: 'experiment', files: 2, metrics: 1 } }])
+  expect(ask).not.toHaveBeenCalled()
+  expect([...first.commands, ...commands]).toEqual(['start', 'follow'])
+})
+
+it.each(['partial', 'stopped'])('keeps a %s attempt, accepts only an unchanged approved retry and pins both runs', async reason => {
+  const { report, plan, item, jobs, control, ask, store, sessionId } = await host()
+  inputs()
+  control.mismatch = reason
+  control.hold = reason === 'stopped'
+  await plan(custom)
+  await report()
+  if (control.hold) await report({ ...start, action: 'stop' })
+  await jobs.outcomes[0]
+  const previous = item('policy')!
+  expect(previous.status).toBe(reason === 'partial' ? 'failed' : 'stopped')
+  if (!control.hold) expect(previous.result?.missing).toEqual(['model.bin'])
+  expect(reusableAssets(store.get(sessionId)!)).toEqual([])
+  control.mismatch = ''
+  control.hold = false
+  const retry = { ...start, action: 'retry', retryOf: previous.run }
+  expect((await report({ ...retry, retryOf: 'wrong' })).isError).toBe(true)
+  const path = join(folder, 'main.py')
+  const prior = readFileSync(path)
+  writeFileSync(path, 'changed')
+  expect((await report(retry)).error?.info?.code).toBe('BRIEF_OUTDATED')
+  writeFileSync(path, prior)
+  expect(ask).toHaveBeenCalledOnce()
+  expect((await report(retry)).isError).toBeFalsy()
+  expect(await jobs.outcomes[1]).toMatchObject({ status: 'completed' })
+  expect(item('policy')).toMatchObject({ version: 1, status: 'done', attempts: [{ run: previous.run, status: previous.status }] })
+  expect(item('policy')?.run).not.toBe(previous.run)
+  expect(reusableAssets(store.get(sessionId)!)).toHaveLength(1)
+  expect(ask).toHaveBeenCalledTimes(2)
+})
+
+it('does not let a delayed stop for the first attempt cancel an authorized retry', async () => {
+  const { report, plan, item, jobs, control, commands } = await host()
+  inputs()
+  control.mismatch = 'partial'
+  await plan(custom)
+  await report()
+  await jobs.outcomes[0]
+  const retryOf = item('policy')!.run
+  control.hold = true
+  await report({ ...start, action: 'retry', retryOf })
+  const stop = { ...start, action: 'stop' }
+  expect((await report({ ...stop, run: retryOf })).error?.info?.code).toBe('BRIEF_OUTDATED')
+  expect((await report(stop)).error?.info?.code).toBe('BRIEF_OUTDATED')
+  const run = item('policy')!.run
+  expect((await report({ ...start, action: 'follow', run })).isError).toBeFalsy()
+  expect(commands).toEqual(['start', 'start'])
+  expect((await report({ ...stop, run })).isError).toBeFalsy()
+  expect(await jobs.outcomes[1]).toMatchObject({ status: 'killed' })
+  expect(commands).toEqual(['start', 'start', 'stop'])
+})
+
+it.each(['extra', 'reload', 'release', 'binding'])('withholds a custom receipt with invalid %s evidence', async mismatch => {
+  const { report, plan, item, jobs, control } = await host()
+  inputs()
+  control.mismatch = mismatch
+  await plan(custom)
+  await report()
+  await jobs.outcomes[0]
+  expect(item('policy')?.status).toBe('pending')
+  expect(item('policy')?.result).toBeUndefined()
+})
+
+it('rejects unsafe paths, ambiguous filenames, unpinned packages and resource overruns before asking', async () => {
+  const { plan, report, commands, ask } = await host()
+  inputs()
+  for (const edit of [{ outputs: ['../secret'] }, { outputs: ['a', 'a/b'] }, { packages: ['--extra-index-url'] }]) {
+    expect((await plan({ ...custom, items: [{ ...experiment, experiment: { ...experiment.experiment, ...edit } }] })).isError).toBe(true)
+  }
+  await plan({ ...custom, items: [{ ...experiment, experiment: { ...experiment.experiment, gpus: 2 } }] })
+  expect((await report()).error?.info?.code).toBe('BRIEF_INVALID')
+  expect(ask).not.toHaveBeenCalled()
+  expect(commands).toEqual([])
+})
+
+const design = (id: string, title: string, sources?: object[]) => ({
+  id, title, question: 'How will we compare the candidates?', deliverable: 'proposal', sources,
+})
+
+it.each([
+  { goal: 'prepare', evidence: ['table', 'table-audit'], expected: 'data' },
+  { goal: 'evaluate', evidence: ['table', 'reference', 'predictions', 'exact-match'], expected: 'baseline' },
+  { goal: 'evaluate', evidence: ['table', 'reference', 'predictions', 'exact-match', 'program'], expected: 'experiment' },
+])('follows advice for $expected from an initial question to one declined request', async ({ goal, evidence, expected }) => {
+  const { nextStep, plan, report, commands, ask, logs, item } = await host()
+  inputs()
+  const first = await nextStep({ goal: 'design' })
+  expect(first.route).toBe('proposal')
+  const protocol = design('protocol', 'Check the evidence')
+  await plan({ revision: first.revision, goal: 'Check service', items: [protocol] })
+  const choice = await nextStep({ goal, evidence, id: protocol.id, version: 1 })
+  const selected = [review, measured, experiment].find(row => row.deliverable === choice.route)!
+  expect(selected.deliverable).toBe(expected)
+  const sources = [{ id: choice.target.id, version: choice.target.version, role: 'protocol', relation: 'use' }]
+  const invalid = [{ ...sources[0], version: 2 }]
+  expect((await plan({ revision: choice.revision, items: [{ ...selected, sources: invalid }] })).isError).toBe(true)
+  expect((await plan({ revision: choice.revision, items: [{ ...selected, sources }], selectedIds: [selected.id] })).isError).toBeFalsy()
+  expect(item(selected.id)).toMatchObject({ sources, status: 'ready' })
+  const scope = { goal, id: selected.id, version: 1 }
+  expect((await nextStep(scope)).route).toBe('review')
+  expect(ask).not.toHaveBeenCalled()
+  const decision = await nextStep({ ...scope, execute: true })
+  expect(decision.route).toBe('request')
+  ask.mockResolvedValueOnce('rejected')
+  const { id, version } = decision.target
+  expect((await report({ id, version, action: 'start' })).error?.info?.code).toBe('APPROVAL_REJECTED')
+  expect(ask).toHaveBeenCalledTimes(1)
+  expect((await nextStep({ goal: 'status' })).route).toBe('resolve')
+  expect(logs.map(row => row.meta).filter(meta => meta != null)).toMatchObject([
+    { eidolonTraining: { plan: true, version: 1 } }, { eidolonTraining: { plan: true, version: 2 } },
+  ])
+  expect(item(selected.id)?.run).toBeUndefined()
+  expect(commands).toEqual([])
+})
+
+it('pins alternatives, revisions and comparisons before any site connection and after reopening SQLite', async () => {
+  const { plan, report, control, commands, ask, logs, item, record } = await host()
+  control.available = false
+  const origin = { id: 'study', version: 1, relation: 'use', role: 'protocol' }
+  const original = { id: 'sample', version: 1, role: 'input' }
+  const save = async (revision: number, ...items: object[]) => {
+    expect((await plan({ revision, goal: 'Evaluate two models', items })).error).toBeUndefined()
+  }
+  await save(0, design('study', 'Compare existing models'))
+  expect(logs[0]?.meta).toMatchObject({ eidolonTraining: { version: 1, plan: true }, eidolonArtifacts: { kinds: ['plan'] } })
+  expect(item('study')).toMatchObject({ status: 'proposed', selected: false, missing: [], files: [] })
+  await save(1, design('sample', 'A', [origin]))
+  await save(2, design('other', 'B', [origin, { ...original, relation: 'replace' }]))
+  await save(3, design('sample', 'A corrected', [{ ...original, relation: 'revise' }]))
+  await save(4, design('parallel', 'Another correction', [{ ...original, relation: 'revise' }]))
+  const sources = [{ ...original, version: 2, relation: 'compare' }, { ...original, id: 'other', relation: 'compare' }]
+  await save(5, design('decision', 'Compare input coverage', sources))
+  await save(6, { id: 'sample', title: 'A updated again' })
+  expect(item('decision')).toMatchObject({ version: 1, sources })
+  expect(record().brief).toBeUndefined()
+  expect((await report({ ...start, id: 'study' })).error?.info).toEqual({ name: 'TrainingError', code: 'BRIEF_NOT_READY' })
+  expect(commands).toEqual([])
+  expect(ask).not.toHaveBeenCalled()
+  await ctx.fiber.dispose()
+  ctx = new Context()
+  const reopened = await host()
+  reopened.control.available = false
+  expect(reopened.item('decision')).toMatchObject({ version: 1, sources })
+  expect(reopened.item('other')?.sources?.[1]).toMatchObject({ ...original, relation: 'replace' })
+  expect(reopened.item('parallel')?.sources?.[0]).toMatchObject({ ...original, relation: 'revise' })
+  const list = await reopened.plan()
+  expect(list.content).toEqual([{ type: 'text', text: expect.stringContaining('"earlier":[{"id":"sample","version":2,"title":"A corrected"},{"id":"sample","version":1,"title":"A"}]') }])
+  const read = await reopened.plan({ lookup: { id: 'sample', version: 1 } })
+  expect(read.content).toEqual([{ type: 'text', text: expect.stringContaining('"title":"A"') }])
+  expect(reopened.record().work.revision).toBe(7)
+  expect(reopened.commands).toEqual([])
+})
+
+it('keeps the compared versions fixed across role edits, historical review and a separately requested comparison', async () => {
+  const { plan, item, record } = await host()
+  await plan({ revision: 0, goal: 'Review', items: [design('one', 'One'), design('two', 'Two'), design('three', 'Three')] })
+  const compared = (id: string) => ({ id, version: 1, relation: 'compare', role: 'alternative' })
+  const pair = [compared('one'), compared('two')]
+  await plan({ revision: 1, items: [design('pair', 'Pair', pair)] })
+  const expanded = [...pair, compared('three')]
+  for (const sources of [[], expanded, [compared('one'), compared('three')]]) {
+    const rejected = await plan({ revision: 2, items: [{ id: 'pair', sources }] })
+    expect(rejected.content).toEqual([{ type: 'text', text: expect.stringContaining('lookup') }])
+  }
+  expect((await plan({ lookup: { id: 'three', version: 1 } })).isError).toBeFalsy()
+  expect(record().work.revision).toBe(2)
+  const sources = [{ ...compared('two'), role: 'control' }, compared('one')]
+  expect((await plan({ revision: 2, items: [{ id: 'pair', sources }, design('all', 'All', expanded)] })).isError).toBeFalsy()
+  expect(item('pair', 2)?.sources).toEqual(sources)
+  expect(item('all')?.sources).toEqual(expanded)
+})
+
+it('keeps choices separate from shared designs and asks for an exact source on a change of method or input', async () => {
+  const { plan, item, record } = await host()
+  await plan({ revision: 0, goal: 'Compare', items: [{ ...design('study', 'Protocol'), method: 'pairwise' }] })
+  for (const fields of [{ method: 'grouped' }, { model: 'candidate' }, { files: ['alternative.csv'] }]) {
+    const result = await plan({ revision: 1, items: [{ id: 'study', ...fields }] })
+    expect(result.content).toEqual([{ type: 'text', text: expect.stringContaining('study@1') }])
+  }
+  expect(record().work.revision).toBe(1)
+  const source = { id: 'study', version: 1, role: 'protocol', relation: 'revise' }
+  const edit = { id: 'study', method: 'grouped', sources: [source] }
+  expect((await plan({ revision: 1, items: [edit] })).isError).toBeFalsy()
+  expect(item('study', 2)).toMatchObject({ method: 'grouped', sources: [source] })
+  expect((await plan({ revision: 2, items: [{ ...edit, method: 'new' }] })).isError).toBe(true)
+  expect(item('study')?.method).toBe('pairwise')
+})
+
+it('records proposed materials without reading them, granting access or inheriting files into an executable', async () => {
+  const { plan, report, item, ask, record, commands } = await host()
+  const choice = { ...design('choice', 'Potential input'), files: ['pending/unavailable.csv', 'check.py'] }
+  const goal = 'Check evidence'
+  const missingRevision = await plan({ goal, items: [choice] })
+  expect(missingRevision.content).toEqual([{ type: 'text', text: expect.stringContaining('Every edit requires revision') }])
+  expect(record().work.revision).toBe(0)
+  expect((await plan({ revision: 0, goal, items: [choice] })).isError).toBeFalsy()
+  expect(item('choice')).toMatchObject({ files: ['unavailable.csv', 'check.py'], status: 'proposed', selected: false })
+  expect((await report({ ...start, id: 'choice' })).error?.info?.code).toBe('BRIEF_NOT_READY')
+  const sources = [{ id: 'choice', version: 1, relation: 'use', role: 'input' }]
+  const invalid = await plan({ revision: 1, items: [{ ...review, unit: undefined }] })
+  expect(invalid.content).toEqual([{ type: 'text', text: expect.stringContaining('add unit') }])
+  expect((await plan({ ...custom, revision: 1, goal, items: [{ ...experiment, sources }] })).isError).toBeFalsy()
+  expect(item('policy')?.files).toEqual(['main.py', 'model.py'])
+  expect(ask).not.toHaveBeenCalled()
+  expect(commands).toEqual([])
+})
+
+it('refuses unpublished sources, ambiguous changes and execution through proposal selection', async () => {
+  const { plan, record, ask, commands } = await host()
+  await plan({ revision: 0, goal: 'Reproduce a paper', items: [design('study', 'Study')] })
+  const source = { id: 'study', version: 1, role: 'input', relation: 'compare' }
+  const proposal = design('other', 'Alternative')
+  for (const edit of [
+    { selectedIds: ['study'] },
+    { items: [{ ...task, dependsOn: ['study'] }] },
+    { items: [{ ...task, id: 'study' }] },
+    { items: [{ ...task, unit: undefined }] },
+    { items: [{ ...proposal, files: ['../b.jsonl'] }] },
+    { items: [{ ...proposal, input: ['request'] }] },
+    { items: [{ ...proposal, sources: [source] }] },
+    { items: [{ id: 'study', sources: [{ ...source, relation: 'replace' }] }] },
+    { items: [{ ...proposal, sources: [source, { ...source, role: 'control' }] }] },
+    { items: [{ ...proposal, sources: [{ ...source, relation: 'replace' }, { ...source, role: 'actual', relation: 'use' }] }] },
+    { items: [{ id: 'study', title: 'Changed' }, { ...proposal, sources: [{ ...source, relation: 'use', version: 2 }] }] },
+    { items: [{ ...proposal, sources: [{ ...source, relation: 'use', id: 'unknown' }] }] },
+    { lookup: { id: 'study', version: 1 }, items: [proposal] },
+  ]) {
+    expect((await plan({ revision: 1, ...edit })).error?.info, JSON.stringify(edit)).toEqual({ name: 'TrainingError', code: 'BRIEF_INVALID' })
+  }
+  expect(record().work.revision).toBe(1)
+  expect(ask).not.toHaveBeenCalled()
+  expect(commands).toEqual([])
+})
+
+it('serializes competing plan edits and rejects copying a reference into a Session without its source', async () => {
+  const { store, plan, sessionId } = await host()
+  await plan({ revision: 0, goal: 'Check a forecast', items: [design('study', 'Validation design')] })
+  const initial = store.get(sessionId)!
+  const decision = initial.entries[0]!
+  if (decision.kind !== 'plan') throw new Error('Missing design')
+  const item = decision.items[0]!
+  const child = {
+    ...item, id: brandString<typeof item.id>('future'), title: 'Holdout window',
+    sources: [{ id: item.id, version: 1, role: 'protocol', relation: 'use' as const }],
+  }
+  const publish = (operationId: string, title: string) => store.publish({
+    workspaceId: initial.workspaceId, sessionId, operationId, revision: 1, checkAccess: () => {},
+    entries: [{ ...decision, revision: 2, items: [{ ...child, title }] }],
+  })
+  const operationId = randomUUID()
+  const active = publish(operationId, 'Next week')
+  const retry = publish(operationId, 'Next week')
+  const other = publish(randomUUID(), 'Next month')
+  await expect(other).rejects.toMatchObject({ code: 'PLAYGROUND_CONFLICT' })
+  expect((await retry).commitId).toEqual((await active).commitId)
+  await expect(publish(operationId, 'Different')).rejects.toMatchObject({ code: 'PLAYGROUND_CONFLICT' })
+  const foreign = brandString<SessionId>('unrelated')
+  await expect(store.publish({
+    workspaceId: initial.workspaceId, sessionId: foreign, operationId: randomUUID(), revision: 0, checkAccess: () => {},
+    entries: [{ ...decision, items: [child] }],
+  })).rejects.toMatchObject({ code: 'PLAYGROUND_DAMAGED' })
+  expect(store.get(foreign)).toBeUndefined()
+  expect(store.get(sessionId)?.revision).toBe(2)
+})
+
+it.each([1, 2, 3])('reads domain v%d before upgrading its stamp on the first write', async original => {
+  const first = await host()
+  await first.plan({ revision: 0, goal: 'Check scope', items: [task] })
+  await ctx.fiber.dispose()
+  const file = join(root, 'playgrounds.sqlite')
+  const db = new DatabaseSync(file)
+  try {
+    db.prepare("UPDATE units SET version = ? WHERE name = 'eidolon_playgrounds'").run(original)
+    const version = () => db.prepare("SELECT version FROM units WHERE name = 'eidolon_playgrounds'").get()?.version
+    ctx = new Context()
+    const next = await host()
+    expect(next.item('scope')?.criteria).toEqual(task.criteria)
+    expect(version()).toBe(original)
+    expect((await next.plan({ revision: 1, items: [{ ...design('research', 'Run design'), files: ['inputs/example.csv'] }] })).error).toBeUndefined()
+    expect(version()).toBe(4)
+    expect(next.item('research')?.files).toEqual(['example.csv'])
+    expect(next.item('scope')?.criteria).toEqual(task.criteria)
+  } finally {
+    db.close()
+  }
+})
+
+it('accepts a complete written standard in one edit and explains rejected fields before creating a revision', async () => {
+  const { plan, report, item, commands, ask, record } = await host()
+  const edit = (criteria: string) => plan({ revision: 0, goal: 'Review music comments', selectedIds: ['scope'], items: [{ ...task, criteria }] })
+  for (const invalid of ['Hidden\u200btext', 'Embedded\u0000control', 'x'.repeat(4001)]) {
+    const failed = await edit(invalid)
+    expect(failed.error?.info).toEqual({ name: 'TrainingError', code: 'BRIEF_INVALID' })
+    expect(JSON.stringify(failed.content)).toContain('items.0.criteria')
+  }
+  const criteria = 'Flag invitations to pay for links.\r\nKeep song recommendations.\n\nRefer ambiguous posts for review.'
+  expect((await edit(criteria)).error).toBeUndefined()
+  await report({ ...start, id: 'scope' })
+  expect(record().work.revision).toBe(1)
+  expect(item('scope')).toMatchObject({ criteria, status: 'done' })
+  expect(commands).toHaveLength(0)
+  expect(ask).not.toHaveBeenCalled()
+})
+
 it('delivers a standard from words and a model reference without accessing files or Infra', async () => {
-  const { ask, control, commands, logs, plan, report, project } = await host()
+  const { ask, control, commands, logs, plan, report, record } = await host()
   control.available = false
   await plan()
   expect(existsSync(join(folder, '.eidolon'))).toBe(false)
   await plan({ goal: 'Which events count?', revision: 0, items: [task] })
-  expect(logs.at(-1)?.meta).toEqual({ eidolonTraining: { projectId: project().viewId, version: 1, plan: true } })
+  expect(logs.at(-1)?.meta).toMatchObject({ eidolonTraining: { ownerId: record().sessionId, version: 1, plan: true } })
   expect((await report({ ...start, id: 'scope' })).error?.info).toEqual({ name: 'TrainingError', code: 'BRIEF_NOT_READY' })
   await plan({ revision: 1, selectedIds: ['scope'] })
   await report({ ...start, id: 'scope' })
-  expect(logs.at(-1)?.meta).toEqual({ eidolonTraining: { projectId: project().viewId, version: 1, itemId: 'scope' } })
+  expect(logs.at(-1)?.meta).toMatchObject({ eidolonTraining: { ownerId: record().sessionId, version: 1, itemId: 'scope' } })
   expect(logs.at(-1)?.message.content).toMatchInlineSnapshot(`
     [
       {
@@ -152,14 +554,13 @@ it('delivers a standard from words and a model reference without accessing files
       },
     ]
   `)
-  expect(describeProject(project())).toMatchInlineSnapshot(`"Work plan revision 2 in this folder. Read the current scope before acting. No prior approval carries over."`)
   expect(ask).not.toHaveBeenCalled()
   expect(commands).toEqual([])
-  expect(project().brief).toBeUndefined()
+  expect(record().brief).toBeUndefined()
 })
 
 it('finishes selected work independently and retains the original reports when a prerequisite changes', async () => {
-  const { ask, commands, jobs, logs, plan, report, project, item, orderPath } = await host()
+  const { ask, commands, jobs, logs, plan, report, record, item, orderPath } = await host()
   const dependent = { ...task, id: 'answer', dependsOn: ['policy'] }
   await plan({ ...data, items: [measured, { ...review, missing: ['transfer log'] }, dependent], selectedIds: [...data.selectedIds, 'answer'] })
   expect((await report({ ...start, id: 'handoff' })).error?.info?.code).toBe('BRIEF_NOT_READY')
@@ -191,22 +592,22 @@ it('finishes selected work independently and retains the original reports when a
   expect(JSON.stringify(logs)).not.toContain('private-')
   expect(ask).toHaveBeenCalledTimes(2)
   expect(commands).toEqual(['start', 'start'])
-  expect(project().runs).toEqual([])
+  expect(record().runs).toEqual([])
 })
 
 it('rejects stale, cyclic, missing and path-escaping edits without changing the plan', async () => {
-  const { plan, project } = await host()
+  const { plan, record } = await host()
   await plan(data)
   for (const edit of [
     { revision: 0, selectedIds: [] }, { revision: 1, selectedIds: ['other'] },
     { revision: 1, items: [{ id: 'policy', dependsOn: ['handoff'] }, { id: 'handoff', dependsOn: ['policy'] }] },
-    ...['../file.csv', '/private/file.jsonl', '.eidolon/project.jsonl', 'dir/../file.csv'].map(file => ({ revision: 1, items: [{ id: 'policy', files: [file] }] })),
+    ...['../file.csv', '/private/file.jsonl', '.eidolon/record.jsonl', 'dir/../file.csv'].map(file => ({ revision: 1, items: [{ id: 'policy', files: [file] }] })),
   ]) expect((await plan(edit)).error?.info?.name).toBe('TrainingError')
-  expect(project().work.revision).toBe(1)
+  expect(record().work.revision).toBe(1)
 })
 
 it.each(['rejected', 'table', 'selection', 'folder', 'site', 'workspace', 'user', 'environment'] as const)('does not submit after a %s change at the card', async (change) => {
-  const { ask, control, commands, plan, report, project } = await host()
+  const { ask, control, commands, plan, report, record } = await host()
   await plan(data)
   ask.mockImplementationOnce(async () => {
     if (change === 'table') writeFileSync(join(folder, 'b.jsonl'), '{}')
@@ -224,7 +625,7 @@ it.each(['rejected', 'table', 'selection', 'folder', 'site', 'workspace', 'user'
   expect((await report()).error?.info?.code).toMatch(/APPROVAL_REJECTED|BRIEF_OUTDATED|BRIEF_NOT_READY/u)
   expect(ask).toHaveBeenCalledOnce()
   expect(commands).toEqual([])
-  expect(project().work.versions.every(entry => !entry.start)).toBe(true)
+  expect(record().work.versions.every(entry => !entry.start)).toBe(true)
 })
 
 it.each(['link', 'hardlink', 'script'])('keeps %s inputs out of remote orders', async (type) => {
@@ -241,13 +642,15 @@ it.each(['link', 'hardlink', 'script'])('keeps %s inputs out of remote orders', 
 const routing = { input: ['ticket'], answer: 'expected', current: 'route' }
 const projected = { ...measured, ...routing, files: ['copy.csv'] }
 
-function routingBrief(count = 100, input = routing.input) {
+async function routingBrief(count = 100, input = routing.input) {
   const rows = Array.from({ length: count }, (_, i) => `T${String(i)},policy,${String(i).padStart(6, '0')},yes,no`)
   writeFileSync(join(folder, 'routing.csv'), ['ticket,policy,retrieved,expected,route', ...rows].join('\n'))
-  writeBrief(folder, {
+  const record = current()
+  writeBrief(record, {
     ...routing, input, goal: 'Route tickets', data: 'routing.csv', split_by_time: 'retrieved',
     main: { metric: 'wrong' }, limits: [{ metric: 'wrong', max: 20, chosen_by: 'user' }],
   })
+  await record.commit()
 }
 
 it.each([
@@ -258,8 +661,10 @@ it.each([
   ['unselected reference in an export', { ...review, id: 'policy', files: ['copy.csv'] }, 'expected,ticket\nyes,T90'],
 ] as const)('keeps %s samples out of the report card and job', async (_name, item, content) => {
   const { plan, report, ask, commands, logs } = await host()
-  routingBrief()
-  writeBrief(folder, { minutes: 2 })
+  await routingBrief()
+  const record = current()
+  writeBrief(record, { minutes: 2 })
+  await record.commit()
   writeFileSync(join(folder, 'copy.csv'), content)
   await plan({ ...data, items: [item], selectedIds: ['policy'] })
   expect((await report()).error?.info?.code).toBe('DATA_UNREADABLE')
@@ -270,7 +675,7 @@ it.each([
 
 it('allows train-only rows and independent pairs with a shared input or reference, then rechecks after approval', async () => {
   const { plan, report, ask, commands } = await host()
-  routingBrief()
+  await routingBrief()
   const copy = join(folder, 'copy.csv')
   writeFileSync(copy, 'ticket,expected,route\nT2,yes,no\nnew,yes,no\nT90,no,no')
   await plan({ ...data, items: [projected], selectedIds: ['policy'] })
@@ -285,7 +690,7 @@ it('allows train-only rows and independent pairs with a shared input or referenc
 
 it('checks the full input tuple across reordered columns and report rows', async () => {
   const { plan, report, ask, commands } = await host(1024 * 1024)
-  routingBrief(10_000, ['ticket', 'policy'])
+  await routingBrief(10_000, ['ticket', 'policy'])
   const copy = join(folder, 'copy.csv')
   const rows = Array.from({ length: 10_000 }, (_, i) => `other,T${String(i)},yes,no`)
   const independent = ['policy,ticket,expected,route', ...rows].join('\n')
@@ -301,7 +706,7 @@ it('checks the full input tuple across reordered columns and report rows', async
 
 it('requires the missing original for matching fields without blocking an unrelated report', async () => {
   const { plan, report, ask, commands } = await host()
-  routingBrief()
+  await routingBrief()
   rmSync(join(folder, 'routing.csv'))
   writeFileSync(join(folder, 'copy.csv'), 'ticket,expected,route\nT90,yes,no')
   await plan({ ...data, items: [projected, { ...measured, id: 'other' }], selectedIds: ['policy', 'other'] })
@@ -407,123 +812,33 @@ it('isolates a terminal error and requires an explicit new version for another a
   expect(JSON.stringify(logs)).not.toContain('private-error')
 })
 
-it('rejects forged ambiguous project history before displaying or executing a report', async () => {
-  const { ask, commands, plan, report } = await host()
-  await plan(data)
-  const record = join(folder, '.eidolon', 'project.jsonl')
-  const entries = readFileSync(record, 'utf8').trimEnd().split('\n')
-  writeFileSync(record, [...entries, entries.at(-1), ''].join('\n'))
-  expect((await plan()).error?.info?.code).toBe('RECORD_DAMAGED')
-  expect((await report()).error?.info?.code).toBe('RECORD_DAMAGED')
-  expect(ask).not.toHaveBeenCalled()
-  expect(commands).toEqual([])
-})
 
-async function playground() {
-  const tools = await host()
-  const { store, registry, workspaceId } = await projectHost(ctx, root)
-  const sessionId = tools.agent.id
-  registry.owners.set(sessionId, workspaceId)
-  ctx.provide('workingDirectory', { get: () => folder, host: () => undefined })
-  const make = (name: string) => store.create({ sessionId, workspaceId, name, operationId: randomUUID() })
-  const a = await make('A')
-  const b = await make('B')
-  const prompt = { text: projectReference(a) }
-  Object.assign(tools.session, {
-    id: sessionId,
-    deriveMessages: () => [{ role: 'user', source: { kind: 'user' }, content: [{ type: 'text', text: prompt.text }] }],
-  })
-  const select = (project = a) => {
-    const current = store.get(project.projectId)!
-    prompt.text = projectReference(current)
-    return { projectId: current.projectId, projectRevision: current.revision }
-  }
-  return { ...tools, a, b, store, registry, sessionId, prompt, select }
-}
-
-it('requires the unique user-sent project and revision and retains immutable decisions without creating C1 files', async () => {
-  const { a, b, store, registry, sessionId, plan, logs, prompt, select } = await playground()
-  const target = select()
-  const denied = { name: 'TrainingError', code: 'BRIEF_OUTDATED' }
-  expect((await plan(data)).error?.info).toEqual(denied)
-  expect((await plan({ ...data, ...target, projectId: b.projectId })).error?.info).toEqual(denied)
-  prompt.text += ' ' + projectReference(b)
-  expect((await plan({ ...data, ...target })).error?.info).toEqual(denied)
-  prompt.text = 'please continue'
-  expect((await plan({ ...data, ...target })).error?.info).toEqual(denied)
-  select()
-  expect((await plan({ ...data, ...target })).error).toBeUndefined()
-  expect(logs.at(-1)?.meta).toEqual({
-    eidolonTraining: { projectId: a.projectId, version: 1, plan: true },
-    eidolonArtifacts: { format: 1, commitId: store.get(a.projectId)?.commitId, kinds: ['plan'] },
-  })
-  expect((await plan({ revision: 1, goal: 'Second', ...target })).error?.info).toEqual(denied)
-  const previous = store.get(a.projectId)!
-  expect((await plan({ revision: 1, goal: 'Second', ...select() })).error).toBeUndefined()
-  expect(store.get(a.projectId, previous.commitId)?.entries).toHaveLength(1)
-  expect(store.get(a.projectId)?.entries).toHaveLength(2)
-  expect(store.get(b.projectId)?.entries).toEqual([])
-  registry.archivedSessionIds.push(sessionId)
-  expect((await plan({ ...select() })).error?.info).toEqual(denied)
-  expect(existsSync(join(folder, '.eidolon'))).toBe(false)
-})
-
-it('delivers a single baseline from a new plan in the same turn without a training brief or split', async () => {
-  const { a, store, plan, report, select, prompt, session, jobs, commands, ask } = await playground()
-  ctx.provide('agents', { turnBoundaryOf: () => ({ openTurnStartSeq: 1 }) })
-  Object.assign(session, {
-    deriveMessages: () => [{ role: 'user', id: 'first', source: { kind: 'user' }, content: [{ type: 'text', text: prompt.text }] }],
-  })
-  prompt.text = 'Compare the recorded predictions.'
-  expect((await plan()).error?.info).toMatchObject({ code: 'BRIEF_OUTDATED' })
-  expect(store.get(a.projectId)?.entries).toEqual([])
-  expect(ask).not.toHaveBeenCalled()
-  const target = select()
-  expect((await plan(target)).error).toBeUndefined()
-  const baseline = {
-    ...measured, files: ['internal/a.csv'], unit: 'request', question: 'How often do predictions agree?',
-    criteria: 'Count matches and mismatches on retained requests.',
-  }
-  expect((await plan({ ...target, revision: 0, goal: 'Measure agreement', items: [baseline], selectedIds: [baseline.id] })).error).toBeUndefined()
-  expect((await report({ ...start, ...target })).error).toBeUndefined()
-  expect(await jobs.outcomes[0]).toMatchObject({ status: 'completed' })
-  expect(ask).toHaveBeenCalledOnce()
-  expect(commands).toEqual(['start'])
-  expect(store.get(a.projectId)?.entries.map(row => row.kind)).toEqual(['plan', 'report', 'report-end'])
-  expect((await plan({ revision: 1, goal: 'Second', ...target })).error?.info).toMatchObject({ code: 'BRIEF_OUTDATED' })
-})
-
-it('publishes the approved report order once and pins its receipt even after unlinking', async () => {
-  const { a, b, store, sessionId, plan, report, select, commands, jobs, control, ask } = await playground()
+it('delivers the receipt to the initiating Session after archival', async () => {
+  const { plan, report, commands, jobs, control, registry, store, sessionId } = await host()
   const gate = Promise.withResolvers<void>()
   control.beforeReceipt = gate.promise
-  expect((await plan({ ...data, ...select() })).error).toBeUndefined()
+  await plan(data)
   const published = vi.spyOn(store, 'publishReceipt')
-  const send = await report({ ...start, ...select() })
-  expect(send.error).toBeUndefined()
-  expect(ask).toHaveBeenCalledWith(expect.objectContaining({
-    reason: expect.stringContaining(`Workspace "Workspace" · Project "A" · ${a.projectId} · r2`),
-  }))
+  expect((await report()).error).toBeUndefined()
   expect(commands).toEqual(['start'])
-  await store.link({ projectId: a.projectId, revision: store.get(a.projectId)!.revision, sessionId, linked: false })
+  registry.archivedSessionIds.push(sessionId)
   gate.resolve()
   expect(await jobs.outcomes[0]).toMatchObject({ status: 'completed' })
   expect(published).toHaveBeenCalledOnce()
-  expect(store.get(a.projectId)?.entries.map(row => row.kind)).toEqual(['plan', 'report', 'report-end'])
-  expect(store.get(a.projectId)?.entries.at(-1)).toMatchObject({ releaseDigest: expect.stringMatching(/^[a-f0-9]{64}$/u) })
-  expect(store.get(b.projectId)?.entries).toEqual([])
+  expect(store.get(sessionId)?.entries.map(row => row.kind)).toEqual(['plan', 'report', 'report-end'])
+  expect(store.get(sessionId)?.entries.at(-1)).toMatchObject({ releaseDigest: expect.stringMatching(/^[a-f0-9]{64}$/u) })
   expect(existsSync(join(folder, '.eidolon'))).toBe(false)
 })
 
-it('revokes a pending confirmation when its Session is unlinked before dispatch', async () => {
-  const { a, store, sessionId, plan, report, select, commands, jobs, ask } = await playground()
-  await plan({ ...data, ...select() })
+it('revokes a pending confirmation when its Session is archived before dispatch', async () => {
+  const { store, sessionId, plan, report, registry, commands, jobs, ask } = await host()
+  await plan(data)
   ask.mockImplementationOnce(async () => {
-    await store.link({ projectId: a.projectId, revision: 2, sessionId, linked: false })
+    registry.archivedSessionIds.push(sessionId)
     return 'allowed-once'
   })
-  expect((await report({ ...start, ...select() })).error?.info).toEqual({ name: 'TrainingError', code: 'BRIEF_OUTDATED' })
+  expect((await report()).error?.info).toEqual({ name: 'TrainingError', code: 'BRIEF_OUTDATED' })
   expect(commands).toEqual([])
   expect(jobs.outcomes).toEqual([])
-  expect(store.get(a.projectId)?.entries).toHaveLength(1)
+  expect(store.get(sessionId)?.entries).toHaveLength(1)
 })

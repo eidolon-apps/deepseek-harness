@@ -9,7 +9,7 @@ import { afterAll, afterEach, expect, it, onTestFinished, vi } from 'vitest'
 import { BoardPanel } from '../src/client/BoardPanel.tsx'
 import { artifactAddress, canvasFor, registerCanvas } from '../src/client/canvas.ts'
 import { zh } from '../src/client/locales.ts'
-import type { PlaygroundProject } from '../src/shared/training.ts'
+import type { TrainingHead } from '../src/shared/training.ts'
 import type { clientModules } from './client-modules.ts'
 
 const page = vi.hoisted(() => ({ current: undefined as ReturnType<typeof clientModules> | undefined }))
@@ -24,12 +24,12 @@ afterAll(async () => { await page.current?.dispose() })
 afterEach(() => { vi.unstubAllGlobals() })
 
 const sessionId = 'main/1' as SessionId
-const project: PlaygroundProject = {
-  projectId: '00000000-0000-4000-8000-000000000001' as PlaygroundProject['projectId'],
-  title: 'Support', revision: 9, linkedSessionIds: [sessionId], archived: false,
+const record: TrainingHead = {
+  ownerId: sessionId,
+  title: '', revision: 0,
 }
 const ready = { ok: true, value: { state: 'ready', page: { entries: [] } } }
-const address = artifactAddress(sessionId, [project], 1, undefined, 7)
+const address = artifactAddress(sessionId, 1, undefined, 7)
 
 async function setup() {
   const browser = page.current?.document.defaultView
@@ -55,20 +55,60 @@ async function setup() {
   return { ctx, actions, artifacts, followBoard }
 }
 
+it('reports a disconnected, interrupted or denied read separately from a missing record', async () => {
+  const { actions } = await setup()
+  const container = document.createElement('div')
+  const root = createRoot(container)
+  const refreshTraining = vi.fn()
+  const render = (state: 'reconnecting' | 'disconnected' | 'unavailable' | 'forbidden') => {
+    const props = {
+      useInput: vi.fn(), useSession: vi.fn(),
+      ...actions, sessionId, directory: '/record', request: undefined, refreshTraining,
+      addAsset: vi.fn(), chooseAsset: vi.fn(), beginExploration: vi.fn(), t: (key: keyof typeof zh) => zh[key],
+      children: null, prepareDraft: vi.fn(), refresh: vi.fn(), detail: vi.fn(),
+      useResource: vi.fn().mockReturnValue({ status: 'live', value: { state }, failure: undefined }),
+    } as ComponentProps<typeof BoardPanel>
+    act(() => { root.render(<BoardPanel {...props} />) })
+  }
+  try {
+    for (const state of ['disconnected', 'reconnecting'] as const) {
+      render(state)
+      expect(container.querySelector('[role="status"]')?.textContent).toBe(zh[state])
+      expect(container.querySelector('button')).toBeNull()
+    }
+    render('unavailable')
+    expect(container.querySelector('[role="alert"]')?.textContent).toBe(zh.playgroundUnavailable)
+    act(() => { container.querySelector('button')!.click() })
+    expect(refreshTraining).toHaveBeenCalledOnce()
+    render('forbidden')
+    expect(container.querySelector('[role="alert"]')?.textContent).toBe(zh.forbidden)
+    expect(container.textContent).not.toContain(zh.canvasMissing)
+  } finally {
+    act(() => { root.unmount() })
+  }
+})
+
 it('retries a failed index from the visible button without restarting the board or queueing extra attempts', async () => {
   const { ctx, actions, artifacts, followBoard } = await setup()
   const pending = Promise.withResolvers<object>()
   artifacts.mockRejectedValueOnce(new Error('Disconnected')).mockReturnValueOnce(pending.promise)
-  const refreshProjects = vi.fn()
+  const refreshTraining = vi.fn()
   const container = document.createElement('div')
   const root = createRoot(container)
+  let draft = ''
+  let blank = true
+  let running = false
+  const attachmentIds: string[] = []
+  const occurrences: object[] = []
   const props = {
-    ...actions, sessionId, directory: '/project', refreshProjects, request: undefined,
+    useInput: vi.fn(select => select({ draft, attachmentIds, occurrences })),
+    useSession: vi.fn(select => select({ blank, running })),
+    ...actions, addAsset: vi.fn(), chooseAsset: vi.fn(), sessionId, directory: '/record', refreshTraining, request: undefined,
     t: (key: keyof typeof zh) => zh[key],
     useResource(key: string) {
       const source = ctx.resources.source(key)
       const snapshot = useSyncExternalStore(source.subscribe, source.getSnapshot)
-      if (key.startsWith('dsh-resource://eidolon-projects/')) return { status: 'live', value: { state: 'ready', workspaceId: 'w', projects: [project] } }
+      if (key.startsWith('dsh-resource://eidolon-playgrounds/')) return { status: 'live', value: { state: 'ready', head: record, canTrain: true } }
       return snapshot
     },
     detail: vi.fn(), refresh: vi.fn(), prepareDraft: vi.fn(), beginExploration: vi.fn(), children: null,
@@ -85,11 +125,45 @@ it('retries a failed index from the visible button without restarting the board 
     expect(container.textContent).toContain(zh.canvasFailure)
     await act(async () => { retry.click() })
     expect(container.textContent).toContain(zh.canvasEmpty)
+    expect(container.textContent).toContain(zh.explore)
+    expect(container.textContent).toContain(zh.canvasIntro)
+    const button = (label: string) => [...container.querySelectorAll('button')].find(row => row.textContent === label)!
+    await act(async () => { button(zh.reuse).click() })
+    expect(props.chooseAsset).toHaveBeenCalledOnce()
+    expect(props.prepareDraft).not.toHaveBeenCalled()
+    const check = (text: string) => {
+      act(() => { root.render(<BoardPanel {...props} />) })
+      expect(container.textContent).toContain(text)
+      expect(container.textContent).not.toContain('secret')
+      expect(props.prepareDraft).not.toHaveBeenCalled()
+    }
+    blank = false
+    check(zh.guideChat)
+    running = true
+    check(zh.guidePending)
+    running = false
+    draft = 'secret'
+    check(zh.guideDraft)
+    attachmentIds.push('file')
+    check(zh.guideFiles)
+    for (const kind of ['model', 'dataset']) {
+      const id = (kind === 'model' ? 'a' : 'b').repeat(64)
+      const clipboardText = '\n[eidolon-asset:' + id + ']\n{"kind":"' + kind + '"}\n{"private":"secret"}\n'
+      occurrences.push({ source: 'eidolon-asset', label: kind, ref: id + clipboardText, clipboardText, occurrenceId: occurrences.length })
+      check(kind === 'model' ? zh.guideModel : zh.guidePair)
+    }
+    occurrences.length = 0
+    check(zh.guideFiles)
+    expect(container.textContent).not.toContain(zh.guidePair)
+    for (const label of [zh.trainingRecord, zh.exploreMethod, zh.exploreScenario]) {
+      expect(container.textContent).not.toContain(label)
+    }
+    expect(container.querySelector('textarea,input')).toBeNull()
     expect(container.textContent).not.toContain(zh.canvasFailure)
     expect(followBoard).toHaveBeenCalledOnce()
-    expect(refreshProjects).not.toHaveBeenCalled()
+    expect(refreshTraining).not.toHaveBeenCalled()
     expect(artifacts).toHaveBeenCalledTimes(3)
-    for (const [input] of artifacts.mock.calls) expect(input).toEqual({ sessionId, projectId: project.projectId })
+    for (const [input] of artifacts.mock.calls) expect(input).toEqual({ sessionId })
   } finally {
     act(() => { root.unmount() })
   }
@@ -103,7 +177,7 @@ it('releases a failed listing with the last reader and ignores retries for a dif
   const first = listing.subscribe(() => {})
   const last = listing.subscribe(() => {})
   await vi.waitFor(() => { expect(listing.getSnapshot().status).toBe('failed') })
-  actions.refreshBoard(artifactAddress(sessionId, [project], 2, undefined, 7))
+  actions.refreshBoard(artifactAddress(sessionId, 2, undefined, 7))
   await Promise.resolve()
   expect(artifacts).toHaveBeenCalledOnce()
   first()
@@ -119,7 +193,7 @@ it('releases a failed listing with the last reader and ignores retries for a dif
 
 it('retains the requested older message on retry and discards a response after release', async () => {
   const { ctx, actions, artifacts } = await setup()
-  const key = artifactAddress(sessionId, [project], 1, 4, 27)
+  const key = artifactAddress(sessionId, 1, 4, 27)
   const head = { ok: true, value: { state: 'ready', page: { entries: [], beforeSeq: 11 } } }
   const pending = Promise.withResolvers<object>()
   artifacts.mockResolvedValueOnce(head).mockRejectedValueOnce(new Error('Disconnected'))
@@ -129,7 +203,7 @@ it('retains the requested older message on retry and discards a response after r
   await vi.waitFor(() => { expect(listing.getSnapshot().value).toEqual({ state: 'unavailable' }) })
   actions.refreshBoard(key)
   await vi.waitFor(() => { expect(artifacts).toHaveBeenCalledTimes(4) })
-  const scope = { sessionId, projectId: project.projectId }
+  const scope = { sessionId }
   const earlier = { ...scope, beforeSeq: 5 }
   expect(artifacts.mock.calls.map(([input]) => input)).toEqual([scope, earlier, scope, earlier])
   release()

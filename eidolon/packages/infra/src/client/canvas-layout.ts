@@ -1,14 +1,14 @@
 /** Stable card identities and automatic flow. Viewport settings never enter saved layouts. */
 import type { ArtifactKind, ArtifactOccurrence } from '../shared/artifacts.ts'
-import { cardKey, type BoardLayout, type CardAddress, type Placement, type ProjectCard, type SavedProposal } from '../shared/board.ts'
-import type { PlaygroundHistory, PlaygroundProject } from '../shared/training.ts'
+import { cardKey, type BoardLayout, type CardAddress, type Placement, type ResultAddress, type SavedProposal } from '../shared/board.ts'
+import type { PlaygroundHistory, TrainingHead } from '../shared/training.ts'
 import type { CanvasTarget } from './target.ts'
 
 /** One card can originate in a tool call and also appear in later messages. */
 export type ResultCard = {
   type: 'result'
-  address: ProjectCard
-  project: PlaygroundProject
+  address: ResultAddress
+  record: TrainingHead
   occurrence: ArtifactOccurrence
   sources: ArtifactOccurrence[]
   historical: boolean
@@ -22,35 +22,35 @@ export { cardKey }
 /** @param card - an authorized card. @returns its window selection key across receipts of the same run. */
 export function selectionKey(card: Card): string {
   const { address } = card
-  if (address.kind === 'run' && address.runId) return [address.projectId, address.kind, address.version, address.runId].join(':')
+  if (address.kind === 'run' && address.runId) return [address.ownerId, address.kind, address.version, address.runId].join(':')
   return cardKey(address)
 }
 
 /**
  * @param card - a report in this Session's authorized index.
- * @param history - newest-first decisions from the same project.
+ * @param history - newest-first decisions from the same record.
  * @returns the sole terminal commit for a report already running in the source message.
  */
 export function reportCompletion(card: ResultCard, history: PlaygroundHistory | undefined): string | undefined {
-  const { itemId, version, commitId, projectId, kind } = card.address
+  const { itemId, version, commitId, ownerId, kind } = card.address
   if (kind !== 'report' || !itemId || card.historical || history?.state !== 'ready'
-    || card.project.archived || card.project.projectId !== projectId) return
-  const source = history.versions.findIndex(row => row.commitId === commitId && !row.archived)
+    || card.record.ownerId !== ownerId) return
+  const source = history.versions.findIndex(row => row.commitId === commitId)
   if (source < 0) return
   const matching = history.versions.filter(row => row.taskId === itemId && row.version === version)
   const starts = matching.filter(row => row.kind === 'report')
-  const ends = matching.filter(row => row.kind === 'report-end')
-  const [start] = starts
+  const start = starts.find(row => history.versions.indexOf(row) >= source)
+  const ends = matching.filter(row => row.kind === 'report-end' && row.runId === start?.runId)
   const [end] = ends
-  if (starts.length !== 1 || ends.length !== 1 || !start?.runId || start.archived || !end?.status || end.archived
+  if (starts.filter(row => row.runId === start?.runId).length !== 1 || ends.length !== 1 || !start?.runId || !end?.status
     || start.runId !== end.runId || history.versions.indexOf(start) < source || history.versions.indexOf(end) >= source) return
   return end.commitId
 }
 
-function published(project: PlaygroundProject, entry: ArtifactOccurrence, kind: ArtifactKind): ProjectCard {
+function published(record: TrainingHead, entry: ArtifactOccurrence, kind: ArtifactKind): ResultAddress {
   const { version, runId, itemId } = entry.target
   return {
-    projectId: project.projectId, commitId: entry.commitId, kind, version,
+    ownerId: record.ownerId, commitId: entry.commitId, kind, version,
     ...kind === 'evaluation' && { assessment: entry.assessment ?? 'internal' },
     ...runId ? { runId } : {}, ...itemId ? { itemId } : {},
   }
@@ -62,14 +62,14 @@ function sameMessage(left: ArtifactOccurrence, right: ArtifactOccurrence) {
 
 /**
  * @param versions - owner-visible proposals.
- * @param projects - currently linked projects.
+ * @param record - this Session's current revision.
  * @param occurrences - authorized pages for this Session.
  * @param request - navigation hint only, never a source for card content.
  * @param editing - preserve a pending proposal editor while a newer head arrives.
  * @returns distinct cards with the requested message retained for reverse navigation.
  */
 export function collectCards(
-  versions: readonly SavedProposal[], projects: readonly PlaygroundProject[], occurrences: readonly ArtifactOccurrence[], request?: CanvasTarget,
+  versions: readonly SavedProposal[], record: TrainingHead, occurrences: readonly ArtifactOccurrence[], request?: CanvasTarget,
   editing?: SavedProposal['versionId'],
 ) {
   const heads = new Map<SavedProposal['proposalId'], SavedProposal>()
@@ -89,16 +89,14 @@ export function collectCards(
     if (version.versionId === wanted) focus = cardKey(address)
     cards.push({ type: 'proposal', version, address })
   }
-  const directory = new Map<string, PlaygroundProject>(projects.map(project => [project.projectId, project]))
   for (const entry of [...occurrences].sort((a, b) => b.resultSeq - a.resultSeq)) {
-    const project = directory.get(entry.target.projectId)
-    if (!project || project.archived) continue
+    if (entry.target.ownerId !== record.ownerId) continue
     for (const kind of entry.kinds) {
-      const address = published(project, entry, kind)
+      const address = published(record, entry, kind)
       const independent = address.assessment === 'independent'
       // Each approved trial or service change has its own receipt. Repeated links share the original card.
       const key = kind === 'delivery' ? cardKey(address)
-        : [address.projectId, kind, address.version, address.runId, address.itemId, independent].join(':')
+        : [address.ownerId, kind, address.version, address.runId, address.itemId, independent].join(':')
       const current = entries.get(key)
       const selected = request && 'occurrence' in request && request.kind === kind
         && request.occurrence.commitId === entry.commitId && sameMessage(request.occurrence, entry)
@@ -111,7 +109,7 @@ export function collectCards(
         }
         current.sources.push(entry)
       } else {
-        entries.set(key, { type: 'result', address, project, occurrence: entry, sources: [entry], historical: false, independent })
+        entries.set(key, { type: 'result', address, record, occurrence: entry, sources: [entry], historical: false, independent })
       }
     }
   }
@@ -155,18 +153,6 @@ export function overviewColumns(count: number, viewport: { width: number; height
  */
 export function arrange(cards: Card[], layout: BoardLayout | null, columns: number, focus?: string) {
   const placed = new Map(layout?.items.map(item => [cardKey(item.address), item]))
-  // A legacy placement represented the retest whenever both evaluations shared a commit.
-  const legacy = new Map<string, Card>()
-  for (const card of cards) {
-    if (card.type !== 'result' || !card.address.assessment) continue
-    const { assessment, ...address } = card.address
-    const id = cardKey(address)
-    if (placed.has(id) && (assessment === 'independent' || !legacy.has(id))) legacy.set(id, card)
-  }
-  for (const [key, card] of legacy) {
-    const current = cardKey(card.address)
-    if (!placed.has(current)) placed.set(current, placed.get(key)!)
-  }
   const occupied: Placement[] = []
   const records = cards.flatMap(card => {
     const key = cardKey(card.address)
@@ -174,7 +160,7 @@ export function arrange(cards: Card[], layout: BoardLayout | null, columns: numb
     // A status publication can replace the launch card. Only verified sources of this run can supply its placement.
     if (!manual && card.type === 'result' && card.address.kind === 'run' && !card.historical) {
       for (const entry of card.sources) {
-        manual = placed.get(cardKey(published(card.project, entry, 'run')))
+        manual = placed.get(cardKey(published(card.record, entry, 'run')))
         if (manual) break
       }
     }
@@ -200,4 +186,58 @@ export function arrange(cards: Card[], layout: BoardLayout | null, columns: numb
   }
   occupied.sort((left, right) => left.y - right.y)
   return records.map(item => ({ ...item, placement: item.previous ?? next() }))
+}
+
+type Position = ReturnType<typeof arrange>[number]
+
+/**
+ * @param card - a visible record or saved suggestion.
+ * @returns its local collapse key, independent of manual placement.
+ */
+export function groupKey(card: Card) {
+  if (card.type === 'proposal') return 'proposals'
+  const { kind, version, ownerId } = card.address
+  if (kind === 'plan' || kind === 'report') return kind
+  return ownerId + ':' + version
+}
+
+const secondaryOrder = ['report', 'plan', 'earlierPlans', 'proposals']
+
+function firstPublication(card: Card) {
+  if (card.type === 'proposal') return 0
+  return card.sources.reduce((first, source) => Math.min(first, source.resultSeq), Number(card.occurrence.resultSeq))
+}
+
+/**
+ * @param positions - visible cards from one Session, including explicitly requested historical cards.
+ * @returns independent version groups with the actual first publication order inside each group.
+ * A repeated status result must not move a run behind its evaluation. Plan, report and proposal
+ * revisions use unrelated numbering and never supply steps to a training version.
+ */
+export function groupRecords(positions: Position[]) {
+  const groups = new Map<string, Position[]>()
+  const latestPlan = positions.reduce((latest, { card }) => card.address.kind === 'plan'
+    ? Math.max(latest, card.address.version) : latest, 0)
+  for (const position of positions) {
+    const { address } = position.card
+    const key = address.kind === 'plan' && address.version !== latestPlan ? 'earlierPlans' : groupKey(position.card)
+    const group = groups.get(key)
+    if (group) group.push(position)
+    else groups.set(key, [position])
+  }
+  return [...groups].map(([key, items]) => {
+    const first = items[0]!.card
+    const version = first.type === 'result' && first.address.kind !== 'plan' && first.address.kind !== 'report'
+      ? first.address.version : undefined
+    const runs = new Set(items.flatMap(({ card }) => card.type === 'result' && card.address.runId ? [card.address.runId] : []))
+    if (version !== undefined) items.sort((a, b) => firstPublication(a.card) - firstPublication(b.card)
+      || Number(a.card.address.kind === 'evaluation') - Number(b.card.address.kind === 'evaluation')
+      || Number(b.card.address.kind === 'brief') - Number(a.card.address.kind === 'brief'))
+    const published = items.flatMap(({ card }) => card.type === 'result' && !card.historical && !card.occurrence.citation ? [card] : [])
+    const source = version === undefined ? undefined : published.find(card => card.address.kind === 'brief')
+      ?? published.find(card => card.address.kind === 'data')
+      ?? (runs.size === 1 ? published.find(card => card.address.kind === 'run') : undefined)
+    return { key, version, items, source, multipleRuns: runs.size > 1 }
+  }).sort((left, right) => (right.version ?? 0) - (left.version ?? 0)
+    || secondaryOrder.indexOf(left.key) - secondaryOrder.indexOf(right.key))
 }

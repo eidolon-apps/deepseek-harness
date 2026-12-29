@@ -7,15 +7,14 @@ import type { RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
 import type { MarkedRow } from './feedback.ts'
 import type { ArtifactCitation, ArtifactKind, ArtifactOccurrence } from '../shared/artifacts.ts'
 import type { BoardSnapshot, LayoutInput, LayoutResult, ProposalVersionId } from '../shared/board.ts'
-import { isProjectId } from '../shared/project-target.ts'
-import type { PlaygroundFailure, PlaygroundProject } from '../shared/training.ts'
+import type { PlaygroundFailure } from '../shared/training.ts'
 import { currentBinding } from './binding.ts'
-import { returnToCitation, returnToMessage } from './artifact-navigation.ts'
-import { SessionFeed } from './projects.ts'
+import { returnToCitation, returnToMessage, type ResultPart } from './artifact-navigation.ts'
+import { type FeedStatus, SessionFeed } from './training-state.ts'
 
 const BOARD = 'dsh-resource://eidolon-board/session/'
 const ARTIFACTS = 'dsh-resource://eidolon-artifacts/session/'
-type Board = BoardSnapshot | { state: 'disconnected' }
+type Board = BoardSnapshot | FeedStatus
 type Listing = PlaygroundFailure | {
   state: 'ready'
   occurrences: readonly ArtifactOccurrence[]
@@ -36,19 +35,15 @@ export function boardAddress(sessionId: SessionId): string {
 
 /**
  * @param sessionId - active main Session.
- * @param projects - the directory currently authorized for this Session.
- * @param depth - pages requested per project.
+ * @param depth - pages requested per record.
  * @param focus - older message to include without fetching all intervening pages.
  * @param stamp - newest published occurrence or citation.
  * @returns a read key containing identifiers only.
  */
 export function artifactAddress(
-  sessionId: SessionId, projects: readonly PlaygroundProject[], depth = 1, focus?: number, stamp?: number,
+  sessionId: SessionId, depth = 1, focus?: number, stamp?: number,
 ): string {
-  const linked = projects.filter(project => !project.archived && project.linkedSessionIds.includes(sessionId))
-  // Receipts update the run, not the immutable message locations. Link and publication changes invalidate the index.
-  return ARTIFACTS + [encodeURIComponent(sessionId), depth, focus ?? '', stamp ?? '',
-    ...linked.map(project => project.projectId).sort()].join('/')
+  return ARTIFACTS + [encodeURIComponent(sessionId), depth, focus ?? '', stamp ?? ''].join('/')
 }
 
 class BoardFeed extends SessionFeed<BoardSnapshot> implements ResourceProvider<'eidolon-board'> {
@@ -93,40 +88,35 @@ class Artifacts implements ResourceProvider<'eidolon-artifacts'> {
   }
 
   private async read(address: string, signal: AbortSignal): Promise<RemoteResult<Listing> | undefined> {
-    const [session, depth, focus, stamp, ...ids] = address.slice(ARTIFACTS.length).split('/')
+    const [session, depth, focus, stamp, extra] = address.slice(ARTIFACTS.length).split('/')
     const valid = (s: string | undefined) => !!s && /^\d+$/u.test(s) && Number.isSafeInteger(Number(s))
-    if (!address.startsWith(ARTIFACTS) || !session || !valid(depth) || !Number(depth)
+    if (!address.startsWith(ARTIFACTS) || !session || extra !== undefined || !valid(depth) || !Number(depth)
       || (focus !== '' && !valid(focus)) || (stamp !== '' && !valid(stamp))) {
       return { ok: true, value: { state: 'unavailable' } }
     }
     try {
       const sessionId = decodeURIComponent(session) as SessionId
+      // A board without an artifact sequence has no result messages to index yet.
+      if (!stamp && !focus) return { ok: true, value: { state: 'ready', occurrences: [], more: false } }
       const occurrences: ArtifactOccurrence[] = []
-      let more = false
-      for (const projectId of new Set(ids)) {
-        if (!isProjectId(projectId)) {
-          return { ok: true, value: { state: 'unavailable' } }
-        }
-        let beforeSeq: number | undefined
-        for (let page = 0; page < Number(depth); page++) {
-          if (signal.aborted) return
-          const result = await this.remote.artifacts({ sessionId, projectId, ...beforeSeq === undefined ? {} : { beforeSeq } }, signal)
-          if (signal.aborted) return
-          if (!result.ok) return result
-          if (result.value.state !== 'ready') return { ok: true, value: result.value }
-          occurrences.push(...result.value.page.entries)
-          beforeSeq = result.value.page.beforeSeq
-          if (beforeSeq === undefined) break
-        }
-        if (beforeSeq === undefined) continue
-        more = true
-        if (focus !== '' && Number(focus) < beforeSeq) {
-          const result = await this.remote.artifacts({ sessionId, projectId, beforeSeq: Number(focus) + 1 }, signal)
-          if (signal.aborted) return
-          if (!result.ok) return result
-          if (result.value.state !== 'ready') return { ok: true, value: result.value }
-          occurrences.push(...result.value.page.entries.filter(entry => (entry.citation?.messageSeq ?? entry.resultSeq) === Number(focus)))
-        }
+      let beforeSeq: number | undefined
+      for (let page = 0; page < Number(depth); page++) {
+        if (signal.aborted) return
+        const result = await this.remote.artifacts({ sessionId, ...beforeSeq === undefined ? {} : { beforeSeq } }, signal)
+        if (signal.aborted) return
+        if (!result.ok) return result
+        if (result.value.state !== 'ready') return { ok: true, value: result.value }
+        occurrences.push(...result.value.page.entries)
+        beforeSeq = result.value.page.beforeSeq
+        if (beforeSeq === undefined) break
+      }
+      const more = beforeSeq !== undefined
+      if (beforeSeq !== undefined && focus !== '' && Number(focus) < beforeSeq) {
+        const result = await this.remote.artifacts({ sessionId, beforeSeq: Number(focus) + 1 }, signal)
+        if (signal.aborted) return
+        if (!result.ok) return result
+        if (result.value.state !== 'ready') return { ok: true, value: result.value }
+        occurrences.push(...result.value.page.entries.filter(entry => (entry.citation?.messageSeq ?? entry.resultSeq) === Number(focus)))
       }
       return { ok: true, value: { state: 'ready', occurrences, more } }
     } catch (_unavailable) {
@@ -171,7 +161,7 @@ export interface CanvasActions {
   /** @param failedListing - retry just this listing, or omit to refresh the board stream. */
   refreshBoard(failedListing?: string): void
   saveLayout(input: LayoutInput, signal: AbortSignal): Promise<LayoutResult>
-  revealResult(occurrence: ArtifactOccurrence, kind: ArtifactKind, signal: AbortSignal): ReturnType<typeof returnToMessage>
+  revealResult(occurrence: Parameters<typeof returnToMessage>[2], part: ResultPart, signal: AbortSignal): ReturnType<typeof returnToMessage>
   revealCitation(citation: ArtifactCitation, signal: AbortSignal): ReturnType<typeof returnToCitation>
 }
 
@@ -190,7 +180,7 @@ export function canvasFor(ctx: Context, sessionId: SessionId, connection: Connec
   return {
     refreshBoard,
     openVersion: versionId => { openProposal(ctx, sessionId, versionId) },
-    revealResult: (occurrence, kind, signal) => returnToMessage(ctx, sessionId, occurrence, kind, signal),
+    revealResult: (occurrence, part, signal) => returnToMessage(ctx, sessionId, occurrence, part, signal),
     revealCitation: (citation, signal) => returnToCitation(ctx, sessionId, citation, signal),
     async saveLayout(input, signal) {
       const binding = currentBinding(ctx, sessionId)

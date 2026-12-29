@@ -1,8 +1,9 @@
-/** Reads the training code in the project folder. */
+/** Reads the training code in the working directory. */
 
 import { createHash } from 'node:crypto'
 import { readdirSync, readFileSync } from 'node:fs'
-import { join, relative, sep } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { join, relative, resolve, sep } from 'node:path'
 import { TrainingError } from './error.ts'
 
 const MOST_BYTES = 1_000_000
@@ -47,4 +48,18 @@ export function readCode(folder: string, tableDigest: string): Code {
   const files = Object.fromEntries(contents.map(([name, bytes]) => [name, bytes.toString('utf8')]))
   const requirements = (files['requirements.txt'] ?? '').split('\n').map(line => line.replace(/(?:^|\s)#.*$/u, '').trim()).filter(line => line !== '')
   return { files, requirements, digest: createHash('sha256').update(JSON.stringify(files)).digest('hex') }
+}
+
+/** Reserved method identifier. The host never executes a workspace copy of this recipe. */
+export const TEXT_ROUTE = 'eidolon:builtin/text-route'
+
+/** @param folder - Session directory.
+ * @param code - approved method identifier or relative code directory.
+ * @param digest - source table digest.
+ * @returns actual packaged or workspace files that will be sent to Infra.
+ */
+export function methodCode(folder: string, code: string, digest: string): Code {
+  const path = code === TEXT_ROUTE
+    ? fileURLToPath(new URL('../../skills/eidolon-training/templates/text-route/', import.meta.url)) : resolve(folder, code)
+  return readCode(path, digest)
 }

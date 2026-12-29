@@ -18,7 +18,7 @@ class Adapter extends LlmAdapter {
     return { provider, id, name: id, context: { contextWindow } }
   }
 
-  async *stream({ messages, signal }) {
+  async *stream({ messages, tools, signal }) {
     signal?.throwIfAborted()
     const { tool, args, id, prompt, playground } = JSON.parse(readFileSync(process.env.EIDOLON_LIVE_STEP, 'utf8'))
     const pending = messages.slice(messages.findLastIndex(message => message.role === 'assistant') + 1)
@@ -33,11 +33,16 @@ class Adapter extends LlmAdapter {
       return
     }
     let answer = 'OK'
-    if (matches && playground) {
-      if (process.env.EIDOLON_LIVE_PROJECTS !== '1') throw new Error('Project fixture disabled')
-      const { projectStep } = await import('./projects.mjs')
-      try { answer = JSON.stringify(await projectStep(this.host, playground)) } catch (error) {
-        this.host.logger.error('Project fixture failed', error)
+    if (matches && playground?.action === 'prompt-size') {
+      const prompt = messages.filter(row => row.role === 'system').flatMap(row => row.content)
+        .filter(block => block.type === 'text').map(block => block.text).join('\n')
+      answer = JSON.stringify({ systemChars: prompt.length, toolsChars: JSON.stringify(tools).length,
+        trainingChars: JSON.stringify(tools.filter(tool => tool.name.startsWith('train_'))).length })
+    } else if (matches && playground) {
+      if (process.env.EIDOLON_LIVE_PLAYGROUND !== '1') throw new Error('Playground fixture disabled')
+      const { playgroundStep } = await import('./playground.mjs')
+      try { answer = JSON.stringify(await playgroundStep(this.host, playground, { messages, tools })) } catch (error) {
+        this.host.logger.error('Playground fixture failed', error)
         answer = JSON.stringify({ failure: error.code ?? error.name })
       }
     }

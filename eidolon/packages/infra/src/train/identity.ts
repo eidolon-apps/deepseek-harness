@@ -22,14 +22,17 @@ export async function destination(infra: Pick<EidolonInfra, 'available' | 'pytho
   signal.throwIfAborted()
   if (!infra.available()) throw new TrainingError(message, 'INFRA_FAILED')
   const lines: string[] = []
+  let unreachable = false
   try {
     const { exitCode } = await infra.python([IDENTITY], { signal, onLine: line => { lines.push(line) } })
     signal.throwIfAborted()
+    unreachable = exitCode === 4
     if (exitCode === 0 && lines.length === 1) return identity.parse(JSON.parse(lines[0]!))
   } catch (cause) {
     signal.throwIfAborted()
     throw new TrainingError(message, 'INFRA_FAILED', { cause })
   }
+  if (unreachable) throw new TrainingError('Cannot reach the Eidolon Infra site. Check the network and any local port forwarding before retrying.', 'INFRA_FAILED')
   throw new TrainingError(message, 'INFRA_FAILED')
 }
 

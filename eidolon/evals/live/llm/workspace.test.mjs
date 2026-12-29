@@ -15,7 +15,7 @@ function directories(t) {
   return { source, destination: join(root, 'reviews'), plugin: join(import.meta.dirname, '../../../packages/infra') }
 }
 
-test('a new workspace keeps sealed inputs and the host configuration out of the project', t => {
+test('a new workspace keeps sealed inputs and the host configuration out of the working directory', t => {
   const options = directories(t)
   const { source, destination } = options
   const table = 'text,label,current\nA useful item.,positive,positive\n'
@@ -46,7 +46,7 @@ test('an existing directory survives refusal and a failed check leaves the new d
   const options = directories(t)
   const eidolon = () => assert.fail('Teacher verification failed')
   assert.throws(() => prepareWorkspace({ ...options, eidolon, destination: options.source }), { code: 'EEXIST' })
-  const nested = join(options.source, 'project')
+  const nested = join(options.source, 'workDir')
   assert.throws(() => prepareWorkspace({ ...options, eidolon, destination: nested }), /separate/u)
   assert.deepEqual(readdirSync(options.source), [])
   assert.throws(() => prepareWorkspace({ ...options, eidolon }), /Teacher verification failed/u)

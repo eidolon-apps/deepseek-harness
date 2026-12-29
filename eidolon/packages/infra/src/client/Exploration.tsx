@@ -98,7 +98,7 @@ export function ExplorationDialog({ t, initial, previous, close, append, editor,
     className={css.dialog!} contentClassName={css.content!} onClose={close}
     footer={<>
       <Button onClick={close}>{t('cancel')}</Button>
-      {append && <Button disabled={!checked.success} onClick={() => {
+      {append && <Button variant="outline" disabled={!checked.success} onClick={() => {
         if (checked.success) append(checked.data, preferencePrompt(t, checked.data))
       }}>{t('addPreferences')}</Button>}
       {editor && <Button variant="primary" disabled={!changed || result?.state !== 'ready'}
@@ -113,7 +113,7 @@ export function ExplorationDialog({ t, initial, previous, close, append, editor,
           </Button>)}
         </div>
         <div className={css.search}>
-          <div className={tab.editor}>
+          <div className={tab.field}>
             <input type="search" aria-label={t('searchOrType')} value={query} autoComplete="off"
               placeholder={t(axis === 'scenario' ? 'exploreScenarioSearch' : 'exploreMethodSearch')}
               onChange={event => { search({ ...filters, [axis]: event.currentTarget.value }) }} />
@@ -141,7 +141,7 @@ export function ExplorationDialog({ t, initial, previous, close, append, editor,
         <h3 className={tab.heading}>{t('explorePicked')}</h3>
         {axes.map(key => <div className={css.field} key={key}>
           <div className={css.row}>
-            <Button size="sm" className={css.value} onClick={() => { switchAxis(key) }}>
+            <Button size="sm" className={css.value} variant="outline" onClick={() => { switchAxis(key) }}>
               {t('preference', { label: t(key), value: label(key) })}
             </Button>
             {choices[key] && <Button size="sm" disabled={locked.includes(key)}
@@ -149,31 +149,32 @@ export function ExplorationDialog({ t, initial, previous, close, append, editor,
           </div>
           {choices[key] && lock(key)}
         </div>)}
-        <div className={css.field}>
-          <label className={tab.editor}>{t('updates')}
-            <input value={choices.updates ?? ''} list={updates} autoComplete="off" disabled={locked.includes('updates')}
-              placeholder={t('searchOrType')} onChange={event => { select('updates', event.currentTarget.value) }} />
-          </label>
-          <datalist id={updates}>{explorationCatalog.updates.map(row => <option key={row.id} value={t(row.id)} />)}</datalist>
-          {choices.updates && lock('updates')}
-        </div>
+        {(['goal', 'materials'] as const).map(key => <label key={key} className={tab.field}>{t(key)}
+          <input value={choices[key] ?? ''} placeholder={t(key === 'goal' ? 'goalExample' : 'materialsExample')}
+            autoComplete="off" onChange={event => { select(key, event.currentTarget.value) }} />
+        </label>)}
         <label className={tab.field}>{t('stage')}
           <select value={choices.stage ?? ''} onChange={event => { select('stage', event.currentTarget.value) }}>
             <option value="">{t('exploreMissing')}</option>
             {stages.map(stage => <option value={stage} key={stage}>{t(stage)}</option>)}
           </select>
         </label>
-        <details className={tab.details} open={!!(previous.baseModel || previous.materials || previous.goal)}>
+        <details className={tab.details} open={!!(previous.baseModel || previous.updates)}>
           <summary>{t('exploreAdvanced')}</summary>
           <div className={css.field}>
-            {(['baseModel', 'materials', 'goal'] as const).map(key => <div key={key} className={css.field}>
-              <label className={tab.editor}>{t(key)}
-                <input placeholder={t('optional')} value={choices[key] ?? ''} autoComplete="off"
-                  disabled={key === 'baseModel' && locked.includes(key)}
-                  onChange={event => { select(key, event.currentTarget.value) }} />
+            <label className={tab.field}>{t('baseModel')}
+              <input placeholder={t('optional')} value={choices.baseModel ?? ''} autoComplete="off"
+                disabled={locked.includes('baseModel')} onChange={event => { select('baseModel', event.currentTarget.value) }} />
+            </label>
+            {choices.baseModel && lock('baseModel')}
+            <div className={css.field}>
+              <label className={tab.field}>{t('updates')}
+                <input value={choices.updates ?? ''} list={updates} autoComplete="off" disabled={locked.includes('updates')}
+                  placeholder={t('updateExample')} onChange={event => { select('updates', event.currentTarget.value) }} />
               </label>
-              {key === 'baseModel' && choices[key] && lock(key)}
-            </div>)}
+              <datalist id={updates}>{explorationCatalog.updates.map(row => <option key={row.id} value={t(row.id)} />)}</datalist>
+              {choices.updates && lock('updates')}
+            </div>
           </div>
         </details>
         <div className={css.evidence} role="status">

@@ -2,33 +2,48 @@
 # section, a hash of its English and Chinese blocks outside code blocks and generated regions.
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write eidolon/docs/roadmap/README.md
-/development-plan-for-chat-and-the-canvas:
-  en: aba38ddd2c876402
-  zh: be586404bac36219
-/development-plan-for-chat-and-the-canvas/summary:
-  en: f491f561f6e9f3c5
-  zh: 8b949166716b4878
-/development-plan-for-chat-and-the-canvas/contents:
-  en: 8b8e2e1bd59116d4
-  zh: cea1d2957ec10a29
-/development-plan-for-chat-and-the-canvas/monostate-screens-and-video:
-  en: 435d2f8f4995b180
-  zh: affec159058e4d7c
-/development-plan-for-chat-and-the-canvas/owners-and-dependencies:
-  en: e387e7bbe996edf9
-  zh: 06748dabcc9ee1dd
-/development-plan-for-chat-and-the-canvas/owners-and-dependencies/a0-through-a5-observations:
-  en: be9c3b9a72004d44
-  zh: 53a67d13d668c606
-/development-plan-for-chat-and-the-canvas/owners-and-dependencies/a2-interactions-and-a3-integration-checks:
-  en: 2c0c240bab1f86c1
-  zh: 704c8bf3f73ebfa2
-/development-plan-for-chat-and-the-canvas/acceptance-for-both-entry-points:
-  en: 466f0becdad504a9
-  zh: ab9bb6f6d3007a59
-/development-plan-for-chat-and-the-canvas/one-conversation-from-start-to-finish:
-  en: 5b9088b76b0b351a
-  zh: 6a5c0346f7e3d5b6
-/development-plan-for-chat-and-the-canvas/release-and-rollback:
-  en: cd933512e73fceea
-  zh: bea2df772b779d7c
+/delivery-plan-for-vibe-training:
+  en: c9511047e8fb5f65
+  zh: b4a6328b0212c3bf
+/delivery-plan-for-vibe-training/summary:
+  en: 30f796005ab81e26
+  zh: 56c362f48026f5c7
+/delivery-plan-for-vibe-training/contents:
+  en: d761d1f34cc170fa
+  zh: dadde9f0c396d254
+/delivery-plan-for-vibe-training/monostate-screens-and-video:
+  en: 2fcdf58db7bbd484
+  zh: 076d6434e422e3b1
+/delivery-plan-for-vibe-training/owners-and-dependencies:
+  en: a7da68d44acdbf87
+  zh: 36cd3a1df2c8b60a
+/delivery-plan-for-vibe-training/owners-and-dependencies/scope-of-earlier-checks:
+  en: 1afdb8dd9adecbab
+  zh: 65e2fdc69b6c62cb
+/delivery-plan-for-vibe-training/from-a-comment-table-to-private-publication:
+  en: 3024907edeb84e67
+  zh: 9633b84223b125bc
+/delivery-plan-for-vibe-training/from-a-comment-table-to-private-publication/one-change-from-version-two:
+  en: db4f57259ccdce28
+  zh: 95e31f9694063846
+/delivery-plan-for-vibe-training/from-a-comment-table-to-private-publication/training-and-trial-across-chats:
+  en: 23a366783b88c6e9
+  zh: a67a5de0f57988e3
+/delivery-plan-for-vibe-training/from-a-comment-table-to-private-publication/preliminary-browser-walkthrough-without-training:
+  en: 9e89f678ec12864c
+  zh: a92942ed1733a9e4
+/delivery-plan-for-vibe-training/from-a-comment-table-to-private-publication/a0-through-a5-observations:
+  en: 1275b1c9dccae161
+  zh: 7f7e50f17375d9a8
+/delivery-plan-for-vibe-training/from-a-comment-table-to-private-publication/a2-interactions-and-a3-integration-checks:
+  en: 645f971af7b73a79
+  zh: f6c1874e9a86504d
+/delivery-plan-for-vibe-training/acceptance-for-both-entry-points:
+  en: 1813e8036409980d
+  zh: 755f102566edd572
+/delivery-plan-for-vibe-training/one-conversation-from-start-to-finish:
+  en: 69fbc78730c541f1
+  zh: ba8b73966877bab3
+/delivery-plan-for-vibe-training/release-and-rollback:
+  en: b21e3c66913d46a4
+  zh: c474c04a8611c16b

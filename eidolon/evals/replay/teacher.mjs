@@ -6,11 +6,11 @@ import { join } from 'node:path'
 
 /**
  * @param cwd - private SDK working directory.
- * @param projectId - the shared project's live identity.
+ * @param sessionId - the main Session.
  * @param teacher - metadata sent in the recorded brief.
- * @returns the one-call approval policy and checks against the reopened project.
+ * @returns the one-call approval policy and checks against the reopened Session.
  */
-export function teacherReview(cwd, projectId, teacher) {
+export function teacherReview(cwd, sessionId, teacher) {
   const rows = Array.from({ length: 40 }, (_, i) => {
     const text = i < 28 ? '工单' : '留出样本'
     return [text + i, i % 2 ? '咨询' : '报修', '咨询', new Date(Date.UTC(2024, 0, i + 1)).toISOString().slice(0, 10)].join(',')
@@ -26,7 +26,7 @@ export function teacherReview(cwd, projectId, teacher) {
   return {
     async approve(method, { toolName, reason }) {
       assert.equal(method, 'approval/request')
-      assert(reason.includes(projectId))
+      assert(reason.includes(sessionId))
       const index = approvals.push(toolName) - 1
       if (toolName === 'train_review') {
         assert(reason.includes('fixture-teacher-v1'))
@@ -41,8 +41,8 @@ export function teacherReview(cwd, projectId, teacher) {
     check({ revision, history, snapshot }, results, calls) {
       assert.deepEqual(approvals, ['train_review', 'train_review', 'train_review', 'train_run'])
       assert.equal(calls, 'identity.py\n')
-      assert.equal(revision, 5)
-      assert.deepEqual(history.map(row => row.kind), ['review', 'review', 'brief', 'created'])
+      assert.equal(revision, 3)
+      assert.deepEqual(history.map(row => row.kind), ['review', 'review', 'brief'])
       assert.deepEqual(snapshot.runs, [])
       assert.equal(snapshot.learning.inputSource, 'Fixture v2')
       const coverage = { compared: 28, disagreements: 14 }

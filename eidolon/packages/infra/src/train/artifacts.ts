@@ -1,5 +1,8 @@
 /** Host-only positions of committed root results and verified in-session references. */
 
+import { createHash } from 'node:crypto'
+import type {} from '@deepseek-ai/dsh-session-data-persisted'
+import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { Context } from '@deepseek-ai/cordis'
 import { brandNumber, brandString } from '@deepseek-ai/dsh-brand'
 import { appendChunkedList, chunkedListSchema, type ChunkedList } from '@deepseek-ai/dsh-chunked-list'
@@ -8,9 +11,10 @@ import type { Session, SessionEvent, SessionSeq } from '@deepseek-ai/dsh-session
 import type { ProjectionDefinition, ProjectionHandle } from '@deepseek-ai/dsh-session-projection'
 import { z } from 'zod'
 import { artifactMention, artifactReference, firstPublication, proposalMention, trainingTool, type ArtifactCitation, type ArtifactKind, type ArtifactOccurrence, type ArtifactPage } from '../shared/artifacts.ts'
-import type { ProjectCard, ProposalVersionId } from '../shared/board.ts'
+import type { ResultAddress, ProposalVersionId } from '../shared/board.ts'
+import { archiveSchema, archivedPublication, measurements, type ArchiveEntry } from '../shared/archive.ts'
+import { assetMentions, type HistoricalSource, type ReusableAsset } from '../shared/assets.ts'
 import { destination, published, readPublication } from '../shared/artifact-metadata.ts'
-import type { PlaygroundProjectId } from '../shared/training.ts'
 
 const seq = z.int().nonnegative().transform(brandNumber<SessionSeq>)
 const callId = z.string().min(1).transform(brandString<ToolCallId>)
@@ -26,10 +30,17 @@ const position = published.extend({
   (!entry.citation || (entry.resultSeq < entry.citation.turnSeq && entry.citation.turnSeq < entry.citation.messageSeq))
 )
 
+const asset = citation.extend({
+  id: z.string().regex(/^[0-9a-f]{64}$/u).transform(brandString<ReusableAsset['id']>),
+  digest: z.string().regex(/^[0-9a-f]{64}$/u),
+  history: z.string().regex(/^[0-9a-f]{64}$/u).transform(brandString<HistoricalSource>).optional(),
+})
 const stateSchema = z.strictObject({
   inherited: z.int().nonnegative(),
   active: z.strictObject({ turn: z.int().nonnegative(), turnSeq: seq, pending: z.array(call) }).optional(),
   head: chunkedListSchema(position).optional(),
+  archive: chunkedListSchema(archiveSchema).optional(),
+  references: chunkedListSchema(asset).optional(),
   proposals: chunkedListSchema(citation.extend({ versionId: z.uuid().transform(brandString<ProposalVersionId>) })).optional(),
 })
 type State = z.infer<typeof stateSchema>
@@ -82,8 +93,16 @@ function apply(state: State, event: SessionEvent): State {
     }
     case 'user/message': {
       const entry = reference(state, event)
-      const next = entry ? { ...state, head: appendChunkedList(state.head, entry) } : state
+      let next = entry ? { ...state, head: appendChunkedList(state.head, entry) } : state
       if (event.surfaceOp !== 'append' || event.data.source.kind !== 'user') return next
+      for (const block of event.data.content) {
+        if (block.type !== 'text' || !block.text.includes('[eidolon-asset:')) continue
+        for (const { id, body, history } of assetMentions(block.text)) {
+          const digest = createHash('sha256').update(body).digest('hex')
+          const sent = { id, digest, ...history && { history }, turnSeq: active.turnSeq, messageSeq: event.seq, messageId: event.data.id }
+          next = { ...next, references: appendChunkedList(next.references, sent) }
+        }
+      }
       let versionId: ProposalVersionId | undefined
       for (const block of event.data.content) {
         if (block.type !== 'text' || !block.text.includes('[proposal:') && !block.text.includes('eidolonProposal=')) continue
@@ -111,7 +130,14 @@ function apply(state: State, event: SessionEvent): State {
       const pair = matching[0]!
       if (matching.length !== 1 || message.toolCallId !== pair.callId || event.surfaceOp !== 'append' || message.isError) return next
       const publication = readPublication(pair.name, meta)
-      if (!publication) return next
+      if (!publication) {
+        const archive = archivedPublication(pair.name, meta)
+        if (!archive) return next
+        const block = message.content.length === 1 && message.content[0]
+        const facts = block && block.type === 'text' ? measurements(pair.name, block.text, archive) : {}
+        const item = { ...archive, ...facts, at: event.time, turnSeq: active.turnSeq, resultSeq: event.seq, callId: pair.callId }
+        return { ...next, archive: appendChunkedList(state.archive, item) }
+      }
       const entry = firstPublication({
         turnSeq: active.turnSeq, callSeq: pair.callSeq, resultSeq: event.seq,
         callId: pair.callId, ...publication,
@@ -124,14 +150,14 @@ function apply(state: State, event: SessionEvent): State {
 }
 
 const definition: ProjectionDefinition<'eidolon/artifacts', State> = {
-  key: 'eidolon/artifacts', stateVersion: 5, stateSchema,
+  key: 'eidolon/artifacts', stateVersion: 7, stateSchema,
   init: (_header, inherited) => ({ inherited }), apply,
 }
 
 /** At most one native chunk of occurrences per page. Never return projection-owned references. */
 const PAGE_SIZE = 64
 
-/** Synchronous reader for callers that have checked the Session and current project membership. */
+/** Synchronous reader for callers that have checked the Session and record ownership. */
 export class ArtifactLocations {
   private constructor(private readonly handle: ProjectionHandle<State>) {}
 
@@ -150,6 +176,44 @@ export class ArtifactLocations {
     return publication
   }
 
+  /** @param session - verified main Session. @returns prior tool observations, newest first, without original tool payloads. */
+  archive(session: Session): ArchiveEntry[] {
+    return this.archiveRows(this.handle.stateOf(session))
+  }
+
+  /** @param ctx - authorized owner. @param id - same-workspace main Session. @param signal - caller lifetime.
+   * @returns summaries from its registered projection without opening an agent or acquiring a writer.
+   */
+  async recorded(ctx: Context, id: SessionId, signal: AbortSignal) {
+    const session = ctx.sessions.get(id)
+    if (session) return this.archive(session)
+    const data = await ctx.get('sessionData')?.open(id, { mode: 'read', signal })
+    if (!data || data.header.id !== id || data.header.origin === 'subagent' || data.header.origin === 'side') return []
+    const entry = data.getState(definition.key)
+    if (!entry?.meta.registered || entry.meta.error || entry.meta.seq !== data.seq - 1 || entry.meta.stateVersion !== definition.stateVersion) return []
+    const parsed = stateSchema.safeParse(entry.value)
+    return parsed.success ? this.archiveRows(parsed.data) : []
+  }
+
+  private archiveRows(state: State): ArchiveEntry[] {
+    const result: ArchiveEntry[] = []
+    for (let chunk = state.archive; chunk; chunk = chunk.previous) {
+      for (let i = chunk.values.length - 1; i >= 0; i--) result.push(structuredClone(chunk.values[i]!))
+    }
+    return result
+  }
+
+  /** @param session - verified main Session. @returns candidate positions to join with independently authorized sources. */
+  references(session: Session): (ArtifactCitation & {
+    id: ReusableAsset['id']; digest: string; history?: HistoricalSource | undefined
+  })[] {
+    const result: z.infer<typeof asset>[] = []
+    for (let chunk = this.handle.stateOf(session).references; chunk; chunk = chunk.previous) {
+      for (let i = chunk.values.length - 1; i >= 0; i--) result.push({ ...chunk.values[i]! })
+    }
+    return result
+  }
+
   /** @param session - prepared Session. @returns latest sent mentions to join against authorized proposal versions only. */
   proposalCitations(session: Session): ReadonlyMap<ProposalVersionId, ArtifactCitation> {
     const mentions = new Map<ProposalVersionId, ArtifactCitation>()
@@ -164,18 +228,18 @@ export class ArtifactLocations {
 
   /**
    * @param session - prepared Session whose layout is changing.
-   * @param projectId - project independently authorized by the caller.
+   * @param ownerId - record independently authorized by the caller.
    * @param commitId - exact published commit to place.
    * @param kind - part of the result to place.
    * @param target - one version, run or report within that commit.
    * @returns whether that part appeared in a successful root result of this Session.
    */
   hasCard(
-    session: Session, projectId: PlaygroundProjectId, commitId: ArtifactOccurrence['commitId'], kind: ArtifactKind,
-    target: Pick<ProjectCard, 'version' | 'runId' | 'itemId' | 'assessment'>,
+    session: Session, ownerId: SessionId, commitId: ArtifactOccurrence['commitId'], kind: ArtifactKind,
+    target: Pick<ResultAddress, 'version' | 'runId' | 'itemId' | 'assessment'>,
   ): boolean {
     for (const entry of newest(this.handle.stateOf(session).head)) {
-      if (entry.target.projectId === projectId && entry.commitId === commitId && entry.kinds.includes(kind)
+      if (entry.target.ownerId === ownerId && entry.commitId === commitId && entry.kinds.includes(kind)
         && (!target.assessment || (kind === 'evaluation' && (entry.assessment ?? 'internal') === target.assessment))
         && entry.target.version === target.version && entry.target.runId === target.runId && entry.target.itemId === target.itemId) return true
     }
@@ -184,14 +248,14 @@ export class ArtifactLocations {
 
   /**
    * @param session - active, prepared Session.
-   * @param projectId - linked project selected by the authorized caller.
+   * @param ownerId - training record selected by the authorized caller.
    * @param beforeSeq - exclusive cursor from a previous page, omitted for the newest positions.
    * @returns committed positions only, with no excerpts or model payloads.
    */
-  page(session: Session, projectId: PlaygroundProjectId, beforeSeq?: number): ArtifactPage {
+  page(session: Session, ownerId: SessionId, beforeSeq?: number): ArtifactPage {
     const entries: ArtifactOccurrence[] = []
     for (const entry of newest(this.handle.stateOf(session).head, beforeSeq)) {
-      if (entry.target.projectId !== projectId) continue
+      if (entry.target.ownerId !== ownerId) continue
       if (entries.length === PAGE_SIZE) {
         const last = entries.at(-1)!
         return { entries, beforeSeq: last.citation?.messageSeq ?? last.resultSeq }

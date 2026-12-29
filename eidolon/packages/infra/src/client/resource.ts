@@ -8,9 +8,8 @@ import type { ResourceOpenContext, ResourceProvider } from '@deepseek-ai/dsh-cli
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
 import type {} from '@eidolon-apps/dsh-infra/remote'
-import type { EidolonTrainingSnapshot, EidolonTrainingSnapshotInput, EidolonTrainingTarget, PlaygroundProjectId } from '../shared/training.ts'
-import { isProjectId } from '../shared/project-target.ts'
-import { readTarget, targetKey } from './target.ts'
+import type { EidolonTrainingSnapshot, EidolonTrainingSnapshotInput, EidolonTrainingTarget } from '../shared/training.ts'
+import { isCommitId, readTarget } from './target.ts'
 
 type TrainingValue = EidolonTrainingSnapshot | { readonly state: 'disconnected' }
 type Roster = Pick<IJobs, 'state' | 'watchRows'>
@@ -23,60 +22,52 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
 }
 
 /**
- * Item history shares the project's read. Runs request an exact brief and run.
+ * Item history shares the record's read. Runs request an exact brief and run.
  * @param sessionId - Session from the Sidebar slot.
  * @param directory - local cache partition only. The Host resolves the actual directory.
  * @param target - requested plan, item, brief or run, absent for the current workspace.
- * @param project - explicit project head or pinned version, independent of chat navigation.
+ * @param record - explicit record head or pinned version, independent of chat navigation.
  * @returns the resource address.
  */
 export function trainingAddress(
   sessionId: SessionId, directory: string, target?: EidolonTrainingTarget,
-  project?: { projectId: PlaygroundProjectId; revision: number; commitId?: string | undefined },
+  record?: { ownerId: SessionId; revision: number; commitId?: string | undefined },
 ): string {
   // A pinned commit is immutable. Publishing a later receipt must not remount its open review.
-  if (project && !project.commitId) directory = JSON.stringify([directory, project.revision])
+  if (record && !record.commitId) directory = JSON.stringify([directory, record.revision])
   const base = PREFIX + encodeURIComponent(sessionId) + '/' + encodeURIComponent(directory)
-  if (project?.commitId) {
-    const pinned = base + '/' + project.projectId + '/commit/' + project.commitId
-    if (!target || target.plan || target.itemId) return pinned
-    return pinned + '/' + target.version + (target.runId ? '/' + target.runId : '')
-  }
-  if (project && !target) return base + '/' + project.projectId
-  if (target?.plan || target?.itemId) return base + '/' + target.projectId
-  return target ? base + '/' + targetKey(target) : base
+  const address = record?.commitId ? base + '/commit/' + record.commitId : base
+  if (!target || target.plan || target.itemId) return address
+  return address + '/' + target.version + (target.runId ? '/' + target.runId : '')
 }
 
 function parseAddress(address: string): EidolonTrainingSnapshotInput | undefined {
   if (!address.startsWith(PREFIX)) return undefined
-  const [session, directory, projectId, ...path] = address.slice(PREFIX.length).split('/')
+  const [session, directory, ...path] = address.slice(PREFIX.length).split('/')
   if (!session || !directory || /[?#]/u.test(address)) return undefined
   try {
     const sessionId = decodeURIComponent(session) as SessionId
-    if (projectId === undefined) return { sessionId }
     let commitId: string | undefined
     if (path[0] === 'commit') {
       const id = path[1]
-      if (!isProjectId(projectId) || !id || !isProjectId(id)) return
+      if (!id || !isCommitId(id)) return
       commitId = id
       path.splice(0, 2)
     }
     const [version, runId, extra] = path
     if (extra !== undefined) return
     const owner = { sessionId, ...commitId ? { commitId } : {} }
-    if (version === undefined && (isProjectId(projectId) || /^[0-9a-f]{64}$/u.test(projectId))) {
-      return { ...owner, projectId: projectId as EidolonTrainingTarget['projectId'] }
-    }
+    if (version === undefined) return owner
     if (!version || !/^[1-9]\d*$/u.test(version)) return
-    const target = readTarget({ projectId, version: Number(version), ...runId === undefined ? {} : { runId } })
-    return target && { ...owner, ...target }
+    const target = readTarget({ ownerId: sessionId, version: Number(version), ...runId === undefined ? {} : { runId } })
+    return target && { ...owner, version: target.version, ...target.runId && { runId: target.runId } }
   } catch (_invalidEncoding) {
     return undefined
   }
 }
 
-function chatEvent({ sessionId, projectId, version, runId }: EidolonTrainingSnapshotInput): string {
-  return 'chat:' + JSON.stringify([sessionId, projectId, version, runId])
+function chatEvent({ sessionId, version, runId }: EidolonTrainingSnapshotInput): string {
+  return 'chat:' + JSON.stringify([sessionId, version, runId])
 }
 
 /** The shared Jobs roster signals changes. Its output and progress strings never supply the tab's data. */
@@ -131,7 +122,7 @@ export class TrainingResources implements ResourceProvider<'eidolon-training'> {
 
   /** Refresh an already-open record when chat navigates to it again. */
   refreshFromChat(sessionId: SessionId, target?: EidolonTrainingTarget): void {
-    const input = target?.plan || target?.itemId ? { sessionId, projectId: target.projectId } : { sessionId, ...target }
+    const input = target?.plan || target?.itemId ? { sessionId } : { sessionId, ...target }
     this.updates.dispatchEvent(new Event(chatEvent(input)))
   }
 

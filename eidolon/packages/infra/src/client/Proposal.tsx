@@ -1,8 +1,8 @@
-/** A saved card always edits or cites its own version, regardless of the project currently in view. */
+/** A saved card always edits or cites its own version, regardless of the record currently in view. */
 import { useState } from 'react'
 import { Button, IconBranchOutlineRegular, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
-import type { ProposalSource, ProposalVersionId, SavedProposal } from '../shared/board.ts'
+import type { ProposalVersionId, SavedProposal } from '../shared/board.ts'
 import { latestProposal } from '../shared/revision.ts'
 import type { PrepareDraft } from './draft.ts'
 import type { ExplorationAction, ProposalEditor } from './exploration-draft.ts'
@@ -68,25 +68,4 @@ export function ProposalControls({ t, version, versions, beginExploration, onEdi
       }} />}
     <DraftReview t={t} draft={draft} report={report} />
   </div>
-}
-
-/** @param props - fixed project commit retained for an independent proposal.
- * @returns a method chooser that never changes the source project.
- */
-export function ProposalFromSource({ t, source, goal, beginExploration }: Props & {
-  source: ProposalSource
-  goal?: string | undefined
-}) {
-  const [editing, edit] = useState<{ editor: ProposalEditor; source: ProposalSource }>()
-  const [blocked, block] = useState(false)
-  return <>
-    <BranchButton t={t} onClick={() => {
-      const editor = beginExploration()?.proposal
-      block(!editor)
-      if (editor) edit({ editor, source })
-    }} />
-    {blocked && <span role="alert">{t('draftBlocked')}</span>}
-    {editing && <ExplorationDialog t={t} initial="method" previous={goal ? { goal } : {}}
-      source={editing.source} editor={editing.editor} close={() => { edit(undefined) }} />}
-  </>
 }

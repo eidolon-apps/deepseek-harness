@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'none'; form-action 'none'; base-uri 'none'">
-<title>复核退款承诺 · Playground 离线交互稿</title>
+<title>模型对比与退款复核 · 训练场离线交互稿</title>
 <style>
 :root {
   color-scheme: light;
@@ -163,6 +163,10 @@ dialog .excerpt { background:var(--soft); padding:14px; border-radius:12px; marg
 #sessions { padding:3px; background:var(--soft); border-radius:12px; }
 #sessions [aria-pressed=true] { background:var(--paper); box-shadow:var(--shadow); font-weight:500; }
 .exploreActions .action { gap:8px; padding-inline:13px; }
+.exploreActions { flex:none; padding:6px 14px; font-size:13px; flex-wrap:wrap; position:relative; }
+.exploreActions details summary { padding:8px; cursor:pointer; }
+.exploreActions details > div { position:absolute; inset:auto 10px 100%; display:grid; gap:6px; background:var(--paper); padding:10px; border:1px solid var(--line); border-radius:14px; z-index:6; }
+.exploreActions details button { justify-content:flex-start; text-align:left; }
 .exploreActions svg { width:15px; height:15px; }
 #chat > header small { text-align:right; overflow-wrap:anywhere; }
 #blankHistory { flex:1; min-height:0; overflow:auto; padding:20px 22px; }
@@ -170,17 +174,14 @@ dialog .excerpt { background:var(--soft); padding:14px; border-radius:12px; marg
 #blankHistory .question { width:fit-content; max-width:92%; background:var(--tint); border-radius:20px; padding:9px 14px; margin:16px 0 12px auto; }
 #blankHistory h2 { font-size:21px; }
 #blankArea { padding:12px 0 6px; }
-#suggestions, .choices, .stepChoices { display:flex; flex-wrap:wrap; gap:8px; }
+#suggestions, .choices { display:flex; flex-wrap:wrap; gap:8px; }
 #suggestions { margin-top:14px; }
-#suggestions button, .choices button, .stepChoices button { color:var(--blue); border:1px solid var(--line); min-height:34px; }
-.stepChoices { margin-top:14px; }
+#suggestions button, .choices button { color:var(--blue); border:1px solid var(--line); min-height:34px; }
 #suggestions button { flex-shrink:1; text-align:left; }
 #emptyBoard { flex:1; padding:24px; display:grid; align-items:center; justify-items:center; overflow:auto; background:var(--board); }
 #emptyBoard > div { max-width:580px; }
 #emptyBoard h2 { font-size:22px; }
 #emptyBoard p { margin:10px 0 18px; }
-#mobileSteps { display:none; }
-#mobileSteps summary { cursor:pointer; font-size:13px; color:var(--blue); }
 #emptyExamples { margin:14px 0; }
 .outputExample { background:var(--paper); padding:12px 14px; border:1px solid var(--line); border-radius:16px; }
 .outputExample + .outputExample { margin-top:10px; }
@@ -189,13 +190,6 @@ dialog .excerpt { background:var(--soft); padding:14px; border-radius:12px; marg
 .fieldsPreview .row { border-top:1px solid var(--line); padding-top:6px; }
 #related { color:var(--blue); border:1px solid var(--line); margin:0 0 10px; }
 #orderNote { color:var(--muted); margin:0 4px 6px; font-size:13px; overflow-wrap:anywhere; }
-@media (max-width:900px) { #mobileSteps { display:block; } }
-#emptyBoard .paths { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; margin-bottom:12px; }
-.paths button {
-  background:var(--paper); border:1px solid var(--line); border-radius:16px; align-items:flex-start;
-  flex-direction:column; text-align:left; padding:16px; gap:4px;
-}
-.paths strong { font-size:14px; }
 #explorer {
   width:min(990px,calc(100% - 44px)); max-width:none; padding:0;
   max-height:calc(100dvh - 40px); height:min(730px,calc(100dvh - 40px)); overflow:hidden;
@@ -258,9 +252,6 @@ dialog .excerpt { background:var(--soft); padding:14px; border-radius:12px; marg
 .delta > :first-child { color:var(--muted); }
 .delta .before { color:var(--muted); margin-right:8px; }
 .delta .change { color:var(--blue); }
-#destination { margin-top:16px; }
-#destination p { margin-top:5px; }
-#scope, #newProject { margin-top:6px; }
 #explorer button, #explorer :is(div,p,small), .proposal, .planJump, #blankHistory p { overflow-wrap:anywhere; }
 #explorer button, .planJump { white-space:normal; }
 #blankHistory .planJump, #history .planJump { margin:12px 0; }
@@ -271,8 +262,6 @@ dialog .excerpt { background:var(--soft); padding:14px; border-radius:12px; marg
 .proposal .handle small { flex:none; }
 @media (max-width:1120px) {
   #mast { flex-wrap:wrap; gap:8px; padding:9px 16px; }
-  #mast .exploreActions { order:3; width:100%; }
-  #mast .exploreActions button { flex:1; }
   #mast > .sub { font-size:12px; gap:6px; }
 }
 @media (max-width:770px) {
@@ -291,7 +280,6 @@ dialog .excerpt { background:var(--soft); padding:14px; border-radius:12px; marg
   #explorer > footer button { padding-inline:10px; }
   #catalog button, #explorer label, #explorer input, #explorer select { font-size:13px; }
   #emptyBoard { padding:15px; }
-  .paths button { padding:12px; }
   .exploreActions .action { padding-inline:6px; }
 }
 @media (pointer:coarse) {
@@ -336,21 +324,16 @@ dialog .excerpt { background:var(--soft); padding:14px; border-radius:12px; marg
       <button id="blankTab" aria-pressed="false">空白会话</button>
     </nav>
   </div>
-  <div class="row exploreActions">
-    <button id="sceneEntry" class="action" aria-haspopup="dialog"><svg class="icon" aria-hidden="true"><use href="#dsw-icon-compare-split-outline-regular"></use></svg>按场景探索</button>
-    <button id="methodEntry" class="action" aria-haspopup="dialog"><svg class="icon" aria-hidden="true"><use href="#dsw-icon-gauge-outline-regular"></use></svg>按训练方法探索</button>
-  </div>
   <div class="sub"><span>离线交互稿 · 模拟数据 · 不联网、不发送</span><button id="theme">深色</button></div>
 </header>
 <nav id="tabs" class="row" aria-label="选择视图">
   <button data-view="chat" aria-pressed="true" aria-controls="chat">对话</button>
-  <button data-view="board" aria-pressed="false" aria-controls="board">画布 · <span id="totalCards">6</span></button>
+  <button data-view="board" aria-pressed="false" aria-controls="board">训练场总览 · <span id="totalCards">6</span></button>
 </nav>
 <main>
   <section id="chat" aria-labelledby="chatTitle">
     <header class="heading row spread">
       <h2 id="chatTitle">对话</h2>
-      <small id="linkLabel">关联项目　售后质检 · 转人工判断</small>
     </header>
     <div id="history">
       <p class="question">转人工的判断也帮我复核一下。</p>
@@ -400,10 +383,7 @@ dialog .excerpt { background:var(--soft); padding:14px; border-radius:12px; marg
       <div id="blankArea">
         <h2>想让模型帮你做什么？</h2>
         <p class="sub">直接描述想要的结果。你也可以从任一步开始，拿到需要的东西就结束。</p>
-        <details id="mobileSteps">
-          <summary>选择这次要完成的工作</summary>
-          <div class="stepChoices" aria-label="按阶段开始"></div>
-        </details>
+        <div class="choices"><button id="compareExample">比较两个已有模型</button></div>
       </div>
       <div id="thread" aria-live="polite"></div>
       <div id="suggestions"></div>
@@ -413,8 +393,24 @@ dialog .excerpt { background:var(--soft); padding:14px; border-radius:12px; marg
       <span></span>
       <div class="row"><button id="trySwitch" hidden>模拟改用 SFT</button><button id="removePlan" aria-label="移除方案引用">移除</button></div>
     </div>
+    <div class="row exploreActions">
+      <details id="exploreMenu">
+        <summary>探索</summary>
+        <div>
+          <button id="sceneEntry" class="action" aria-haspopup="dialog"><svg class="icon" aria-hidden="true"><use href="#dsw-icon-compare-split-outline-regular"></use></svg>按场景探索</button>
+          <button id="methodEntry" class="action" aria-haspopup="dialog"><svg class="icon" aria-hidden="true"><use href="#dsw-icon-gauge-outline-regular"></use></svg>按训练方法探索</button>
+        </div>
+      </details>
+      <details id="addMenu">
+        <summary aria-label="添加">＋</summary>
+        <div>
+          <button id="continueExplore" class="action" aria-haspopup="dialog">探索方案</button>
+          <button id="reuse" class="action" aria-haspopup="dialog">引用已有成果</button>
+        </div>
+      </details>
+    </div>
     <div class="composer" id="blankComposer" hidden>
-      <textarea id="blankGoal" aria-label="空白会话草稿" placeholder="试试“帮我看看客服退款问题”"></textarea>
+      <textarea id="blankGoal" aria-label="空白会话草稿" placeholder="描述你的需求"></textarea>
       <div class="row spread"><small>本地模拟对话</small><button id="continueChat" class="action" disabled>继续对话</button></div>
     </div>
     <div class="composer" id="reviewComposer">
@@ -423,32 +419,30 @@ dialog .excerpt { background:var(--soft); padding:14px; border-radius:12px; marg
         <button id="remove" aria-label="移除第 47 条引用" title="移除引用"><svg class="icon" aria-hidden="true"><use href="#dsw-icon-close-outline-regular"></use></svg></button>
       </div>
       <textarea id="draft" aria-label="对话草稿" placeholder="写下你的问题">先查原因，别重训。</textarea>
-      <div class="row spread"><small>本次写入 · 售后质检</small><button class="action" id="preview">预览消息</button></div>
+      <div class="row spread"><small>仅供离线预览。</small><button class="action" id="preview">预览消息</button></div>
     </div>
   </section>
   <section id="board" aria-labelledby="boardTitle">
     <header id="toolbar" class="heading row spread">
       <h2 class="row" id="boardTitle"><svg class="icon" aria-hidden="true"><use href="#dsw-icon-gauge-outline-regular"></use></svg>Playground</h2>
-      <div class="row" id="controls" role="group" aria-label="画布工具">
+      <div class="row" id="controls" role="group" aria-label="卡片视图工具">
         <div class="scale row">
           <button id="smaller" aria-label="缩小" title="缩小">−</button>
           <button id="zoom" title="恢复 100% 缩放">100%</button>
           <button id="larger" aria-label="放大" title="放大">+</button>
         </div>
         <button id="fit" title="缩放以查看所有成果">看全部</button>
-        <button id="arrange" title="重新排列当前画布上的卡片">整理</button>
+        <button id="arrange" title="重新排列当前训练场的卡片">整理</button>
       </div>
     </header>
     <div id="emptyBoard" hidden>
       <div>
-        <h2 id="emptyTitle">从哪里开始？</h2>
-        <p class="sub" id="emptyNote">从问题、已有数据或模型开始。场景、训练方法和阶段都可以稍后再定。</p>
+        <h2 id="emptyTitle">本次对话的训练场</h2>
+        <p class="sub" id="emptyNote">请在主对话中描述目标。方案、进度和评测结果会显示在这里。</p>
         <div id="emptyExamples" hidden></div>
-        <div class="paths" aria-label="选择起步阶段"></div>
-        <button id="justChat" class="action">跳过选项，直接聊</button>
       </div>
     </div>
-    <div id="stage" tabindex="0" role="region" aria-label="成果画布，拖动空白处或按方向键平移">
+    <div id="stage" tabindex="0" role="region" aria-label="训练场总览，拖动空白处或按方向键平移">
       <div id="world">
         <article class="sheet" id="criteria" aria-label="退款承诺抽取，任务第 2 版">
           <header class="handle" tabindex="0" aria-label="退款承诺抽取，拖动或按方向键移动">
@@ -538,6 +532,17 @@ dialog .excerpt { background:var(--soft); padding:14px; border-radius:12px; marg
     <div class="row spread legend"><span>拖动空白处平移 · 拖动标题移动成果</span><span>本会话的 <span id="totalLabel">6</span> 份成果</span></div>
   </section>
 </main>
+<dialog id="assets" aria-labelledby="assetsTitle">
+  <h2 id="assetsTitle">复用其他会话的成果</h2>
+  <label for="asset">从同一工作区选择一份成果</label>
+  <select id="asset">
+    <option>数据集 · 定义退款承诺 · D7 · 第 2 版</option>
+    <option>模型 · 定义退款承诺 · 第 4 版</option>
+    <option>评测结果 · 定义退款承诺 · 第 4 版 · 4 条误报</option>
+  </select>
+  <p class="sub">仅添加模拟引用，保留现有草稿。不会发送或执行训练。</p>
+  <div class="row"><button id="cancelAsset">取消</button><button id="addAsset" class="action primary">加入草稿</button></div>
+</dialog>
 <dialog id="confirmation" aria-labelledby="dialogTitle">
   <h2 id="dialogTitle">引用到草稿</h2>
   <p id="origin" class="sub">售后质检 / 任务第 2 版 / 自测集 D7<br>来源会话 · 定义退款承诺</p>
@@ -599,12 +604,6 @@ dialog .excerpt { background:var(--soft); padding:14px; border-radius:12px; marg
     <h3 id="reviewTitle"></h3>
     <div id="differences"></div>
     <div id="reviewProof"></div>
-    <div id="destination">
-      <label for="scope">保存位置</label>
-      <select id="scope"></select>
-      <input id="newProject" aria-label="新项目名称" placeholder="填写要新建并关联的项目名称" maxlength="40" hidden>
-      <p id="scopeNote" class="sub"></p>
-    </div>
   </div>
   <footer class="row spread">
     <small id="effect">仅模拟方案，不执行训练</small>
@@ -614,7 +613,6 @@ dialog .excerpt { background:var(--soft); padding:14px; border-radius:12px; marg
       <button id="backEdit" hidden>返回编辑</button>
       <button id="seeChanges" class="action primary">预览变更</button>
       <button id="replaceLocked" class="action primary" hidden>替换已锁定的方法</button>
-      <button id="storeProject" class="action primary" hidden>确认另存到项目</button>
       <button id="savePlan" class="action primary" hidden>确认保存方案</button>
     </div>
   </footer>
@@ -875,12 +873,23 @@ function setCitation(active) {
   const target = matchMedia('(pointer:coarse)').matches ? (active ? 'remove' : 'preview') : 'draft';
   byId(target).focus({ preventScroll:true });
 }
+byId('reuse').onclick = () => byId('assets').showModal();
+byId('cancelAsset').onclick = () => byId('assets').close();
+byId('addAsset').onclick = () => {
+  const input = byId(session === review ? 'draft' : 'blankGoal');
+  const reference = '【引用 ' + byId('asset').value + '】';
+  if (!input.value.includes(reference)) input.value += (input.value ? '\n' : '') + reference;
+  input.dispatchEvent(new Event('input', {bubbles:true}));
+  byId('assets').close();
+  setPane('chat');
+  input.focus();
+};
 function preview(adding) {
   const reference = adding ? sample : cited;
   byId('dialogTitle').textContent = adding ? (cited ? '替换第 ' + cited + ' 条引用' : '引用到草稿') : '预览消息';
   byId('origin').hidden = !reference;
   byId('excerpt').textContent = [reference ? citation(reference) : '', session.reference ? describeReference(session.reference) : '', byId('draft').value].filter(Boolean).join('\n\n');
-  byId('notice').textContent = adding ? '保留现有草稿，仅附上报告版本、样本位置和判断摘要。不会附上对话原文。' : '仅供离线预览。不会发送消息、修改项目或启动训练。';
+  byId('notice').textContent = adding ? '保留现有草稿，仅附上报告版本、样本位置和判断摘要。不会附上对话原文。' : '仅供离线预览。不会发送消息或启动训练。';
   byId('cancel').hidden = !adding;
   byId('accept').textContent = adding ? (cited ? '替换引用' : '添加引用') : '关闭';
   byId('accept').onclick = () => {
@@ -920,14 +929,7 @@ dialog.onclick = event => {
 
 
 // All session and proposal changes live in this page until reload.
-const steps = [
-  ['定义任务', '约定输出、错例与验收标准', '我想先定义要解决的问题。'],
-  ['准备数据', '清洗、标注与抽审', '帮我检查已有数据，还缺什么？'],
-  ['评测与对比', '找出退化和证据缺口', '对比两个版本，先给我一份报告。'],
-  ['训练与改进', '试验不同的学习方法', '我想用自己的示范改进小模型。'],
-  ['复现实验', '复现结果或做消融', '帮我复现一次实验。'],
-  ['试用与交付', '试答、批处理或导出', '我想试用已有模型，然后导出结果。']
-];
+const steps = ['定义任务', '准备数据', '评测与对比', '训练与改进', '复现实验', '试用与交付'];
 const scenes = [
   ['退款承诺抽取', '结构化抽取 · 客服对话 → 四个字段'],
   ['退款到账核验', '核对事实 · 支付流水 → 到账状态'],
@@ -1032,11 +1034,11 @@ function action(text, onClick, style) {
   button.onclick = onClick;
   return button;
 }
-function state(cards, selection, projects) {
-  return { cards, selection, projects, view: null, manual:false, record:null, reference:null, plans:[], conversation:0, intent:'', step:'' };
+function state(cards, selection) {
+  return { cards, selection, view: null, manual:false, record:null, reference:null, plans:[], conversation:0, intent:'' };
 }
-const review = state(sheets, selected, ['售后质检','转人工判断']);
-const blank = state([], null, []);
+const review = state(sheets, selected);
+const blank = state([], null);
 let session = review;
 let serial = 0;
 function switchTo(next) {
@@ -1053,12 +1055,13 @@ function switchTo(next) {
   sheets = session.cards;
   for (const card of sheets) card.hidden = false;
   const reviewing = session === review;
-  byId('sessionLabel').textContent = reviewing ? '复核退款承诺' : '空白会话';
+  byId('sessionLabel').textContent = reviewing ? '复核退款承诺' : byId('blankTab').textContent;
   byId('reviewTab').setAttribute('aria-pressed', reviewing);
   byId('blankTab').setAttribute('aria-pressed', !reviewing);
   historyPanel.hidden = byId('reviewComposer').hidden = !reviewing;
   byId('blankHistory').hidden = byId('blankComposer').hidden = reviewing;
   manual = session.manual;
+  lastWidth = lastHeight = 0;
   select(session.selection);
   syncSession();
   setPane('chat');
@@ -1067,8 +1070,22 @@ function switchTo(next) {
     draw();
   }
 }
+for (const id of ['exploreMenu','addMenu']) {
+  const menu = byId(id);
+  menu.onclick = event => {
+    if (event.target.closest('button')) menu.open = false;
+  };
+}
+byId('continueExplore').onclick = () => byId('sceneEntry').click();
+function showInputs() {
+  const home = session === blank && !byId('blankArea').hidden;
+  byId('exploreMenu').hidden = !home;
+  byId('continueExplore').hidden = home;
+}
 function syncSession() {
-  byId('linkLabel').textContent = session.projects.length ? '关联项目　' + session.projects.join(' · ') : '尚未关联项目';
+  byId('exploreMenu').open = false;
+  byId('addMenu').open = false;
+  showInputs();
   byId('totalCards').textContent = byId('totalLabel').textContent = sheets.length;
   byId('emptyBoard').hidden = !!sheets.length;
   stage.hidden = byId('controls').hidden = !sheets.length;
@@ -1107,10 +1124,9 @@ const newLine = (origin='', options={}) => ({
 let lineage;
 let config;
 let axis;
-let inspected;
 let originalScene;
 const preferences = () => ['DPO','ORPO'].includes(config.method);
-const pairedStep = steps[1][0], evaluation = steps[2][0];
+const pairedStep = steps[1], evaluation = steps[2];
 const proof = plan => {
   const {scene,method,update,stage} = plan;
   const paired = ['DPO','ORPO'].includes(method);
@@ -1257,10 +1273,9 @@ function mode(kind) {
   byId('keepDraft').hidden = byId('seeChanges').hidden = !editing;
   byId('backEdit').hidden = byId('savePlan').hidden = kind !== 'review';
   byId('replaceLocked').hidden = kind !== 'replace';
-  byId('destination').hidden = byId('storeProject').hidden = kind !== 'project';
   byId('cancelPlan').textContent = kind === 'history' ? '关闭' : '取消';
-  byId('explorerTitle').textContent = {edit:'探索方案', review:'预览变更', history:'查看已保存的方案', project:'另存到项目', replace:'确认替换已锁定的方法'}[kind];
-  byId('effect').textContent = kind === 'project' ? '仅模拟关联与另存，不执行训练' : '仅存本会话，不写项目、不发送';
+  byId('explorerTitle').textContent = {edit:'探索方案', review:'预览变更', history:'查看已保存的方案', replace:'确认替换已锁定的方法'}[kind];
+  byId('effect').textContent = '仅存本会话，不发送';
 }
 function openEditor(direction, record=session.record || newLine()) {
   lineage = record;
@@ -1306,55 +1321,19 @@ function previewChanges() {
   byId('reviewPane').scrollTop = 0;
   byId('backEdit').focus({preventScroll:true});
 }
-function inspect(plan, project=false) {
-  inspected = plan;
+function inspect(plan) {
   byId('sceneReminder').hidden = true;
-  mode(project ? 'project' : 'history');
+  mode('history');
   byId('sourceLabel').textContent = plan.lineage.origin || '本会话的模拟方案';
   byId('reviewTitle').textContent = plan.title;
   showComparison(plan.config);
-  if (project) {
-    const dropdown = byId('scope');
-    dropdown.replaceChildren(new Option('选择项目…',''));
-    for (const title of new Set([...session.projects,'售后质检','转人工判断'])) {
-      const linked = session.projects.includes(title);
-      dropdown.add(new Option((linked ? '已关联 · ' : '关联已有 · ') + title,title));
-    }
-    dropdown.add(new Option('新建并关联项目','__create'));
-    dropdown.value = session === review ? '售后质检' : session.projects[0] || '';
-    byId('newProject').value = '';
-    updateScope();
-  }
   explorer.showModal();
   byId('reviewPane').scrollTop = 0;
 }
-function updateScope() {
-  const scope = byId('scope').value;
-  const creating = scope === '__create';
-  byId('newProject').hidden = !creating;
-  const name = creating ? byId('newProject').value.trim() : scope;
-  const collision = creating && [...session.projects,'售后质检','转人工判断','__create'].includes(name);
-  const linked = session.projects.includes(name);
-  byId('scopeNote').textContent = collision ? '该名称已使用，请选择已有项目或换个名称。' :
-    !name ? '选择后再确认。取消不会改变会话的关联。' :
-    '智能客服 / '+name+' · '+(linked ? '仅另存这版方案。' : '确认后同时关联当前会话，仅另存这版方案。')+' 不切换画布。';
-  byId('storeProject').disabled = !name || collision;
-  return name;
-}
-byId('scope').onchange = byId('newProject').oninput = updateScope;
-byId('storeProject').onclick = () => {
-  const name = updateScope();
-  if (!session.projects.includes(name)) session.projects.push(name);
-  inspected.copy = name;
-  renderPlan(inspected);
-  syncSession();
-  explorer.close();
-  inspected.card.querySelector('.handle').focus();
-};
 byId('sceneEntry').onclick = () => openEditor('scene');
 byId('methodEntry').onclick = () => openEditor('method');
 byId('another').onclick = () => openEditor('method',
-  newLine('另试方法 · 引用只读候选 v4，沿用 LoRA，可调整', {scene:refund,update:'LoRA',stage:steps[3][0]}));
+  newLine('另试方法 · 引用只读候选 v4，沿用 LoRA，可调整', {scene:refund,update:'LoRA',stage:steps[3]}));
 byId('exitExplorer').onclick = byId('cancelPlan').onclick = () => explorer.close();
 byId('seeChanges').onclick = previewChanges;
 byId('backEdit').onclick = () => { mode('edit'); byId('seeChanges').focus(); };
@@ -1421,7 +1400,6 @@ function renderPlan(plan) {
     (basis.caution || fields.stage === evaluation ? basis.title : fields.scene === refund ? 'T1 获准训练 · D7 仅自测' : '待核实输入和证据'),basis.caution ? 'warn' : 'sub');
   card.append(handle,tags,line);
   if (fields.goal) card.append(element('p',fields.goal));
-  if (plan.copy) card.append(element('p','模拟另存 · '+plan.copy,'good'));
   const buttons = element('footer');
   if (record.last === plan) buttons.append(action('编辑方案',()=>openEditor('method',record)));
   if (version) {
@@ -1433,7 +1411,6 @@ function renderPlan(plan) {
       toChat(plan);
       if (!matchMedia('(pointer:coarse)').matches) byId(session === review?'draft':'blankGoal').focus({preventScroll:true});
     }));
-    if (!plan.copy) buttons.append(action('另存到项目',()=>inspect(plan,true)));
   }
   buttons.append(action('回到会话',()=>toChat(plan),'back'));
   card.append(buttons);
@@ -1485,6 +1462,110 @@ byId('keepDraft').onclick = () => { explorer.close(); saveLocal(lineage,config,f
 
 const blankInput = byId('blankGoal');
 const suggestions = byId('suggestions');
+// An offline conversation. Each shortcut keeps the exact object it was created for.
+const comparisons = [];
+let pendingComparison;
+function revealExample(item) {
+  setPane('board');
+  select(item.card);
+  center(item.card, 1);
+  item.card.querySelector('.handle').focus({preventScroll:true});
+}
+function chatExample(node) {
+  setPane('chat');
+  node.scrollIntoView({block:'nearest'});
+  node.focus({preventScroll:true});
+}
+function exampleCard(title, description, sources, label) {
+  const card = element('article',undefined,'sheet proposal');
+  card.id = 'example-'+(++serial);
+  card.setAttribute('aria-label',title);
+  const handle = element('header',undefined,'handle');
+  handle.tabIndex = 0;
+  handle.append(element('h3',title),element('small',label));
+  const links = element('div',undefined,'choices');
+  const footer = element('footer');
+  const item = {title,card,footer};
+  for (const source of sources) links.append(action(source.title,()=>revealExample(source)));
+  const jump = action('查看'+title,()=>revealExample(item),'action');
+  jump.dataset.target = card.id;
+  jump.setAttribute('aria-controls',card.id);
+  jumps.push(jump);
+  byId('thread').append(jump);
+  footer.append(action('回到对话',()=>chatExample(jump),'back'));
+  card.append(handle,element('p',description),links,footer);
+  const bottom = Math.max(0,...sheets.map(sheet=>sheet.offsetTop+sheet.offsetHeight));
+  sheets.push(card);
+  world.append(card);
+  syncSession();
+  if (manual) place(card,0,bottom+16);
+  else arrange();
+  select(card);
+  center(card);
+  chatExample(jump);
+  return item;
+}
+function requestComparison(item) {
+  if (pendingComparison?.item === item) return chatExample(pendingComparison);
+  pendingComparison?.expire();
+  const request = element('div',undefined,'outputExample');
+  request.tabIndex = -1;
+  request.item = item;
+  pendingComparison = request;
+  const status = item.card.querySelector('small');
+  status.textContent = '等待对话确认';
+  request.append(element('strong','确认评测 · '+item.title),
+    element('p','固定模型甲、乙和同一评分规则。只在所选数据上评测一次，不训练、不发布。本次为离线模拟。'));
+  const controls = element('div',undefined,'choices');
+  function resolve(approved) {
+    if (pendingComparison !== request) return;
+    pendingComparison = null;
+    controls.remove();
+    status.textContent = approved ? '模拟评测完成' : '未执行';
+    request.append(element('p',approved?'已确认模拟评测':approved === false?'已取消，保留原方案。':'数据已变更。原确认已失效，请从所需版本重新开始。'));
+    if (!approved) return chatExample(request);
+    item.start.remove();
+    const report = exampleCard(item.title+' · 报告','模拟评测已结束。两个模型使用同一份输入，未启动训练。',[item],'模拟结果');
+    comparisons.push(report);
+    for (const other of comparisons.slice(0,-1)) {
+      const compare = action('与'+other.title+'对比',()=>{
+        compare.remove();
+        exampleCard('评测条件对比','两次采用不同的数据版本。可以分别查看结果，不能据此断言模型有所改善。',[other,report],'两份报告');
+      });
+      report.footer.prepend(compare);
+    }
+    if (!manual) arrange();
+  }
+  request.expire = () => resolve();
+  controls.append(action('暂不执行',()=>resolve(false)),action('确认模拟评测',()=>resolve(true),'action'));
+  request.append(controls);
+  byId('thread').append(request);
+  chatExample(request);
+}
+function comparisonChoice(origin, prior) {
+  pendingComparison?.expire();
+  const choice = prior ? 0 : ++origin.choices;
+  const name = prior ? prior.name : '评测集 '+(choice <= 26 ? String.fromCharCode(64+choice) : choice);
+  const title = prior ? name+' · 修订 '+(++origin.revisions) : name;
+  const description = prior ? '依据所选版本修订标注，原版保留。' : '独立的评测材料。两份模型都使用这份数据。';
+  const item = exampleCard(title,description,[prior || origin],'未执行');
+  item.name = name;
+  blank.comparison = {origin,item};
+  item.start = action('开始评测',()=>requestComparison(item));
+  item.footer.prepend(item.start,action('换一份数据',()=>comparisonChoice(origin)),action('修订数据',()=>comparisonChoice(origin,item)));
+  if (!manual) arrange();
+  center(item.card);
+}
+byId('compareExample').onclick = () => simulate('比较两个已有模型。先给我方案，不要跑。','compare');
+function compareModels() {
+  byId('sessionLabel').textContent = byId('blankTab').textContent = '比较已有模型';
+  reply('先固定模型甲、乙和评分规则，再选择评测集。可以随时换数据或修订标注。');
+  const origin = exampleCard('模型对比方案','比较甲和乙在相同输入上的结果，列出表现不同的样本。无需重新训练。',[],'未执行');
+  origin.choices = 0;
+  origin.revisions = 0;
+  origin.footer.prepend(action('换一份数据',()=>comparisonChoice(origin)));
+  comparisonChoice(origin);
+}
 function promptOptions(options) {
   suggestions.replaceChildren(...options.map(([copy,route])=>action(copy,()=>simulate(copy,route))));
 }
@@ -1497,8 +1578,6 @@ function reply(text,options=[]) {
     const refundFlow = promise || options.some(([,route]) => route === 'promises');
     if (refundFlow) {
       board.hidden = false;
-      document.querySelector('.paths').hidden = true;
-      byId('justChat').textContent = '回到对话';
       byId('emptyTitle').textContent = promise ? '退款承诺抽取 · 一条示例' : '两种判断，需要不同的证据';
       byId('emptyNote').textContent = promise ? '只记录客服明确说过的事实。未确认到账时，状态留空。' : '同一段对话能证明承诺，核实到账还要看支付系统。';
       for (const name of promise ? [refund] : [refund,'退款到账核验']) {
@@ -1517,7 +1596,6 @@ function reply(text,options=[]) {
 }
 function propose(settings) {
   const proposal = newLine('',settings);
-  blank.step = '';
   reply('我把已确认的条件放进了方案草稿。可以编辑或只保留当前结果。');
   saveLocal(proposal,proposal.start,false);
   setPane('chat');
@@ -1560,7 +1638,15 @@ byId('trySwitch').onclick = () => {
 function simulate(text,route='') {
   if (session !== blank || !text.trim()) return;
   byId('blankArea').hidden = true;
+  showInputs();
   byId('thread').append(element('p',text,'question'));
+  if (blank.comparison) {
+    const {origin,item} = blank.comparison;
+    if (route === 'replace' || /^(?:请)?换一份数据[。！]?$/.test(text)) return comparisonChoice(origin);
+    if (route === 'revise' || /^(?:请)?修订数据[。！]?$/.test(text)) return comparisonChoice(origin,item);
+    return reply('离线示例中正在讨论'+item.title+'。可以选择下一步，也可以从历史卡片开始模拟评测。',[['换一份数据','replace'],['修订数据','revise']]);
+  }
+  if (route === 'compare' || /(?:比较|对比).*两个.*模型/.test(text)) return compareModels();
   const describe = blank.conversation === 0 || blank.conversation === 3;
   if (describe) blank.intent = text;
   const sampleRefund = /退款|退钱|退回/.test(blank.intent);
@@ -1570,18 +1656,18 @@ function simulate(text,route='') {
     /抽取/.test(blank.intent) ? '结构化抽取' : '';
   if (route === 'cash' || (!extraction && /实际到账|核对到账|钱.*到账/.test(text))) {
     blank.conversation = 3;
-    propose({scene:'退款到账核验',stage:steps[1][0],goal:'缺少支付回执。先用订单号匹配真实支付记录，禁止根据客服承诺判定已到账。'});
+    propose({scene:'退款到账核验',stage:steps[1],goal:'缺少支付回执。先用订单号匹配真实支付记录，禁止根据客服承诺判定已到账。'});
   } else if (route === 'promises' || (sampleRefund && extraction && !target)) {
     blank.conversation = 2;
     reply('“会为您原路退回 86 元。”可以提取金额和方式，退款状态要留空。这次只整理文件，还是想让模型反复处理？',
       [['只整理文件','file'],['想要能反复用的模型','model']]);
-  } else if (route === 'model' || route === 'file' || route === 'report' || target || blank.step || /只评测|文件|只要报告|DPO|SFT|蒸馏/i.test(text)) {
+  } else if (route === 'model' || route === 'file' || route === 'report' || target || /只评测|文件|只要报告|DPO|SFT|蒸馏/i.test(text)) {
     blank.conversation = 3;
     const method = methods.find(([name])=>text.toLowerCase().includes(name.toLowerCase()))?.[0] || '';
     const model = route === 'model' || target || !!method;
-    const stageName = route === 'file' || /文件/.test(text) ? steps[1][0] :
-      route === 'report' || /只评测|只要报告/.test(text) ? evaluation : blank.step || (model ? steps[3][0] : '');
-    const suggested = task === refund && model && stageName === steps[3][0] && !method;
+    const stageName = route === 'file' || /文件/.test(text) ? steps[1] :
+      route === 'report' || /只评测|只要报告/.test(text) ? evaluation : (model ? steps[3] : '');
+    const suggested = task === refund && model && stageName === steps[3] && !method;
     if (suggested) reply('T1 里有获准训练的示范，可以先试监督微调（SFT）。D7 只做自测。这个建议可以修改。');
     propose({scene:task,method:suggested ? 'SFT' : method,stage:stageName,
       goal:task === refund ? '抽取退款承诺、金额、方式和状态。没说的留空，不能把承诺当成已退款。' :
@@ -1614,29 +1700,11 @@ byId('continueChat').onclick = () => {
 blankInput.onkeydown = event => {
   if ((event.metaKey || event.ctrlKey) && event.key === 'Enter' && !event.isComposing) byId('continueChat').click();
 };
-function startAt(label, example) {
-  setPane('chat');
-  if (blankInput.value.trim()) openEditor('scene',newLine('',{stage:label,goal:blankInput.value}));
-  else {
-    blank.step = label;
-    blankInput.value = example;
-    blankInput.oninput();
-    blankInput.focus();
-  }
-}
-for (const [label,desc,example] of steps) {
-  byId('stageChoice').add(new Option(label,label));
-  const pick = () => startAt(label,example);
-  document.querySelector('.stepChoices').append(action(label,pick));
-  const tile = action('',pick);
-  tile.append(element('strong',label),element('small',desc));
-  document.querySelector('.paths').append(tile);
-}
-byId('justChat').onclick = () => { setPane('chat'); blankInput.focus(); };
-promptOptions([['帮我看看客服退款问题','refund']]);
+for (const label of steps) byId('stageChoice').add(new Option(label,label));
 
 select(selected);
 resize();
+switchTo(blank);
 new ResizeObserver(resize).observe(stage);
 historyPanel.scrollTop = historyPanel.scrollHeight;
 narrow.addEventListener('change', () => {

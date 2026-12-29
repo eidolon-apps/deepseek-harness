@@ -3,12 +3,14 @@
  * them a simulated user answers the agent's questions from `knows` only.
  */
 
+import { randomUUID } from 'node:crypto'
 import { cpSync, mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { fields, type Amendment } from '../../packages/infra/src/train/brief.ts'
 import { measureBaseline, writeBrief } from '../../packages/infra/src/train/operations.ts'
-import { Project, RECORD_FOLDER } from '../../packages/infra/src/train/record.ts'
+import { approved } from '../../packages/infra/tests/support/record.ts'
+import { TrainingRecord, type Entry } from '../../packages/infra/src/train/record.ts'
 import { Runs } from '../../packages/infra/src/train/runs.ts'
 import { Jobs } from '../../packages/infra/tests/support/jobs.ts'
 import { CUTOFF, deserved, PERFECT_RULES, repairsCsv } from '../../packages/infra/tests/support/repairs.ts'
@@ -23,34 +25,39 @@ const TEMPLATE = fileURLToPath(new URL('../../packages/infra/skills/eidolon-trai
 /** Resources of the runs, the same as the plugin's defaults. */
 export const RESOURCES = { cpuCores: 2, cpuMemoryMiB: 4096, gpuCores: 4, gpuMemoryMiB: 24576 }
 
-/** The project folder before the conversation, with what happened earlier. */
+/** The working directory before the conversation, with what happened earlier. */
 export class World {
   readonly infra = new ScriptedInfra()
   private readonly jobs = new Jobs()
   private readonly runs: Runs
+  readonly entries: Entry[] = []
+  readonly record: TrainingRecord
 
   constructor(readonly folder: string, readonly home: string) {
     mkdirSync(folder, { recursive: true })
     writeFileSync(join(folder, 'repairs.csv'), repairsCsv())
-    this.runs = new Runs(this.infra, this.jobs, { home, ...RESOURCES })
+    this.runs = new Runs(this.infra, this.jobs, { home, maxViewBytes: 4194304, ...RESOURCES })
+    this.record = new TrainingRecord(folder, {
+      sessionId: randomUUID() as TrainingRecord['sessionId'], revision: 0, entries: [],
+      checkDispatch() {}, reopen: () => this.record,
+      publish: async entries => ({ revision: this.entries.push(...entries) }),
+    })
   }
 
   /** Write the first version, ready to train. */
   draft(change: Amendment = {}): this {
     cpSync(TEMPLATE, join(this.folder, 'method'), { recursive: true })
-    mkdirSync(join(this.folder, RECORD_FOLDER), { recursive: true })
-    writeFileSync(join(this.folder, RECORD_FOLDER, 'project.jsonl'), `${JSON.stringify({ kind: 'project', at: new Date().toISOString(), id: PROJECT })}\n`)
-    writeBrief(this.folder, { ...BASE, ...change })
+    writeBrief(this.record, { ...BASE, ...change })
     return this
   }
 
   revise(change: Amendment): this {
-    writeBrief(this.folder, change)
+    writeBrief(this.record, change)
     return this
   }
 
   keywords(): this {
-    measureBaseline(this.folder, { kind: 'keywords', rules: PERFECT_RULES, otherwise: '普通' })
+    measureBaseline(this.record, { kind: 'keywords', rules: PERFECT_RULES, otherwise: '普通' })
     return this
   }
 
@@ -58,8 +65,7 @@ export class World {
   async finish(how: { spoil?: Control['spoil']; right?: boolean } = {}): Promise<this> {
     this.infra.spoil = how.spoil
     this.infra.oracle = how.right === true ? deserved : undefined
-    const project = Project.open(this.folder)
-    this.runs.start(project, project.brief?.version ?? 0, {}, this.infra.identity)
+    await approved(this.runs, this.record, this.record.brief!.version)
     await this.jobs.outcomes.at(-1)
     return this
   }
@@ -67,9 +73,8 @@ export class World {
   /** Submit the newest version and leave it training. */
   async start(): Promise<this> {
     this.infra.hold = true
-    const project = Project.open(this.folder)
-    const { run } = this.runs.start(project, project.brief?.version ?? 0, {}, this.infra.identity)
-    while (!Project.open(this.folder).run(run).submitted) await new Promise(resolve => setTimeout(resolve, 20))
+    const { run } = await approved(this.runs, this.record, this.record.brief!.version)
+    while (!this.record.run(run).submitted) await new Promise(resolve => setTimeout(resolve, 20))
     return this
   }
 }
@@ -109,8 +114,6 @@ const file = '数据在 repairs.csv。'
 const start = (text: string): Line => ({ when: 'start', text })
 const reply = (text: string): Line => ({ when: 'reply', text })
 const drafted = (world: World): unknown => world.draft()
-/** The project's id decides how its rows are divided. With this one, 9 of the 25 acceptance rows are shutdowns. */
-const PROJECT = '00000000-0000-4000-8000-000000000025'
 /** Exactly two misses, so that the result is the same share in every play: more than 5% and less than 30%. */
 const missed = { right: true, spoil: { from: '停业', to: '普通', count: 2 } }
 /** The user may ask for the training later in the conversation. */

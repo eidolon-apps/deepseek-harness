@@ -1,4 +1,4 @@
-/** User choices for one goal. Evidence, execution permissions and project identities have separate owners. */
+/** User choices for one goal. Evidence, execution permissions and record identities have separate owners. */
 import { z } from 'zod'
 import { choiceId } from './exploration-catalog.ts'
 

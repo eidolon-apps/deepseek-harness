@@ -9,6 +9,7 @@
     "reload:web": "sh dev/web.sh reload",
     "build": "pnpm -r run build",
     "typecheck": "pnpm -r run typecheck",
-    "test": "node --test dev/*.test.mjs evals/live/llm/*.test.mjs && pnpm -r run test"
+    "test:vibe": "node --test evals/vibe/*.test.mjs",
+    "test": "node --test dev/*.test.mjs evals/live/llm/*.test.mjs evals/vibe/*.test.mjs && pnpm -r run test"
   }
 }

@@ -1,0 +1,23 @@
+.home,
+.frame {
+  display: contents;
+}
+
+.home {
+  --dsh-hero-selected-workspace-display: none;
+}
+
+.shortcuts {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  min-width: 0;
+}
+
+button.launcher {
+  width: 28px;
+  padding: 0;
+  flex: none;
+}

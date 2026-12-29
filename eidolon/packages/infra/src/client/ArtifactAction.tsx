@@ -3,14 +3,17 @@ import type {} from '@deepseek-ai/dsh-client-ui-chat/client'
 import { z } from 'zod'
 import type { ConversationNodeDefinitionInput } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import {
-  Button, IconCompareSplitOutlineRegular, IconGaugeOutlineRegular, IconLayersOutlineRegular, IconListPenOutlineRegular,
+  Button, IconChevronRightOutlineRegular, IconCompareSplitOutlineRegular, IconGaugeOutlineRegular, IconLayersOutlineRegular, IconListPenOutlineRegular,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
+import type { EvidenceTarget } from './target.ts'
+import type { ArchiveEntry } from '../shared/archive.ts'
 import type { ArtifactKind, ArtifactOccurrence } from '../shared/artifacts.ts'
-import { MAX_TRIAL_INPUTS } from '../shared/learning.ts'
-import { directoryAddress } from './projects.ts'
+import type { EidolonTrainingSnapshot } from '../shared/training.ts'
+import { MAX_TRIAL_INPUTS, modelPage } from '../shared/learning.ts'
+import { stateAddress } from './training-state.ts'
 import { trainingAddress } from './resource.ts'
-import { matchesTarget } from './target.ts'
+import { deliveryIcons, returnedPredictions, verifiedDelivery } from './delivery.ts'
 import { RESULT_NODE } from './artifact-navigation.ts'
 import type { MarkedRow } from './feedback.ts'
 import type { NS } from './locales.ts'
@@ -18,7 +21,7 @@ import css from './Chat.module.css'
 
 declare module '@deepseek-ai/dsh-client-ui-chat/client' {
   interface ChatNodeDataMap {
-    [RESULT_NODE]: ArtifactOccurrence | { occurrence: ArtifactOccurrence; body: string }
+    [RESULT_NODE]: ArchiveEntry | ArtifactOccurrence | { occurrence: ArtifactOccurrence; body: string }
   }
 }
 
@@ -39,7 +42,14 @@ export const artifactAction: ConversationNodeDefinitionInput<null> = {
     if (start?.event.type !== 'tool/result') return null
     const { location, event } = start
     if (location.kind !== 'turn' && location.kind !== 'step') return null
-    const data = location.turn.data.get('eidolonTraining')?.published?.get(event.seq)
+    const links = location.turn.data.get('eidolonTraining')
+    const archive = links?.archived?.get(event.seq)
+    if (archive) return {
+      key, id, kind: RESULT_NODE, target: 'chat', location, anchorSeq: event.seq,
+      groupTree: 'turn', visibility: 'visible',
+      data: { ...archive, at: event.time, resultSeq: event.seq, callId: event.data.message.source.callId },
+    }
+    const data = links?.published?.get(event.seq)
     if (!data || data.callId !== id) return null
     const content = event.data.message.content
     const part = data.kinds.includes('delivery') && content.length === 1 ? content[0] : undefined
@@ -50,8 +60,9 @@ export const artifactAction: ConversationNodeDefinitionInput<null> = {
   },
 }
 
-/** The board rechecks Session and project membership before revealing a record. */
+/** The board rechecks Session access before revealing a record. */
 export interface ArtifactActionInjected {
+  openEvidence(evidence: EvidenceTarget): void
   openArtifact(occurrence: ArtifactOccurrence, kind: ArtifactKind, error?: MarkedRow): void
 }
 
@@ -69,6 +80,11 @@ const entries = {
 
 type Props = PropsRuntime<'conversation.chat.node', typeof RESULT_NODE> & PropsLocale<typeof NS> & InjectFace<ArtifactActionInjected>
 
+/** @param entry - an aggregate result. @returns the corresponding semantic label. */
+export function archiveLabel(entry: Pick<ArchiveEntry, 'independent' | 'kinds'>) {
+  return entry.independent ? 'artifactIndependent' : entries[entry.kinds.at(-1)!][1]
+}
+
 function label(kind: ArtifactKind, occurrence: ArtifactOccurrence) {
   if (kind === 'evaluation' && occurrence.assessment) return 'artifactIndependent'
   if (kind === 'run') {
@@ -78,57 +94,113 @@ function label(kind: ArtifactKind, occurrence: ArtifactOccurrence) {
   return entries[kind][1]
 }
 
+type Links = Pick<Props, 't' | 'openArtifact'> & { occurrence: ArtifactOccurrence }
+type DeliveryLinks = Links & Pick<Props, 'useResource'> & { body: string }
+
 /** @param props - one durable root result. @returns keyboard-accessible links in publication order. */
-export function ArtifactAction({ node, t, openArtifact, useResource, sessionId }: Props) {
-  const occurrence = 'occurrence' in node.data ? node.data.occurrence : node.data
+export function ArtifactAction({ node, t, openArtifact, openEvidence, useResource, sessionId }: Props) {
+  if ('independent' in node.data) {
+    const row = node.data
+    return <div className={css.actions}>
+      <Button size="sm" variant="outline" data-chat-focus-key={row.kinds[0]} onClick={() => { openEvidence({ resultSeq: row.resultSeq }) }}>
+        {t('archiveLabel')} · {t(archiveLabel(row))} · {t('canvasVersion', { version: row.version })}
+        <IconChevronRightOutlineRegular size={14} />
+      </Button>
+    </div>
+  }
+  return 'occurrence' in node.data
+    ? <DeliveryResult {...node.data} t={t} openArtifact={openArtifact} useResource={useResource} sessionId={sessionId} />
+    : <ResultLinks occurrence={node.data} t={t} openArtifact={openArtifact} />
+}
+
+const outcomeLabels = {
+  trial: 'trialResult', deploy: 'deliveryDeploy', invoke: 'invocationResult', stop: 'stoppedResult',
+} as const
+
+function ResultLinks({ t, openArtifact, occurrence, outcome, page }: Links & {
+  outcome?: ReturnType<typeof verifiedObservation>; page?: string | undefined
+}) {
   const { target } = occurrence
-  const detail = [target.runId ?? target.itemId, t('actionVersion', { version: target.version })].filter(Boolean).join(' · ')
+  const detail = t('actionVersion', { version: target.version })
   return <div className={css.actions} role="group" aria-label={t('artifactOpen')}>
     {occurrence.kinds.map(kind => {
-      const [Icon] = entries[kind]
-      return <Button key={kind} size="sm" variant="outline" icon={<Icon size={14} />}
-        data-chat-focus-key={kind} onClick={() => { openArtifact(occurrence, kind) }}>
-        <span className={css.name}>{t(label(kind, occurrence))}</span>
+      const action = kind === 'delivery' ? outcome?.action : undefined
+      const Icon = action ? deliveryIcons[action] : entries[kind][0]
+      return <Button key={kind} className={css.result} size="sm" variant="outline" icon={<Icon size={14} />}
+        title={[t('artifactOpen'), target.itemId, target.runId].filter(Boolean).join(' · ')} data-chat-focus-key={kind} onClick={() => { openArtifact(occurrence, kind) }}>
+        <span className={css.name}>{t(action ? outcomeLabels[action] : label(kind, occurrence))}</span>
         <span className={css.version}> {detail}</span>
+        <span className={css.destination}>{kind === 'delivery' && <> {t('recordLink')}</>}<IconChevronRightOutlineRegular size={14} /></span>
       </Button>
     })}
-    {'occurrence' in node.data && <Predictions {...node.data} t={t} useResource={useResource} sessionId={sessionId} />}
+    {page && <a className={css.openTrial} href={page} target="_blank" rel="noopener noreferrer">{t('directTrial')}</a>}
+    {outcome?.outputs && <details key={occurrence.commitId} className={css.predictions} data-chat-focus-key="predictions" tabIndex={-1}
+      onFocus={event => { if (event.target === event.currentTarget) event.currentTarget.open = true }}>
+      <summary>{t('predictions')}</summary>
+      <ol>{outcome.outputs.map((output, index) => <li key={index}><bdi>{output}</bdi></li>)}</ol>
+    </details>}
   </div>
 }
 
-const prediction = z.object({
-  action: z.enum(['trial', 'deploy', 'invoke']), state: z.enum(['ready', 'released']),
-  run: z.string(), version: z.int(), name: z.string(), weights: z.string(), call: z.string().regex(/^[a-f0-9]{64}$/u),
-  rows: z.int().positive(), outputs: z.array(z.string().min(1)).max(MAX_TRIAL_INPUTS),
-})
+const identity = z.object({ run: z.string(), version: z.int(), name: z.string(), weights: z.string() })
+const observation = z.union([
+  identity.extend({
+    action: z.enum(['trial', 'deploy', 'invoke']), state: z.enum(['ready', 'released']),
+    rows: z.int().positive(), call: z.string().regex(/^[a-f0-9]{64}$/u),
+    outputs: z.array(z.string().min(1)).max(MAX_TRIAL_INPUTS),
+  }),
+  identity.extend({
+    action: z.literal('stop'), state: z.literal('stopped'), rows: z.literal(0),
+    call: z.never().optional(), outputs: z.never().optional(),
+  }),
+])
 
-function Predictions({ occurrence, body, sessionId, useResource, t }: Pick<Props, 'sessionId' | 'useResource' | 't'> & {
-  occurrence: ArtifactOccurrence; body: string
-}) {
-  const { target, commitId } = occurrence
-  const links = useResource<'eidolon-projects'>(directoryAddress(sessionId))
-  const project = links.status === 'live' && links.value?.state === 'ready' && links.value.projects.find(row =>
-    row.projectId === target.projectId && !row.archived && row.linkedSessionIds.includes(sessionId))
-  if (!project) return null
-  const address = trainingAddress(sessionId, project.projectId, target, { ...project, commitId })
-  return <VerifiedOutputs body={body} address={address} occurrence={occurrence} useResource={useResource} t={t} />
+function DeliveryResult({ sessionId, useResource, body, ...props }: DeliveryLinks & Pick<Props, 'sessionId'>) {
+  const { target, commitId } = props.occurrence
+  const links = useResource<'eidolon-playgrounds'>(stateAddress(sessionId))
+  const record = links.status === 'live' && links.value?.state === 'ready' && links.value.head.ownerId === target.ownerId
+    ? links.value.head : undefined
+  if (!record) return <ResultLinks {...props} />
+  const address = trainingAddress(sessionId, record.ownerId, target, { ...record, commitId })
+  const current = trainingAddress(sessionId, record.ownerId, target, { ownerId: record.ownerId, revision: record.revision })
+  return <RecordedDelivery {...props} address={address} current={current} useResource={useResource} body={body} />
 }
 
-function VerifiedOutputs({ body, address, occurrence: { target }, useResource, t }: Pick<Props, 'useResource' | 't'> & {
-  body: string; address: string; occurrence: ArtifactOccurrence
-}) {
+function RecordedDelivery({ address, current, body, useResource, ...props }: DeliveryLinks & { address: string; current: string }) {
   const { status, value } = useResource<'eidolon-training'>(address)
-  if (status !== 'live' || value?.state !== 'ready' || !matchesTarget(target, value) || !value.learning?.canDeliver) return null
-  const { evaluation, delivery } = value.learning
-  if (!delivery || delivery.run !== target.runId || evaluation?.run !== delivery.run || evaluation.verdict !== 'passed') return null
+  const outcome = status === 'live' && value?.state === 'ready' && (value.learning?.canDeliver || value.textRelease?.canDeliver)
+    ? verifiedObservation(body, props.occurrence.target, value) : undefined
+  return outcome?.published
+    ? <CurrentPage {...props} address={current} useResource={useResource} outcome={outcome} />
+    : <ResultLinks {...props} outcome={outcome} />
+}
+
+function CurrentPage({ address, useResource, outcome, ...props }: Links & Pick<Props, 'useResource'> & {
+  address: string; outcome: NonNullable<ReturnType<typeof verifiedObservation>>
+}) {
+  const { target } = props.occurrence
+  const { status, value } = useResource<'eidolon-training'>(address)
+  const live = status === 'live' && value?.state === 'ready' && (value.learning?.canDeliver || value.textRelease?.canDeliver)
+    ? verifiedDelivery(target, value) : undefined
+  const page = live?.state === 'ready' && live.name === outcome.published
+    ? modelPage(target.ownerId, live.run, live.name) : undefined
+  return <ResultLinks {...props} outcome={outcome} page={page} />
+}
+
+function verifiedObservation(body: string, target: ArtifactOccurrence['target'], value: Extract<EidolonTrainingSnapshot, { state: 'ready' }>) {
+  const delivery = verifiedDelivery(target, value)
+  const evaluation = value.learning?.evaluation
+  if (!delivery) return
+  const weights = evaluation?.run === delivery.run && evaluation.verdict === 'passed' ? evaluation.weights
+    : value.textRelease?.run === delivery.run && value.textRelease.canDeliver ? value.textRelease.weights : undefined
+  if (!weights) return
   let parsed: unknown
-  try { parsed = JSON.parse(body) } catch (_invalid) { return null } // A truncated result cannot identify predictions.
-  const row = prediction.safeParse(parsed).data
+  try { parsed = JSON.parse(body) } catch (_invalid) { return } // A truncated result cannot identify an operation.
+  const row = observation.safeParse(parsed).data
   if (!row || row.action !== delivery.action || row.state !== delivery.state || row.name !== delivery.name
-    || row.run !== delivery.run || row.version !== target.version || row.weights !== evaluation.weights
-    || row.rows !== delivery.rows || row.outputs.length !== delivery.rows) return null
-  return <details className={css.predictions}>
-    <summary>{t('predictions')}</summary>
-    <ol>{row.outputs.map((output, index) => <li key={index}><bdi>{output}</bdi></li>)}</ol>
-  </details>
+    || row.run !== delivery.run || row.version !== target.version || row.weights !== weights
+    || row.rows !== delivery.rows) return
+  if (row.action !== 'stop' && (!returnedPredictions(delivery) || row.outputs.length !== delivery.rows)) return
+  const published = row.state === 'ready' && /^eidolon-student-[a-f0-9]{32}$/u.test(row.name) ? row.name : undefined
+  return { action: row.action, outputs: row.outputs, published }
 }

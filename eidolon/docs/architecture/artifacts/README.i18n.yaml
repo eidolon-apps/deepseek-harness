@@ -3,35 +3,35 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write eidolon/docs/architecture/artifacts/README.md
 /artifact-navigation-and-session-recovery:
-  en: 0d9bf45f4a0101f0
-  zh: ad7580af905f19b0
+  en: ae62d45f59987ebd
+  zh: 42f952665f10ecf7
 /artifact-navigation-and-session-recovery/summary:
-  en: c8e5bb9bf8ace816
-  zh: 861c8484022fe697
+  en: 7161b0a48c0be903
+  zh: a31fb9d4cae4c778
 /artifact-navigation-and-session-recovery/table-of-contents:
-  en: a56c18eca4358d2f
-  zh: 92e179ba31fab6ef
+  en: a59a474e6ae0cc0c
+  zh: 5a58600339495b04
 /artifact-navigation-and-session-recovery/addressing-an-artifact:
-  en: 9727b51e40c9d347
-  zh: a389dcc63af60cc7
+  en: 3954aa7b9afcc56e
+  zh: eefbb5b240e612e6
 /artifact-navigation-and-session-recovery/placing-a-result-in-chat:
-  en: c702fee463c82b30
-  zh: 0919573c6d3c572a
-/artifact-navigation-and-session-recovery/restoring-a-canvas:
-  en: 0e6f30c4ca409253
-  zh: fd81b371819cbeae
+  en: 3f34aa3e15ee19dd
+  zh: 484f9fd50a529290
+/artifact-navigation-and-session-recovery/restoring-playground:
+  en: 36c0132f2b9acb05
+  zh: 1dad7fdfd9bb21e2
 /artifact-navigation-and-session-recovery/reusing-dsh-and-the-training-tab:
-  en: 8e839e1fb64026b7
-  zh: 2b7e9d9bc524cd08
+  en: d0f2e1f5b032d535
+  zh: 6bd632f362df7c50
 /artifact-navigation-and-session-recovery/navigation-and-drafts:
-  en: 060312362790da94
-  zh: f55579a6fdf7f639
+  en: 33f85dfb6449cd3f
+  zh: 996fd6844a233e1b
 /artifact-navigation-and-session-recovery/background-progress-and-interruptions:
-  en: 015181a19aba683d
-  zh: 4f73470f9031c094
+  en: 4e30944723f53992
+  zh: ca8786f1106d6081
 /artifact-navigation-and-session-recovery/background-progress-and-interruptions/comparable-runs-and-delivery:
-  en: 3f3ad524de4d38e3
-  zh: 016f4fa74796f4c7
+  en: 804bb187f98df88e
+  zh: 8fdedf7f85730cae
 /artifact-navigation-and-session-recovery/acceptance-criteria:
-  en: a33563da0d6e7df6
-  zh: 7b971115cbbccad7
+  en: c114ee0bf3993403
+  zh: 6d0feb649e4e8e44

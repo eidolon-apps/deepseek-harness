@@ -2,7 +2,7 @@
 import { answerWith } from './baseline.ts'
 import type { Brief, Draft } from './brief.ts'
 import { TrainingError } from './error.ts'
-import type { Project } from './record.ts'
+import type { TrainingRecord } from './record.ts'
 import { verifiedParts } from './split.ts'
 import type { Example } from './split.ts'
 import type { Table } from './table.ts'
@@ -48,13 +48,13 @@ export function reviewSample(table: Table, data: Draft['data'], train: readonly 
 }
 
 /**
- * @param project - published project that fixes the training split.
+ * @param record - published record that fixes the training split.
  * @param brief - exact version under review.
  * @param table - the single read used for both validation and sampling.
  * @returns the same bounded excerpts and disagreement counts for the approval card and owner preview.
  */
-export function verifiedSample(project: Project, brief: Brief, table: Table) {
-  const { parts } = verifiedParts(table, brief, project)
+export function verifiedSample(record: TrainingRecord, brief: Brief, table: Table) {
+  const { parts } = verifiedParts(table, brief, record)
   if (!parts.train.length) throw new TrainingError('No training examples to review.', 'BRIEF_NOT_READY')
   const { sample, comparison, sampledDisagreements } = reviewSample(table, brief.draft.data, parts.train)
   const saved = brief.facts.comparison

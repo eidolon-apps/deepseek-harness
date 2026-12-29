@@ -27,6 +27,12 @@ def configuration(args):
     if not all(isinstance(label, str) and label.strip() for label in labels) or not args["instruction"].strip():
         raise ValueError("Each class and the task instruction must be nonempty.")
     keys = {"model", "revision", "classes", "method", "seed", "instruction", "lr"}
+    if "priority_label" in args or "miss_cost" in args:
+        keys.update({"priority_label", "miss_cost"})
+        cost = args.get("miss_cost")
+        if (args.get("priority_label") not in labels or type(cost) not in (int, float)
+                or not math.isfinite(cost) or cost <= 1):
+            raise ValueError("Use a known priority label and a finite relative miss cost above one.")
     integers = {"epochs", "batch", "length"}
     if args["method"] == "lora":
         integers.add("rank")
@@ -37,6 +43,13 @@ def configuration(args):
     if type(args["seed"]) is not int or type(args["lr"]) not in (float, int) or not math.isfinite(args["lr"]) or args["lr"] <= 0:
         raise ValueError("Use an integer seed and a finite positive learning rate.")
     return args
+
+
+def priority_adjustment(args, labels):
+    """Apply the relative cost of missing one class to its logit, never to scores or reference labels."""
+    if "priority_label" in args:
+        return labels.index(args["priority_label"]), math.log(args["miss_cost"])
+    return None
 
 
 def digest(path):
@@ -180,9 +193,13 @@ class Student:
         batch = self.args["batch"]
         self.model.eval()
         outputs = []
+        adjustment = priority_adjustment(self.args, self.labels)
         with torch.inference_mode():
             for start in range(0, len(texts), batch):
                 logits = self.logits(texts[start : start + batch])[:, self.ids]
+                if adjustment is not None:
+                    index, offset = adjustment
+                    logits[:, index] += offset
                 if not torch.isfinite(logits).all():
                     raise ValueError("Nonfinite prediction.")
                 outputs.extend(self.labels[i] for i in logits.argmax(-1).tolist())

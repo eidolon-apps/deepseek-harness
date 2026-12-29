@@ -1,6 +1,7 @@
 """Verify private student delivery with an isolated function, authenticated account and application."""
 
 import contextlib
+import hashlib
 import io
 import json
 import sys
@@ -71,6 +72,35 @@ class DeliveryTest(unittest.TestCase):
         self.assertNotIn("env", options)
         self.assertFalse(options["allow_pickle"])
         self.assertTrue(options["block_network"] and options["restrict_modal_access"])
+
+    def test_text_release_recomputes_acceptance_and_rejects_changed_artifacts(self):
+        student = PACKAGE / "skills/eidolon-training/student"
+        recipe = student.parent / "templates/text-route"
+        sys.path.insert(0, str(recipe))
+        import classifier
+
+        args = dict(classes=["A", "B"], priority_label="B", miss_cost=1.5)
+        model = classifier.fit([dict(input="apricot", answer="A"), dict(input="bean", answer="B")], args)
+        raw = json.dumps(model).encode()
+        volume = self.modal.Volume.from_name.return_value
+        volume.read_file.return_value = [raw]
+        order = dict(run="run-1", python="3.13", requirements=[], gpus=0, identity=self.request["identity"],
+                     code={path.name: path.read_text() for path in recipe.glob("*.py")},
+                     test=[dict(id=3, input="bean")], volume="eidolon-train-test")
+        request = dict(self.request, weights=hashlib.sha256(raw).hexdigest(),
+                       predictions=hashlib.sha256(b'[[3,"B"]]').hexdigest())
+        check = lambda: deliver.check_text(Path("test/run-1.json"), order, student, request, True)
+        self.assertIs(check(), volume)
+        with self.assertRaisesRegex(ValueError, "artifact"):
+            volume.read_file.return_value = [raw + b" "]
+            check()
+        volume.read_file.return_value = [raw]
+        with self.assertRaisesRegex(ValueError, "reproduce"):
+            request["predictions"] = "0"*64
+            check()
+        with self.assertRaisesRegex(ValueError, "original"):
+            order["code"]["train.py"] += "# changed"
+            check()
 
     def test_fixed_model_takes_only_one_short_batch(self):
         model = dict(run="run-1", settings={"revision": "base"}, weights="d" * 64)

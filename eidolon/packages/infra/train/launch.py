@@ -47,6 +47,7 @@ class Order:
         self.path = Path(path)
         self.order = json.loads(self.path.read_text(encoding="utf-8"))
         self.report = self.order.get("kind") == "report"
+        self.experiment = self.order.get("kind") == "experiment"
         self.submitting = self.path.with_suffix(".submitting")
         self.denied = self.path.with_suffix(".denied")
         self.stopping = self.path.with_suffix(".stopping")
@@ -90,7 +91,31 @@ class Order:
             cpu=order["cpu"], memory=order["memory"], startup_timeout=1800,
             retries=0, max_containers=1, single_use_containers=True,
         )
-        if self.report:
+        if self.experiment:
+            import experiment
+
+            hosts = ["identity.py", "job.py", "launch.py", "experiment.py"]
+            hashes = "".join(hashlib.sha256(Path(__file__).with_name(name).read_bytes()).hexdigest() for name in hosts)
+            if hashlib.sha256(hashes.encode("ascii")).hexdigest() != order["implementation"]:
+                raise RuntimeError("The approved experiment launcher changed")
+            packages = order["spec"].get("packages", [])
+            worker = image.pip_install(*packages) if packages else image
+
+            def runtime(base):
+                return base.add_local_file(job.__file__, "/root/job.py").add_local_file(experiment.__file__, "/root/experiment.py")
+
+            settings.update(block_network=True, env={"PYTHONPATH": "/root"})
+            app.function(
+                image=runtime(worker), restrict_modal_access=True, timeout=order["seconds"],
+                gpu=("any" if order["gpus"] == 1 else f"any:{order['gpus']}") if order["gpus"] else None,
+                **settings,
+            )(experiment.execute)
+            settings.update(cpu=order["controlCpu"], memory=order["controlMemory"])
+            app.function(
+                image=runtime(image), volumes={job.RESULTS: volume}, timeout=order["seconds"] + AROUND, **settings,
+            )(experiment.run)
+            keys = ("app", "run", "volume", "files", "spec", "outputLimit", "receiptLimit")
+        elif self.report:
             import report
 
             hosts = ["identity.py", "job.py", "launch.py", "report.py"]
@@ -185,9 +210,19 @@ class Order:
                 nonce = self.submitting.read_text()
                 if result.pop("nonce", None) != nonce or query(self.read, "receipt.json") != {"call": call_id, "nonce": nonce}:
                     raise RuntimeError("The result does not match the original submission")
-            if not self.report and "curve" in result:
+            if self.experiment:
+                say("releasing")
+            elif not self.report and "curve" in result:
                 say("releasing", curve=result["curve"], seconds=result.get("seconds"))
             self.stop()
+            if self.experiment and "error" not in result:
+                import experiment
+
+                say("reloading")
+                try:
+                    query(experiment.verify, self.order, result, modal.Volume.from_name(self.order["volume"]))
+                except (KeyError, ValueError, TypeError, FileNotFoundError, exception.NotFoundError):
+                    result = {"error": "output-verification-failed"}
             self.finish(result)
             return
 
@@ -205,7 +240,7 @@ class Order:
             return {"error": "platform"}
 
     def finish(self, result):
-        if self.report:
+        if self.report or self.experiment:
             result = {**result, "run": self.order["run"], "local": self.order["local"]}
         job._write(self.result_path, result)
         say("finished")

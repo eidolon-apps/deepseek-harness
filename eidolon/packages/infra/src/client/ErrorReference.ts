@@ -6,10 +6,8 @@ import type { ReferenceInsert } from '@deepseek-ai/dsh-client-ui-conversation/cl
 import type { InputTriggerSource } from '@deepseek-ai/dsh-client-ui-input-trigger/client'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { artifactMention, artifactReference, type ArtifactOccurrence } from '../shared/artifacts.ts'
-import { isProjectId, parseProjectTarget } from '../shared/project-target.ts'
 import type { EidolonTrainingErrorRow, PlaygroundHistory } from '../shared/training.ts'
 import { draftSubmission } from './binding.ts'
-import { currentLink, writable } from './projects.ts'
 import type { MarkedRow, RunTarget } from './feedback.ts'
 import { NS } from './locales.ts'
 
@@ -19,17 +17,17 @@ export const PAGE_SIZE = 10
 const SOURCE = 'eidolon-self-test'
 
 /** @param source - verified run event in this Session.
- * @param history - reachable versions in the event's project.
+ * @param history - reachable versions in the event's record.
  * @returns the unique successful completion of this run, before any independent evaluation.
  */
 export function completedRun(source: ArtifactOccurrence, history: PlaygroundHistory | undefined): string | undefined {
   // A status query after verification can publish an internal score at the same commit as a retest.
   const internal = source.kinds.includes('evaluation') && !source.assessment
   if (history?.state !== 'ready' || !source.target.runId || (!source.kinds.includes('run') && !internal)
-    || !history.versions.some(version => version.commitId === source.commitId && !version.archived)) return
+    || !history.versions.some(version => version.commitId === source.commitId)) return
   const endings = history.versions.filter(version => version.kind === 'end' && version.runId === source.target.runId)
   const [end] = endings
-  return endings.length === 1 && end?.status === 'done' && !end.archived ? end.commitId : undefined
+  return endings.length === 1 && end?.status === 'done' ? end.commitId : undefined
 }
 
 /** @param line - the line immediately after a verified artifact reference.
@@ -83,7 +81,7 @@ export function errorChip(t: Translate, source: ArtifactOccurrence, selected: re
   const body = [marker, '[self-test:' + mode + ':' + positions + ']', summary].join('\n')
   const clipboardText = '\n> ' + body.replaceAll('\n', '\n> ') + '\n'
   const label = t('errorLabel', { version: source.target.version, count: selected.length })
-  return { source: SOURCE, label, ref: source.target.projectId + clipboardText, clipboardText }
+  return { source: SOURCE, label, ref: encodeURIComponent(source.target.ownerId) + clipboardText, clipboardText }
 }
 
 /**
@@ -101,8 +99,8 @@ export async function excerptDraft(
   const bytes = new TextEncoder().encode(JSON.stringify([sessionId, commitId, preview.ref]))
   const hash = await crypto.subtle.digest('SHA-256', bytes)
   const digest = Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, '0')).join('')
-  const projectId = rows.ref.slice(0, rows.ref.indexOf('\n'))
-  return { ...rows, label: t('errorExcerptLabel', { label: rows.label }), ref: projectId + ':' + digest + rows.clipboardText }
+  const ownerId = rows.ref.slice(0, rows.ref.indexOf('\n'))
+  return { ...rows, label: t('errorExcerptLabel', { label: rows.label }), ref: ownerId + ':' + digest + rows.clipboardText }
 }
 
 /** Recheck the exact selected examples before inserting into a draft or releasing them to the model.
@@ -121,7 +119,7 @@ export async function verifySelection(
   const verified = new Map<number, EidolonTrainingErrorRow>()
   for (const offset of new Set(selected.map(item => item.offset))) {
     if (!current()) return 'blocked'
-    const result = await ctx.remote.eidolonTraining.selfTestErrors({ sessionId, ...target, offset }, signal)
+    const result = await ctx.remote.eidolonTraining.selfTestErrors({ sessionId, version: target.version, runId: target.runId, offset, ...target.commitId && { commitId: target.commitId } }, signal)
     if (!current()) return 'blocked'
     if (!result.ok) return result.error.code === 'remote-access/denied' ? 'forbidden' : 'failed'
     const checked = result.value
@@ -151,29 +149,27 @@ export function errorSource(ctx: Context, connection: ConnectionGenerationState)
       async serialize(ref, signal) {
         const fail = () => new Error(t('errorExpired'))
         const attempt = draftSubmission(ctx, connection, signal)
-        const [projectId, digest, extra] = ref.split('\n', 1)[0]!.split(':')
+        const [ownerId, digest, extra] = ref.split('\n', 1)[0]!.split(':')
         const marker = artifactMention(ref)
         const selection = errorSelection(ref.split('\n> ', 3)[2] ?? '')
-        if (!attempt || !projectId || !isProjectId(projectId) || !marker || (marker.kind !== 'evaluation' && marker.kind !== 'run')
+        if (!attempt || ownerId !== encodeURIComponent(attempt.sessionId) || !marker || (marker.kind !== 'evaluation' && marker.kind !== 'run')
           || extra !== undefined || (digest !== undefined && (!/^[0-9a-f]{64}$/u.test(digest) || selection?.include))
-          || !selection || signal.aborted || parseProjectTarget(ref) !== undefined) throw fail()
+          || !selection || signal.aborted) throw fail()
         const { sessionId, before } = attempt
-        const project = currentLink(ctx, sessionId, projectId)
-        if (!project) throw fail()
-        const current = () => attempt.current() && writable(ctx, sessionId, project)
-        const result = await ctx.remote.eidolonBoard.artifacts({ sessionId, projectId, beforeSeq: marker.resultSeq + 1 }, signal)
+        const current = () => attempt.current()
+        const result = await ctx.remote.eidolonBoard.artifacts({ sessionId, beforeSeq: marker.resultSeq + 1 }, signal)
         if (!current() || !result.ok || result.value.state !== 'ready') throw fail()
         const kind = marker.kind
-        const original = result.value.page.entries.find(entry => !entry.citation && entry.target.projectId === projectId
+        const original = result.value.page.entries.find(entry => !entry.citation && entry.target.ownerId === sessionId
           && entry.kinds.includes(kind) && artifactReference(entry, kind) === marker.token)
         if (!original || (kind === 'evaluation' && original.assessment === 'independent') || !original.target.runId) throw fail()
-        const history = await ctx.remote.eidolonTraining.history({ sessionId, projectId }, signal)
+        const history = await ctx.remote.eidolonTraining.history({ sessionId }, signal)
         if (!current() || !history.ok) throw fail()
         const commitId = completedRun(original, history.value)
         if (!commitId) throw fail()
         const { selected, include } = selection
         const checked = await verifySelection(ctx, sessionId, {
-          projectId, version: original.target.version, runId: original.target.runId, commitId,
+          ownerId: sessionId, version: original.target.version, runId: original.target.runId, commitId,
         }, selected, current, signal)
         if (!current() || typeof checked === 'string') throw fail()
         const preview = errorChip(t, original, selected, include || digest ? checked : undefined, kind)

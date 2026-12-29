@@ -1,9 +1,9 @@
 /** The same score comparison drives the authorized chat result and canvas. */
 
+import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { expect, it } from 'vitest'
 import { compareTraining } from '../src/shared/comparison.ts'
-import type { EidolonTrainingProjectId } from '../src/shared/training.ts'
 
 function finished(version: number, errors: number, critical: number) {
   const score = {
@@ -13,7 +13,7 @@ function finished(version: number, errors: number, critical: number) {
   const whole = { baseline: 31, candidate: errors }
   return {
     state: 'ready' as const,
-    project: { id: brandString<EidolonTrainingProjectId>('first'), version },
+    record: { id: brandString<SessionId>('first'), version },
     selected: { id: run, version, status: 'done' as const, comparisonKey: 'same', selfTest: { ...score }, acceptance: score },
     learning: {
       evaluation: {
@@ -50,9 +50,9 @@ it('does not report deltas with a missing, duplicate or unmatched run', () => {
   expect(compareTraining(old, { state: 'forbidden' })).toEqual({ state: 'unavailable', decision: 'review', reasons: ['evidence'] })
   expect(compareTraining(old, old).reasons).toEqual(['sameRun'])
   const next = finished(2, 9, 1)
-  next.project.id = brandString<EidolonTrainingProjectId>('second')
-  expect(compareTraining(old, next).reasons).toEqual(['project'])
-  next.project.id = old.project.id
+  next.record.id = brandString<SessionId>('second')
+  expect(compareTraining(old, next).reasons).toEqual(['record'])
+  next.record.id = old.record.id
   next.selected.comparisonKey = 'other'
   expect(compareTraining(old, next)).toEqual({ state: 'different', decision: 'review', reasons: ['conditions'] })
   next.selected.comparisonKey = old.selected.comparisonKey
@@ -63,4 +63,27 @@ it('does not report deltas with a missing, duplicate or unmatched run', () => {
   expect(compareTraining(old, next).reasons).toEqual(['evidence'])
   next.selected.selfTest.of--
   expect(compareTraining(old, next).reasons).toEqual(['denominator'])
+})
+
+it('limits different programs to side-by-side scores and still rejects any scoring change', () => {
+  const old = finished(1, 10, 2)
+  const next = finished(2, 8, 1)
+  Object.assign(old.selected, { scoringKey: 'fixed' })
+  Object.assign(next.selected, { scoringKey: 'fixed', comparisonKey: 'new-program' })
+  expect(compareTraining(old, next)).toMatchObject({
+    state: 'ready', codeChanged: true, decision: 'hold', whole: { previous: 10, candidate: 8, of: 100 },
+  })
+  Object.assign(next.selected, { scoringKey: 'other' })
+  expect(compareTraining(old, next).reasons).toEqual(['conditions'])
+})
+
+it('reports false positives with their own population and holds a regression despite fewer total errors', () => {
+  const old = finished(1, 10, 2)
+  const next = finished(2, 8, 1)
+  const alarm = { isMain: false, metric: 'false_alarm', errors: 1, of: 40, max: 8, verdict: 'met', value: 2.5 }
+  Object.assign(old.selected.acceptance, { limits: [alarm] })
+  Object.assign(next.selected.acceptance, { limits: [{ ...alarm, errors: 2, value: 5 }] })
+  expect(compareTraining(old, next)).toMatchObject({
+    state: 'ready', decision: 'hold', acceptanceFalseAlarms: { previous: 1, candidate: 2, of: 40 },
+  })
 })

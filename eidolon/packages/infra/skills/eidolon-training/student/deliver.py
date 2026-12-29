@@ -21,10 +21,17 @@ def check_inputs(inputs):
 
 def classify(inputs):
     """Workspace callers can supply text only. The release pins every model parameter."""
-    from verify import load_student
-
     check_inputs(inputs)
     model = json.loads(MODEL.read_bytes())
+    if model.get("artifact") == "classifier.json":
+        from classifier import predict as classify_text
+
+        data = (Path("/models") / model["run"] / "model" / "classifier.json").read_bytes()
+        if hashlib.sha256(data).hexdigest() != model["weights"]:
+            raise RuntimeError("Unexpected classifier file.")
+        classifier = json.loads(data)
+        return {"weights": model["weights"], "outputs": [classify_text(classifier, line) for line in inputs]}
+    from verify import load_student
     student = load_student(model["run"], model["settings"], model["weights"])
     return {"weights": model["weights"], "outputs": student.predict(inputs)}
 
@@ -34,20 +41,28 @@ def deployment(student, name, order, settings, volume, weights, folder):
     import modal
 
     app = modal.App(name, include_source=False)
+    cpu = order.get("artifact") == "classifier.json"
     model = dict(run=order["run"], settings=settings, weights=weights)
+    if cpu:
+        model["artifact"] = "classifier.json"
     spec = folder / MODEL.name
     spec.write_text(json.dumps(model, allow_nan=False), encoding="utf-8")
-    image = modal.Image.debian_slim(python_version=order["python"]).pip_install(*order["requirements"])
-    for filename in ("learner.py", "verify.py", "deliver.py"):
-        image = image.add_local_file(str(student / filename), "/root/" + filename)
+    image = modal.Image.debian_slim(python_version=order["python"])
+    mounts = {"/models": volume.with_mount_options(read_only=True)}
+    if cpu:
+        program = student.parent / "templates/text-route/classifier.py"
+        image = image.add_local_file(str(program), "/root/classifier.py")
+    else:
+        mounts["/cache"] = modal.Volume.from_name("eidolon-model-cache").with_mount_options(read_only=True)
+        image = image.pip_install(*order["requirements"])
+        for filename in ("learner.py", "verify.py"):
+            image = image.add_local_file(str(student / filename), "/root/" + filename)
+    image = image.add_local_file(str(student / "deliver.py"), "/root/deliver.py")
     app.function(
         image=image.add_local_file(str(spec), MODEL.as_posix()),
-        volumes={
-            "/models": volume.with_mount_options(read_only=True),
-            "/cache": modal.Volume.from_name("eidolon-model-cache").with_mount_options(read_only=True),
-        },
+        volumes=mounts,
         block_network=True, restrict_modal_access=True, allow_pickle=False, retries=0,
-        max_containers=1, single_use_containers=True, gpu="any",
+        max_containers=1, single_use_containers=True, gpu=None if cpu else "any",
         cpu=order["cpu"], memory=order["memory"], timeout=order["seconds"],
     )(classify)
     return app
@@ -83,6 +98,32 @@ def predict(app, name, app_id, inputs, weights, order):
     return dict(outputs=outputs, call=hashlib.sha256(call.object_id.encode()).hexdigest())
 
 
+def check_text(path, order, student, request, fresh):
+    """Check every packaged source and reproduce all reserved predictions from the saved JSON artifact."""
+    import modal
+
+    recipe = student.parent / "templates/text-route"
+    files = {name: (recipe / name).read_text() for name in ("train.py", "predict.py", "classifier.py")}
+    if (order["identity"] != request["identity"] or order["volume"] != "eidolon-train-" + path.parent.name
+            or not re.fullmatch(r"run-[1-9][0-9]*", path.stem) or order["run"] != path.stem
+            or order["requirements"] or order["code"] != files or order["gpus"] or order["python"] != "3.13"):
+        raise ValueError("Use the original built-in classifier.")
+    if not fresh:
+        return None
+    volume = modal.Volume.from_name(order["volume"])
+    raw = b"".join(volume.read_file(path.stem + "/model/classifier.json"))
+    if hashlib.sha256(raw).hexdigest() != request["weights"]:
+        raise ValueError("The trained artifact changed.")
+    sys.path.insert(0, str(recipe))
+    from classifier import predict as classify_text
+    model = json.loads(raw)
+    pairs = sorted([row["id"], classify_text(model, row["input"])] for row in order["test"])
+    data = json.dumps(pairs, separators=(",", ":"), ensure_ascii=False).encode()
+    if not pairs or hashlib.sha256(data).hexdigest() != request["predictions"]:
+        raise ValueError("The saved classifier does not reproduce acceptance.")
+    return volume
+
+
 def main(path, plugin, request, folder):
     """The signed-in launcher receives an authorized batch on stdin. Only the predictions return."""
     import modal
@@ -109,7 +150,12 @@ def main(path, plugin, request, folder):
 
         check_inputs(request["inputs"])
         order = checked(path, request["orderDigest"])
-        settings = checked_settings(path, order, student, identity)
+        cpu = order.get("artifact") == "classifier.json"
+        if cpu:
+            volume = check_text(path, order, student, request, fresh)
+            settings = {}
+        else:
+            settings = checked_settings(path, order, student, identity)
         if action == "invoke":
             app = modal.App.lookup(request["app"])
             value = predict(app, name, request["app"], request["inputs"], weights, order)
@@ -117,7 +163,8 @@ def main(path, plugin, request, folder):
         if action not in ("trial", "deploy"):
             raise ValueError("Unsupported delivery operation.")
 
-        volume, _ = checked_volume(order, settings, weights)
+        if not cpu:
+            volume, _ = checked_volume(order, settings, weights)
         try:
             modal.App.lookup(name)
         except modal.exception.NotFoundError:

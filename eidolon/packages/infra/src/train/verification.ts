@@ -7,7 +7,7 @@ import { z } from 'zod'
 import { TrainingError } from './error.ts'
 import type { Identity } from './identity.ts'
 import { evaluationSchema, verificationSchema } from './learning.ts'
-import { readLocalFile, type Project, type Run } from './record.ts'
+import { readLocalFile, type TrainingRecord, type Run } from './record.ts'
 import { releaseDigest } from './release.ts'
 import type { Prediction } from './score.ts'
 
@@ -72,15 +72,15 @@ function compare({ fields, queries, expected, baseline, candidate, gate }: z.inf
   }
 }
 
-function student(project: Project, run: Run, path: string, maxBytes: number) {
-  const brief = project.briefs.find(value => value.version === run.version)
+function student(record: TrainingRecord, run: Run, path: string, maxBytes: number) {
+  const brief = record.briefs.find(value => value.version === run.version)
   const teacher = brief?.draft.teacher
   const result = run.end?.result
   const model = result?.model.verification
-  if (!project.sessionId || !brief || !teacher?.gate || !run.authorization || !result || !model || !run.end?.releaseDigest) {
+  if (!brief || !teacher?.gate || !result || !model || !run.end?.releaseDigest) {
     throw new TrainingError('Select a completed student with a registered holdout, critical rule and saved weights digest.', 'BRIEF_NOT_READY')
   }
-  if (project.evaluation(run.id)) throw new TrainingError('This run already has an evaluation. Read train_status instead.', 'BRIEF_OUTDATED')
+  if (record.evaluation(run.id)) throw new TrainingError('This run already has an evaluation. Read train_status instead.', 'BRIEF_OUTDATED')
   const orderFile = load(path, maxBytes)
   const source = orderSchema.safeParse(orderFile.value)
   if (!source.success || orderFile.digest !== run.authorization.scopeDigest) invalid()
@@ -96,18 +96,18 @@ function student(project: Project, run: Run, path: string, maxBytes: number) {
 }
 
 /**
- * @param project - project that owns the approved order.
+ * @param record - record that owns the approved order.
  * @param run - completed student from the initiating Session.
  * @param path - original order.
- * @param file - Host-configured holdout outside the project.
+ * @param file - Host-configured holdout outside the record.
  * @param maxBytes - per-file size limit.
  * @returns exact inputs bound to one independent evaluation. Never expose file paths or sealed data.
  */
-export function evaluationScope(project: Project, run: Run, path: string, file: string, maxBytes: number) {
-  const { checkSet, orderFile, order, teacher } = student(project, run, path, maxBytes)
-  const directory = relative(realpathSync(project.folder), file)
+export function evaluationScope(record: TrainingRecord, run: Run, path: string, file: string, maxBytes: number) {
+  const { checkSet, orderFile, order, teacher } = student(record, run, path, maxBytes)
+  const directory = relative(realpathSync(record.folder), file)
   if (!directory.startsWith('..' + sep)) throw new TrainingError('Keep the sealed set outside the training workspace.', 'BRIEF_INVALID')
-  if (run.authorization?.sessionId !== project.sessionId) {
+  if (run.authorization?.sessionId !== record.sessionId) {
     throw new TrainingError('Request the independent evaluation in the Session that trained the student.', 'BRIEF_OUTDATED')
   }
   if (existsSync(path.replace(/\.json$/u, '.verification.json'))) {
@@ -134,14 +134,14 @@ export function evaluationScope(project: Project, run: Run, path: string, file: 
 }
 
 /**
- * @param project - linked project selected by this message.
+ * @param record - training record selected by this message.
  * @param run - completed student run.
  * @param path - immutable private order on the original Host.
  * @param maxBytes - per-file read limit of this installation.
  * @returns recomputed aggregates only. The report supplier remains responsible for new predictions.
  */
-export function verifyReport(project: Project, run: Run, path: string, maxBytes: number) {
-  const { checkSet, order, orderFile, brief, model, result, teacher } = student(project, run, path, maxBytes)
+export function verifyReport(record: TrainingRecord, run: Run, path: string, maxBytes: number) {
+  const { checkSet, order, orderFile, brief, model, result, teacher } = student(record, run, path, maxBytes)
   const report = load(path.replace(/\.json$/u, '.verification.json'), maxBytes)
   const parsed = verificationSchema.safeParse(report.value)
   if (!parsed.success) invalid()
@@ -168,7 +168,7 @@ export function verifyReport(project: Project, run: Run, path: string, maxBytes:
     kind: 'evaluation', version: run.version, run: run.id, digest: report.digest,
     weights, inference, scoring, matched: total, ...stats, verdict,
   })
-  project.append(summary)
+  record.append(summary)
   // The tool explains the recorded decision without adding fields to the durable evaluation.
   const basis = {
     internalAcceptance: acceptance,

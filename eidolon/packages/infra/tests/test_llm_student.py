@@ -14,10 +14,10 @@ PACKAGE = Path(__file__).resolve().parents[1]
 SKILL = PACKAGE / "skills/eidolon-training"
 sys.path[:0] = [str(SKILL / "student"), str(SKILL / "teacher")]
 
-from learner import cache_key, configuration, snapshot  # noqa: E402
+from learner import cache_key, configuration, priority_adjustment, snapshot  # noqa: E402
 from stage import connected_cli, files, fill, from_host, verify  # noqa: E402
 from verification import holdout_digest  # noqa: E402
-from verify import check_holdout, checked, reserve, score, stopped  # noqa: E402
+from verify import check_holdout, checked, installed_file, reserve, score, stopped  # noqa: E402
 
 REVISION = "1" * 40
 
@@ -28,6 +28,26 @@ class StudentTest(unittest.TestCase):
             model="sample/model", revision=REVISION, classes=["red", "blue"], method="last_layer",
             instruction="Pick one color", epochs=1, batch=8, seed=42, lr=0.00001, length=64,
         )
+
+    def test_priority_rule_is_explicit_and_resolves_against_the_sorted_labels(self):
+        labels = sorted(self.args["classes"])
+        self.assertIsNone(priority_adjustment(configuration(self.args), labels))
+        opts = dict(self.args, priority_label="red", miss_cost=4)
+        index, offset = priority_adjustment(configuration(opts), labels)
+        self.assertEqual(index, 1)
+        self.assertAlmostEqual(offset, 1.38629436)
+        for bad in ({"priority_label": "red"}, {"miss_cost": 2}, {"priority_label": "other", "miss_cost": 2},
+                    *({"priority_label": "red", "miss_cost": x} for x in [1, 0, True, float("inf"), "2"])):
+            with self.subTest(change=bad), self.assertRaises(ValueError):
+                configuration({**self.args, **bad})
+        root = SKILL / "student"
+        code = {"learner.py": (root / "learner.py").read_text()}
+        order = dict(code=code, args=opts)
+        self.assertTrue(installed_file(order, root, "learner.py"))
+        code["learner.py"] += "# different"
+        self.assertFalse(installed_file(order, root, "learner.py"))
+        order["args"] = self.args
+        self.assertFalse(installed_file(order, root, "learner.py"))
 
     def test_tuning_method_and_settings_must_agree(self):
         self.assertEqual(configuration(self.args)["method"], "last_layer")

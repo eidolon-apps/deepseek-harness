@@ -78,7 +78,7 @@ Compare rules, existing models, constrained generation and previous artifacts in
 <a id="recovery"></a>
 ## Reconnection and recovery
 
-A run manifest links the project, task version, experiment, run, site environment and authorized scope. Pin the data and split, image, dependencies, code, base model, parameters, random seed and scorer version. For each attempt, record the app, function definition, call ID, shard and artifact digests separately.
+A run manifest links the session, task version, experiment, run, site environment and authorized scope. Pin the data and split, image, dependencies, code, base model, parameters, random seed and scorer version. For each attempt, record the app, function definition, call ID, shard and artifact digests separately.
 
 | Condition | Next action |
 | --- | --- |

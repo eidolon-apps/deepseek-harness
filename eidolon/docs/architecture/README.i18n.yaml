@@ -6,47 +6,50 @@
   en: ca719658462967e5
   zh: c52bd353d92c9d6c
 /eidolon-training-architecture-in-dsh/summary:
-  en: d967422fc1b64158
-  zh: 2024e9ce66d1897a
+  en: ce4d89674f1c1580
+  zh: 88971b829b3c5216
 /eidolon-training-architecture-in-dsh/table-of-contents:
   en: 4a0620d0af8aef0d
   zh: 4af7fbdb46d0fc55
 /eidolon-training-architecture-in-dsh/tasks-and-runs:
-  en: cf6e74e72210e43b
-  zh: f57c3c1f04ac9a5d
+  en: bb76d352a55714d1
+  zh: b7d425d5dae5f484
 /eidolon-training-architecture-in-dsh/tasks-and-runs/multiple-tasks-from-one-request:
-  en: fb226dbbcc78fe03
-  zh: a1579378dde0c186
+  en: d213d12d4924b110
+  zh: 11a76f123260f4b8
 /eidolon-training-architecture-in-dsh/explore-by-scenario-or-training-method:
-  en: 9f25c65a8c7b1b5c
-  zh: 5742d1efe30e1ebc
+  en: 9ea43120a7f16286
+  zh: a0d62702e80b0d47
 /eidolon-training-architecture-in-dsh/choosing-the-next-step:
-  en: 1347f8f6169e4011
-  zh: 4e280757cb1822a6
+  en: 6890278ba10cfe54
+  zh: 7a5573cd84d6aa6b
 /eidolon-training-architecture-in-dsh/models-training-models:
-  en: a0a02585332ca095
-  zh: 7e019f8c02d47308
+  en: b3974ede464bd887
+  zh: f4d677594f692ffd
 /eidolon-training-architecture-in-dsh/reusing-dsh:
-  en: 78af537aba4010eb
-  zh: e37fe989c628b8a3
+  en: 7e8400c47b0b08ca
+  zh: 8ef061b4182c5ea7
 /eidolon-training-architecture-in-dsh/chat-and-the-playground-side-pane:
-  en: bfca9f6e8e3e7908
-  zh: 1b18b1c23146b05f
+  en: c9c70d47aa16244d
+  zh: 040c7ffe07c869e5
 /eidolon-training-architecture-in-dsh/chat-and-the-playground-side-pane/from-view-to-tool:
-  en: 5be6b761e4fd2bdd
-  zh: 94f07632b1d78041
+  en: d38a6d554809356c
+  zh: 6388a8209f2e994f
 /eidolon-training-architecture-in-dsh/chat-and-the-playground-side-pane/existing-result-links-and-references:
-  en: 7014ee46e77da66e
-  zh: 58ee2280b98b4ca5
+  en: 12e1ee3661af7149
+  zh: fe91ae79b7e9829b
 /eidolon-training-architecture-in-dsh/chat-and-the-playground-side-pane/side-pane-integration-and-checks:
-  en: 63bbc7bbd56018dd
-  zh: a1a015a486b64c56
+  en: abdb1db8e4358102
+  zh: d8b89bf740cc10b2
 /eidolon-training-architecture-in-dsh/data-and-acceptance:
-  en: daa31d1c3f31f888
-  zh: b9176efa66420455
+  en: a0e2841eadc18435
+  zh: ccc076ce6348ac8f
+/eidolon-training-architecture-in-dsh/data-and-acceptance/execution-and-delivery-for-labeled-text:
+  en: 25cb5a3a5649b9a0
+  zh: 41f30c3705042283
 /eidolon-training-architecture-in-dsh/disconnection-and-cancellation:
-  en: 74d32e033f3f3ed5
-  zh: 573232ab89011aff
+  en: 3e636993fe5105df
+  zh: 5908cd4ad3a48e05
 /eidolon-training-architecture-in-dsh/acceptance-and-upstream-sync:
-  en: 67a68223fa5dec89
-  zh: cd6d9f58e3646f1c
+  en: c757bfbb6531e7a4
+  zh: 6f1ed2d6fea87162

@@ -12,7 +12,9 @@ import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import { REVISION_NODE, revisionAction } from '../src/client/ProposalSuggestion.tsx'
 import { REVISION_TOOL } from '../src/shared/revision.ts'
 import { ArtifactAction, artifactAction } from '../src/client/ArtifactAction.tsx'
-import { trainingTurn } from '../src/client/TrainingAction.tsx'
+import { assetActions } from '../src/client/Assets.tsx'
+import type { ReusableAsset } from '../src/shared/assets.ts'
+import { trainingTurn } from '../src/client/training-turn.ts'
 import { openArtifact } from '../src/client/canvas.ts'
 import { RESULT_NODE, returnToMessage } from '../src/client/artifact-navigation.ts'
 import { referenceRule, SentArtifact } from '../src/client/SentArtifact.tsx'
@@ -43,7 +45,7 @@ async function conversation() {
     create: () => ({ empty: [], replace: ({ nodes }) => nodes, apply: ({ upserts }) => upserts }),
   }
   const fixture = readFileSync(resolve(import.meta.dirname, '../../../evals/replay/teacher/session.v4.jsonl'), 'utf8')
-    .replaceAll('{{project:1}}', '00000000-0000-4000-8000-000000000001')
+    .replaceAll('{{session:1}}', 'main')
     .replace(/\{\{id:(\d+)\}\}/gu, (_, n: string) => '00000000-0000-4000-8000-' + n.padStart(12, '0'))
   const entries = fixture.trim().split('\n').slice(1).map((line, seq) => ({
     type: 'event' as const, event: { ...JSON.parse(line), seq, time: seq } as SessionEvent,
@@ -103,8 +105,9 @@ it('restores both destinations on one Chat node when history loads the missing c
   model.flush()
   expect(model.snapshot('chat')).toEqual(restored)
   const { openArtifact, buttons } = actions(restored)
+  expect(buttons[0]!.closest('[role="group"]')?.getAttribute('aria-label')).toBe('在训练场查看')
   expect(buttons.map(button => button.dataset.chatFocusKey)).toEqual(['brief', 'data'])
-  expect(buttons.map(button => button.textContent)).toEqual(['训练目标 第 1 版', '数据概览 第 1 版'])
+  expect(buttons.map(button => button.textContent)).toEqual(['训练目标 第 1 版', '训练数据 第 1 版'])
   act(() => { buttons[1]!.click() })
   expect(openArtifact).toHaveBeenCalledWith(restored[0]!.data, 'data')
 })
@@ -118,7 +121,7 @@ it('collapses repeated reads without losing the retest or its location in the sa
       ...type === 'tool/result' && { surfaceOp: 'append' },
     } as SessionEvent })
   }
-  const projectId = '00000000-0000-4000-8000-000000000001'
+  const ownerId = 'main'
   const first = '00000000-0000-4000-8000-000000000002'
   const next = '00000000-0000-4000-8000-000000000003'
   const receipt = '00000000-0000-4000-8000-000000000004'
@@ -132,7 +135,7 @@ it('collapses repeated reads without losing the retest or its location in the sa
     add('tool/result', {
       message: { id: callId, role: 'tool', toolCallId: callId, source: { kind: 'tool', callId }, content: [] },
       meta: {
-        eidolonTraining: { projectId, runId: 'run-1', version: 1 },
+        eidolonTraining: { ownerId, runId: 'run-1', version: 1 },
         eidolonArtifacts: { format: 1, commitId, kinds: name === 'train_deliver' ? ['delivery'] : kinds },
       },
     })
@@ -148,18 +151,18 @@ it('collapses repeated reads without losing the retest or its location in the sa
   ])
   const { buttons } = actions(displayed)
   expect(buttons.map(button => button.textContent)).toEqual([
-    '训练结果 run-1 · 第 1 版', '内部验收 run-1 · 第 1 版', '独立复测 run-1 · 第 1 版',
-    '训练结果 run-1 · 第 1 版', '内部验收 run-1 · 第 1 版',
-    '试用与交付 run-1 · 第 1 版',
+    '训练结果 第 1 版', '验收结果 第 1 版', '独立复测 第 1 版',
+    '训练结果 第 1 版', '验收结果 第 1 版',
+    '服务记录 第 1 版 查看记录',
   ])
 })
 
 it('shows predictions only on the original authorized delivery result and keeps them out of navigation', async () => {
   const { model, entries, start } = await conversation()
   const sessionId = 'main' as SessionId
-  const projectId = '00000000-0000-4000-8000-000000000001'
+  const ownerId = 'main'
   const commitId = '00000000-0000-4000-8000-000000000002'
-  const target = { projectId, version: 1, runId: 'run-1' }
+  const target = { ownerId, version: 1, runId: 'run-1' }
   const delivery = { run: target.runId, name: 'test', action: 'trial', state: 'released', rows: 2 }
   const body = { ...delivery, version: 1, weights: 'weights', call: 'a'.repeat(64), outputs: ['negative', 'positive'] }
   const stream = entries.slice(0, start)
@@ -168,7 +171,7 @@ it('shows predictions only on the original authorized delivery result and keeps 
     data: { turn: 1, step: 1, name: 'train_deliver', callId, arguments: '{}' } } as SessionEvent })
   const { root, host, t } = mount()
   const openArtifact = vi.fn()
-  function render(text: string, linked = true, canDeliver = true) {
+  function render(text: string, linked = true, canDeliver = true, recorded = delivery, current = recorded) {
     const message = { id: callId, role: 'tool', toolCallId: callId, source: { kind: 'tool', callId }, content: [{ type: 'text', text }] }
     const meta = { eidolonTraining: target, eidolonArtifacts: { format: 1, commitId, kinds: ['delivery'] } }
     const data: object = { turn: 1, step: 1, message, meta }
@@ -178,11 +181,11 @@ it('shows predictions only on the original authorized delivery result and keeps 
     model.flush()
     const [node] = model.snapshot('chat') as readonly ConversationViewNode[]
     const useResource = (address: string): object => {
-      if (address.startsWith('dsh-resource://eidolon-projects/')) return { status: 'live', value: { state: 'ready', projects:
-        linked ? [{ projectId, linkedSessionIds: [sessionId], archived: false }] : [] } }
-      expect(address).toContain('/commit/' + commitId + '/1/run-1')
-      return { status: 'live', value: { state: 'ready', project: { id: projectId, version: 1 }, selected: { id: 'run-1', version: 1 },
-        learning: { delivery, canDeliver, evaluation: { run: 'run-1', weights: body.weights, verdict: 'passed' } } } }
+      if (address.startsWith('dsh-resource://eidolon-playgrounds/')) return { status: 'live', value: linked ? { state: 'ready', head: { ownerId, revision: 1 } } : { state: 'forbidden' } }
+      if (address.includes('/commit/')) expect(address).toContain('/commit/' + commitId + '/1/run-1')
+      else recorded = current
+      return { status: 'live', value: { state: 'ready', record: { id: ownerId, version: 1 }, selected: { id: 'run-1', version: 1 },
+        learning: { delivery: recorded, canDeliver, evaluation: { run: 'run-1', weights: body.weights, verdict: 'passed' } } } }
     }
     type Props = ComponentProps<typeof ArtifactAction>
     const props: Pick<Props, 'node' | 'sessionId' | 't' | 'useResource' | 'openArtifact'> =
@@ -191,20 +194,58 @@ it('shows predictions only on the original authorized delivery result and keeps 
   }
   const input = JSON.stringify(body)
   render(input)
-  expect(host.querySelector('details')?.open).toBe(false)
-  act(() => { host.querySelector('summary')!.click() })
+  const label = () => host.querySelector('[data-chat-focus-key="delivery"]')?.textContent
+  expect(label()).toBe('试用结果 第 1 版 查看记录')
+  const results = host.querySelector<HTMLDetailsElement>('[data-chat-focus-key="predictions"]')!
+  const summary = results.querySelector('summary')!
+  expect(results.tabIndex).toBe(-1)
+  act(() => { host.querySelector('button')!.focus() })
+  expect(results.open).toBe(false)
+  act(() => { summary.focus() })
+  expect(results.open).toBe(false)
+  act(() => { results.focus({ preventScroll: true }) })
+  expect(document.activeElement).toBe(results)
+  expect(results.open).toBe(true)
   expect([...host.querySelectorAll('ol li')].map(row => row.textContent)).toEqual(body.outputs)
+  act(() => { summary.click() })
+  expect(results.open).toBe(false)
   act(() => { host.querySelector('button')!.click() })
   expect(openArtifact).toHaveBeenCalledWith(expect.objectContaining({ commitId, target }), 'delivery')
   expect(JSON.stringify(openArtifact.mock.calls)).not.toContain('negative')
   render(input, false)
+  expect(label()).toContain(zh.artifactDelivery)
   expect(host.querySelector('details')).toBeNull()
   render(input, true, false)
+  expect(label()).toContain(zh.artifactDelivery)
   expect(host.querySelector('details')).toBeNull()
-  for (const invalid of ['truncated', JSON.stringify({ ...body, version: 2 }), JSON.stringify({ ...body, outputs: ['one'] })]) {
+  for (const invalid of ['truncated', JSON.stringify({ ...body, version: 2 }), JSON.stringify({ ...body, outputs: ['one'] }),
+    JSON.stringify({ ...body, action: 'invoke' }), JSON.stringify({ ...body, weights: 'other' })]) {
     render(invalid)
+    expect(label()).toContain(zh.artifactDelivery)
     expect(host.querySelector('details')).toBeNull()
   }
+  for (const [action, title] of [['deploy', '发布记录'], ['invoke', '调用结果']] as const) {
+    const record = { ...delivery, action, state: 'ready' }
+    render(JSON.stringify({ ...body, ...record }), true, true, record)
+    expect(label()).toBe(title + ' 第 1 版 查看记录')
+    expect(host.querySelector('details')?.open).toBe(false)
+  }
+  const stop = { ...delivery, action: 'stop', state: 'stopped', rows: 0 }
+  const published = { ...delivery, name: 'eidolon-student-' + 'a'.repeat(32), action: 'deploy', state: 'ready' }
+  const publishedBody = JSON.stringify({ ...body, ...published, page: 'https://example.org/untrusted' })
+  render(publishedBody, true, true, published)
+  expect(host.querySelector('a')?.getAttribute('href')).toBe('/eidolon/models/main/run-1/' + published.name)
+  render(publishedBody, true, true, published, stop)
+  expect(host.querySelector('a')).toBeNull()
+  render(JSON.stringify({ ...stop, version: 1, weights: body.weights }), true, true, stop)
+  expect(label()).toMatchInlineSnapshot('"服务已停用 第 1 版 查看记录"')
+  openArtifact.mockClear()
+  act(() => { host.querySelector<HTMLButtonElement>('[data-chat-focus-key="delivery"]')!.click() })
+  expect(openArtifact).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ commitId, target }), 'delivery')
+  expect(host.querySelector('details')).toBeNull()
+  render(JSON.stringify({ ...body, ...stop }), true, true, stop)
+  expect(label()).toContain(zh.artifactDelivery)
+  expect(host.querySelector('details')).toBeNull()
 })
 
 it('routes only to the exact result or quoted message, and stays in place without the native capability', async () => {
@@ -225,6 +266,7 @@ it('routes only to the exact result or quoted message, and stays in place withou
   const reveal = vi.fn(async (_id: SessionId, _address: object, _signal: AbortSignal) => 'landed')
   ctx.provide('chatNavigation', { reveal })
   expect(await returnToMessage(ctx, sessionId, source, 'review')).toBe('missing')
+  expect(await returnToMessage(ctx, sessionId, source, 'predictions')).toBe('missing')
   expect(reveal).not.toHaveBeenCalled()
   expect(await returnToMessage(ctx, sessionId, source, 'data')).toBe('landed')
   expect(reveal.mock.calls[0]![1]).toEqual({
@@ -234,6 +276,10 @@ it('routes only to the exact result or quoted message, and stays in place withou
   openArtifact(ctx, sessionId, source, 'data')
   expect(openTab).toHaveBeenCalledWith('eidolon-training', { params: { sessionId, occurrence: source, kind: 'data' } })
   const citation = { turnSeq: end + 5, messageSeq: end + 6, messageId: 'quote' } as ArtifactCitation
+  const delivered: ArtifactOccurrence = { ...source, kinds: ['delivery'] }
+  expect(await returnToMessage(ctx, sessionId, { ...delivered, citation }, 'predictions')).toBe('missing')
+  expect(await returnToMessage(ctx, sessionId, delivered, 'predictions')).toBe('landed')
+  expect(reveal.mock.calls.at(-1)?.[1]).toMatchObject({ id: 'write', eventSeq: end, kind: RESULT_NODE, part: 'predictions' })
   const token = artifactReference(source, 'brief')
   expect(token).toBe('[artifact:' + source.commitId + '/' + String(end) + '/brief]')
   const legacy = 'eidolonArtifact=' + source.commitId + '/' + String(end) + '/brief'
@@ -249,7 +295,7 @@ it('routes only to the exact result or quoted message, and stays in place withou
     })
   }
   expect(await returnToMessage(ctx, sessionId, { ...source, citation }, 'brief')).toBe('landed')
-  expect(reveal.mock.calls[1]![1]).toEqual({ id: 'quote', eventSeq: end + 6, turnSeq: end + 5 })
+  expect(reveal.mock.calls.at(-1)?.[1]).toEqual({ id: 'quote', eventSeq: end + 6, turnSeq: end + 5 })
   expect(exitFullscreen).toHaveBeenCalledTimes(1)
   expect(fullscreen).toBe(false)
   openArtifact(ctx, sessionId, { ...source, citation }, 'brief')
@@ -288,14 +334,14 @@ it('keeps the quote readable and makes only a verified sent reference actionable
   expect(node.data.citation).toEqual(citation)
   const { host, root, t } = mount()
   const sessionId = 'main' as SessionId
-  const project = { ...source.target, linkedSessionIds: [sessionId], archived: false, revision: 1 }
+  const head = { ...source.target, revision: 1 }
   const openArtifact = vi.fn()
   function render(authorized: boolean, current: ArtifactOccurrence) {
     const useResource = (address: string) => {
-      if (address.startsWith('dsh-resource://eidolon-projects/')) {
-        return { status: 'live', value: { state: 'ready', projects: authorized ? [project] : [] } }
+      if (address.startsWith('dsh-resource://eidolon-playgrounds/')) {
+        return { status: 'live', value: authorized ? { state: 'ready', head } : { state: 'forbidden' } }
       }
-      return { status: 'live', value: { state: 'ready', occurrences: [current] } }
+      return { status: 'live', value: authorized ? { state: 'ready', occurrences: [current] } : { state: 'forbidden' } }
     }
     const props = { t, node, raw, sessionId, openArtifact, useResource, interactive: true } as ComponentProps<typeof SentArtifact>
     act(() => { root.render(<SentArtifact {...props} />) })
@@ -387,7 +433,7 @@ it('offers each quoted self-test row separately and leaves revoked, malformed or
   const entry: ArtifactOccurrence = { ...source, citation, target: { ...source.target, runId: 'run-1' }, kinds: ['evaluation'] }
   const { host, root, t } = mount()
   const sessionId = 'main' as SessionId
-  const project = { ...source.target, linkedSessionIds: [sessionId], archived: false, revision: 1 }
+  const head = { ...source.target, revision: 1 }
   const openArtifact = vi.fn()
   const render = (current: ArtifactOccurrence, selection: string, authorized = true) => {
     const raw = '> ' + artifactReference(source, current.kinds[0]!) + '\n> [self-test:rows:' + selection + ']\n> Mistakes'
@@ -397,10 +443,10 @@ it('offers each quoted self-test row separately and leaves revoked, malformed or
     if (!node || node.id === 'text') throw new Error('Expected a matched reference')
     expect(node.end).toBe(raw.length)
     const useResource = (address: string) => {
-      if (address.startsWith('dsh-resource://eidolon-projects/')) {
-        return { status: 'live', value: { state: 'ready', projects: authorized ? [project] : [] } }
+      if (address.startsWith('dsh-resource://eidolon-playgrounds/')) {
+        return { status: 'live', value: authorized ? { state: 'ready', head } : { state: 'forbidden' } }
       }
-      return { status: 'live', value: { state: 'ready', occurrences: [current] } }
+      return { status: 'live', value: authorized ? { state: 'ready', occurrences: [current] } : { state: 'forbidden' } }
     }
     const props = { t, node, raw, sessionId, openArtifact, useResource, interactive: true } as ComponentProps<typeof SentArtifact>
     act(() => { root.render(<SentArtifact {...props} />) })
@@ -422,4 +468,53 @@ it('offers each quoted self-test row separately and leaves revoked, malformed or
   expect(render(entry, '0.0')).toHaveLength(0)
   expect(render(entry, '0.3,0.3')).toHaveLength(0)
   expect(render(entry, '5.4')).toHaveLength(0)
+})
+
+it('preserves ordinary user text and recognizes only complete history hints and delimited reference bodies', () => {
+  const previous = '\n\n项目仅用于定位，远程任务需单独确认。\nprojectId=419c2292-9cb3-4a29-a328-db79835e0b77 projectRevision=7'
+  const facts = { read: () => undefined }
+  expect(referenceRule.match('Keep' + previous, 0, facts)).toMatchObject({ start: 4, data: { archived: true } })
+  expect(referenceRule.match('Keep' + previous + ' extra', 0, facts)).toBeUndefined()
+  const id = 'a'.repeat(64)
+  const ref = '[eidolon-asset:' + id + ']\n{"kind":"model"}\n{"volume":"test"}'
+  for (const hint of [zh.reuseEvidence, zh.modelContext]) {
+    const withHint = 'Keep\n' + hint + '\n' + ref
+    expect(referenceRule.match(withHint, 0, facts)).toMatchObject({ start: 5, end: withHint.length })
+  }
+  const raw = 'Keep\n' + ref + '\nmore'
+  expect(referenceRule.match(raw, 0, facts)).toMatchObject({ start: 5, end: 5 + ref.length, data: { assetId: id } })
+  expect(referenceRule.match(raw, 5 + ref.length, facts)).toBeUndefined()
+})
+
+it('opens the original conversation only after rechecking the version and both Sessions', async () => {
+  const ctx = new Context()
+  const sessionId = 'main' as SessionId
+  const sourceSessionId = 'other' as SessionId
+  const asset: ReusableAsset = {
+    id: 'a'.repeat(64) as ReusableAsset['id'], version: 1, title: 'Reviews', created: '2026-10-30',
+    sourceSessionId, content: '{}', kind: 'evaluation',
+  }
+  const mounted = createSnapshotStore<SessionId | undefined>(sessionId)
+  const binding = { ctx, session: createSnapshotStore({ sessionId, openState: 'open', removed: false }) }
+  const openSession = vi.fn()
+  const assets = vi.fn(async () => ({ ok: true, value: { state: 'ready', assets: [asset] } }))
+  ctx.provide('remote', { eidolonTraining: { assets } })
+  ctx.provide('uiWorkspace', { openSession })
+  ctx.provide('sidebarRight', { mounted })
+  ctx.provide('sessions', {
+    list: createSnapshotStore({ byId: { [sourceSessionId]: { displayTitle: 'Source' } } }),
+    binding: () => binding, retainInfo: () => createSnapshotStore({ retainedBy: { mainView: 1 } }),
+  })
+  const actions = assetActions(ctx, sessionId)
+  const signal = new AbortController().signal
+  expect(actions.sourceTitle?.(asset)).toBe('Source')
+  expect(await actions.openSource!(asset, signal)).toBe(true)
+  expect(openSession).toHaveBeenCalledWith(sourceSessionId)
+  expect(await actions.openSource!({ ...asset, content: '{"changed":true}' }, signal)).toBe(false)
+  assets.mockResolvedValueOnce({ ok: true, value: { state: 'ready', assets: [] } })
+  expect(await actions.openSource!(asset, signal)).toBe(false)
+  const attempt = actions.openSource!(asset, signal)
+  mounted.set(undefined)
+  expect(await attempt).toBe(false)
+  expect(openSession).toHaveBeenCalledOnce()
 })

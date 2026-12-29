@@ -1,0 +1,22 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write eidolon/evals/vibe/README.md
+/offline-vibe-training-cases:
+  en: e4609b7baf2f8ab4
+  zh: 6304d92b8be8a3f8
+/offline-vibe-training-cases/run-from-the-repository-root:
+  en: 0db498071c1d98c1
+  zh: eae0fdd3113d3021
+/offline-vibe-training-cases/what-the-cases-cover:
+  en: 76150f07b38f04c6
+  zh: 2d9b306c85bb3054
+/offline-vibe-training-cases/blind-evaluation-and-evidence:
+  en: f37939fa50802fcd
+  zh: a12edbae1aca40d4
+/offline-vibe-training-cases/replay-the-installed-plugin:
+  en: 87f8d2a2d53bb403
+  zh: da70ba61c717958d
+/offline-vibe-training-cases/extend-the-library:
+  en: fbf1a5a178a610df
+  zh: 7acb1000c9c7c71a

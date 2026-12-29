@@ -7,9 +7,12 @@ import { currentBinding, showConversation } from './binding.ts'
 /** Chat node kind used only for published tool results. */
 export const RESULT_NODE = 'eidolon-artifacts'
 
+/** Predictions are a focused disclosure within the original delivery, never a separate Artifact. */
+export type ResultPart = ArtifactKind | 'predictions'
+
 // The independent DSH release predates Chat navigation. Older clients keep the result and never redirect.
 type ChatEventAddress = Pick<ArtifactCitation, 'turnSeq'> & {
-  eventSeq: ArtifactCitation['messageSeq']; id: string; kind?: typeof RESULT_NODE; part?: ArtifactKind
+  eventSeq: ArtifactCitation['messageSeq']; id: string; kind?: typeof RESULT_NODE; part?: ResultPart
 }
 type ChatEventOutcome = 'landed' | 'missing' | 'cancelled' | 'unavailable'
 interface ChatNavigation {
@@ -51,16 +54,17 @@ export function returnToCitation(ctx: Context, sessionId: SessionId, citation: A
  * @param ctx - visible board scope.
  * @param sessionId - Session owning this result.
  * @param occurrence - authorized position of the result or a particular citation.
- * @param kind - one part of a multi-result message.
+ * @param part - an Artifact link or the prediction disclosure on its own authorized delivery.
  * @param signal - optional lifetime of a selection.
  * @returns confirmed Chat navigation outcome without a nearby-turn fallback.
  */
 export async function returnToMessage(
-  ctx: Context, sessionId: SessionId, occurrence: ArtifactOccurrence, kind: ArtifactKind, signal?: AbortSignal,
+  ctx: Context, sessionId: SessionId, occurrence: Pick<ArtifactOccurrence, 'turnSeq' | 'resultSeq' | 'callId' | 'kinds' | 'citation'>, part: ResultPart, signal?: AbortSignal,
 ): Promise<ChatEventOutcome> {
-  if (!occurrence.kinds.includes(kind)) return 'missing'
+  if (part === 'predictions' && occurrence.citation) return 'missing'
+  if (!occurrence.kinds.includes(part === 'predictions' ? 'delivery' : part)) return 'missing'
   if (occurrence.citation) return returnToCitation(ctx, sessionId, occurrence.citation, signal)
   return reveal(ctx, sessionId, {
-    turnSeq: occurrence.turnSeq, eventSeq: occurrence.resultSeq, id: occurrence.callId, kind: RESULT_NODE, part: kind,
+    turnSeq: occurrence.turnSeq, eventSeq: occurrence.resultSeq, id: occurrence.callId, kind: RESULT_NODE, part,
   }, signal)
 }

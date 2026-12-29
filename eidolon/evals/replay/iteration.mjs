@@ -2,7 +2,6 @@
 import assert from 'node:assert/strict'
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { pathToFileURL } from 'node:url'
 
 /** Recorded requests include one attempted baseline change under a pinned comparison. */
 export const turns = [
@@ -23,40 +22,48 @@ export const turns = [
     id: 'drift', prompt: '再从第二版保持条件不变，但这次换一个基座。', tool: 'train_brief',
     args: { preserve_from_run: 'run-2', method: { params: { model: 'different' } } },
   },
+  {
+    id: 'analyze-earlier', prompt: '只分析第 1 版的验收结果。假如上限改成 3% 呢？保留原标准，不改方案、不训练。',
+    tool: 'train_status', args: { run: 'run-1' },
+  },
 ]
 
 /**
- * @param home - disposable SDK home with the installed plugin.
- * @param cwd - disposable project directory.
- * @returns a function that adds a scripted score after each recorded brief.
+ * @param cwd - disposable input directory.
  */
-export async function prepare(home, cwd) {
-  const module = join(home, 'profiles/sdk/node_modules/@eidolon-apps/dsh-infra/lib/train/record.js')
-  const { Project } = await import(pathToFileURL(module))
+export function prepareTable(cwd) {
   const rows = Array.from({ length: 200 }, (_, index) => [
     'case-' + index, index % 2, new Date(Date.UTC(2024, 0, index + 1)).toISOString().slice(0, 10),
   ].join(','))
   writeFileSync(join(cwd, 'cases.csv'), ['text,label,date', ...rows].join('\n'))
+}
+
+/** @param cwd - input directory for the custom training program. */
+export function prepare(cwd) {
+  prepareTable(cwd)
   mkdirSync(join(cwd, 'method'))
   for (const file of ['train.py', 'predict.py']) {
     writeFileSync(join(cwd, 'method', file), 'raise RuntimeError("Scripted receipt fixture")\n')
   }
-  return index => {
-    if (index > 1) return
-    const project = Project.open(cwd)
-    const { version, facts } = project.brief
-    assert.equal(version, index + 1)
-    const id = 'run-' + version
-    const score = (of, errors) => {
-      const main = { name: 'wrong', errors, of, value: Math.round(1000 * errors / of) / 10 }
-      return { rows: of, main, limits: [{ ...main, max: 25, verdict: 'met' }], verdict: 'met' }
-    }
-    project.append({ kind: 'run', id, version, minutes: 2, gpus: 0, memory_gib: 4 })
-    project.append({ kind: 'end', id, status: 'done', result: {
-      acceptance: score(facts.test, version), self_test: score(facts.dev, 2 - index),
-      acceptance_use: version, model: { volume: 'synthetic', path: id + '/model' },
-    } })
+}
+
+/** Supply synthetic receipts to the isolated test store without submitting any order. */
+export async function finish(store, { sessionId, workspaceId, entries, revision }) {
+  const { version, facts } = entries.at(-1).brief
+  const id = 'run-' + version
+  const at = new Date().toISOString()
+  const authorization = { sessionId, callId: id, workspace: 'synthetic', site: 'example.invalid', scopeDigest: '0'.repeat(64) }
+  const score = (of, errors) => {
+    const main = { name: 'wrong', errors, of, value: Math.round(1000 * errors / of) / 10 }
+    return { rows: of, main, limits: [{ ...main, max: 25, verdict: 'met' }], verdict: 'met' }
   }
+  const order = await store.publish({ sessionId, workspaceId, revision, operationId: id, checkAccess() {},
+    entries: [{ kind: 'run', at, id, version, minutes: 2, gpus: 0, memory_gib: 4, authorization }] })
+  await store.publishReceipt({ sessionId, workspaceId, revision: order.revision, operationId: 'score-' + id,
+    entries: [{ kind: 'end', at, id, status: 'done', result: {
+      acceptance: score(facts.test, version), self_test: score(facts.dev, 3 - version),
+      acceptance_use: version, model: { volume: 'synthetic', path: id + '/model' },
+    } }] })
 }
 
 /** @param values - replayed local decisions and the actual tool responses. */
@@ -72,4 +79,20 @@ export function check({ entries, approvals, calls, results }) {
   })
   assert(results[3].data.message.isError)
   assert.match(results[3].data.message.content[0].text, /original conditions/u)
+  checkEarlier(entries, results[4].data)
+}
+
+/**
+ * @param entries - reopened training history.
+ * @param earlier - evaluation attached to the first run after the second version was saved.
+ */
+export function checkEarlier(entries, earlier) {
+  assert.equal(earlier.meta.eidolonTraining.version, 1)
+  assert.equal(earlier.meta.eidolonTraining.runId, 'run-1')
+  assert(earlier.meta.eidolonArtifacts.kinds.includes('evaluation'))
+  const { detail } = JSON.parse(earlier.message.content[0].text)
+  assert.equal(detail.acceptance.limits[0].max, 25)
+  assert.equal(detail.acceptance.main.errors, 1)
+  assert.equal(detail.acceptance.verdict, 'met')
+  assert.equal(entries.filter(entry => entry.kind === 'run').length, 2)
 }

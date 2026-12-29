@@ -2,13 +2,13 @@
 
 English | [中文](README.zh.md)
 
-[Training architecture](../README.md#exploration) · [Scenarios and methods](../../capabilities/README.md#discovery) · [Artifact addresses](../artifacts/README.md#identity) · [Entry points](../../playground/README.md#entry) · [Proposal lifecycle](../../project/README.md#proposal)
+[Playground](../../playground/README.md) · [Storage](../persistence/README.md)
 
 ## Summary
 
 In S2, a user can say “Find the sentences where support promises a refund date” or start with direct preference optimization (DPO). Both paths can yield the same exploration proposal. Switching entry points preserves the selections. Changes to evidence, site conditions, goals or constraints can affect the decision. The system distinguishes what is possible in principle, what the available evidence supports and whether this specific operation can run.
 
-**Implementation scope.** Both entry points share the [explorer](../../../packages/infra/src/client/Exploration.tsx). Add a single goal to a draft or preview changes and save a Session version. Users can edit, fork and cite proposals on the canvas. The host checks the referenced project and commit, recorded data type and purpose. Client availability cannot establish that the site runs a method. Direct agent revisions and broader site checks still need [integration](../../roadmap/README.md#stages).
+**Implementation scope.** Both entry points share the [explorer](../../../packages/infra/src/client/Exploration.tsx). Add a single goal to a draft or preview changes and save a Session version. Users can edit, fork and cite proposals in Playground. The host checks the referenced session and commit, recorded data type and purpose. Client availability cannot establish that the site runs a method. Direct agent revisions and broader site checks still need [integration](../../roadmap/README.md#stages).
 
 ## Table of contents
 
@@ -37,7 +37,7 @@ In S2, a user can say “Find the sentences where support promises a refund date
 <a id="proposal"></a>
 ## Combining conditions and drawing conclusions
 
-**Check entry point.** The [read-only preview](../../../packages/infra/src/train/projects/board-remote.ts) verifies access and choices before [Host resolution](../../../packages/infra/src/train/exploration.ts). Callers cannot supply their own approvals, site support or sample statistics. The current preview reports outstanding checks. A connection cannot establish that a runner supports the request. The following design covers multiple goals.
+**Check entry point.** The [read-only preview](../../../packages/infra/src/train/playgrounds/board-remote.ts) verifies access and choices before [Host resolution](../../../packages/infra/src/train/exploration.ts). Callers cannot supply their own approvals, site support or sample statistics. The current preview reports outstanding checks. A connection cannot establish that a runner supports the request. The following design covers multiple goals.
 
 **Shared input.** The plugin Host resolves and validates a proposal using its base version, objective scope, user choices, locks, evidence references and site checks. Each objective can specify scenario, visible inputs, sample unit, output, learning signal, method, model roles, parameter updates, precision, evaluation and delivery independently. Missing values remain unknown. Language changes may alter terminology, labels and order while retaining IDs and original wording.
 
@@ -63,43 +63,44 @@ The [client](../../../packages/infra/src/client/index.ts) uses `conversation.her
 | Action | User and system behavior |
 | --- | --- |
 | Start in conversation | The agent restates the decision and deliverable and asks only questions that affect the next step. Disambiguate competing proposals first. Use the training plugin’s tool registry for a read-only check. Return structured differences through [Artifact cards](../artifacts/README.md#chat). Ordinary replies remain messages. Suggestions cannot lock fields on the user’s behalf |
-| Choose on a blank canvas | Preview selections, unknowns and what the model would see. Cancel restores previous choices. Insertion into the native draft preserves text, attachments, selected project and chat model. Keeping the draft publishes no version |
+| Start from an empty Playground | Preview the choices. Cancel keeps the draft, attachments and chat model |
 | Change a saved plan | Select a version for a direct edit or an AI request. Review additions, replacements and removals. Omitted fields retain their values. Changes to locked choices need separate confirmation. Check again if the inputs change |
-| Confirm a proposal save | Save [a version in this session](../persistence/README.md#proposals) only. Saving sends no message, creates no project and changes no task or grant. The separate Save to project action follows [project publication rules](#publication) |
-| Bring back to Chat | Reuse [native reference encoding and submission checks](../../../packages/infra/src/client/ProjectReference.tsx). Users may remove the reference or edit the question. Recheck session, draft revision, reference version, purpose and visibility before sending. Include only the previewed summary and pinned reference. Additional model-visible facts require an authorized, logged tool read |
-| Try another method from history | Start an independent session proposal from model candidate version 4 or an older report. Identify the model as a training starting point or baseline. Pin source and prior constraints. Carry over no approvals. Recheck scope and model changes while retaining the original experiment |
+| Confirm save | Save [one Session version](../persistence/README.md#proposals) without messaging, executing or changing an approval |
+| Bring back to Chat | Reuse [native reference encoding and submission checks](../../../packages/infra/src/client/ProposalReference.ts). Users may remove the reference or edit the question. Recheck session, draft revision, reference version, purpose and visibility before sending. Include only the previewed summary and pinned reference. Additional model-visible facts require an authorized, logged tool read |
+| Return to chat from a step | [Step actions](../../../packages/infra/src/client/Iteration.tsx) prepare an editable request and reference for the selected version and run. Progress and actions read the same run state. Chat navigation keeps the original message. An unverified source never defaults to the latest run |
+| Rethink a version | [Version grouping](../../../packages/infra/src/client/canvas-layout.ts) prefers its goal or data. If only runs are available, require a unique source. Discuss in chat or pick a method manually and save separately. Check baseline or starting point and carry over no approvals. See [versioning and reuse](../../playground/README.md#iteration) |
 
 **Discussion and revision requests.** A [plan reference](../../../packages/infra/src/client/ProposalReference.ts) includes a revision request only when the user chooses that action. Discussion may refer to an earlier version. The agent can suggest changes only for the latest version cited by the user in this turn of the main Session. Background notifications, inherited messages in a fork and references from earlier turns cannot select a plan.
 
 **Reviewing changes.** The [suggestion tool](../../../packages/infra/src/train/revision.ts) checks the Session projection and authorized version. It accepts [editable fields](../../../packages/infra/src/shared/revision.ts) and rejects model-supplied identities, locks and grants. Empty text removes a field. The Session records the suggestion. Only a user who reviews and confirms the differences saves a version through `saveProposal`. Older versions remain readable. When another window saves first, review the latest version. A stale suggestion cannot replace it.
 
-The existing `conversation.input.dock` near the composer can show a saved proposal’s unsent state and reference action. Keep the explicitly selected version when the user views other cards.
+The [composer](../../../packages/infra/src/client/Playground.tsx) offers Explore on the home screen and opens the same editor through the DSH command menu during a conversation. The composer overlay hosts references to other Sessions. Viewing a different card preserves the version in the draft.
 
 <a id="publication"></a>
 ## From proposal to task, experiment and run
 
-**Determine ownership.** Discussion, local saves and review work without a project. Confirm creation or linking when saving to a project. Reuse the [single-project default](../../../packages/infra/src/client/defaults.ts) for one valid link. Multiple links require an explicit write target. Even a set of objectives writes to one project at a time. Drafts never switch targets implicitly. Tools acting on sent messages reuse [project checks](../../../packages/infra/src/train/project-target.ts). Direct project saves require an explicit management operation on the existing Remote using the same Host publication logic. Never synthesize a message or fall back to directory writes after failed validation.
+The main Session owns the proposal, task and later runs. A reference to another Session carries no write authority.
 
 | Stage | Existing support | Required extension |
 | --- | --- | --- |
-| Project plan and task | [`train_plan`](../../../packages/infra/src/train/work-tools.ts) maintains objectives, dependencies, selection and gaps by revision. [Work items](../../../packages/infra/src/train/plan.ts) support standards, data and baseline deliverables. Method and model are text | Publish user-selected objectives. Add training work items and structured choice references. Preserve necessary constraints, locks and sources. Check complete, acyclic dependencies and readable evidence. Allow saving gaps while blocking affected execution |
+| Session plan and task | [`train_plan`](../../../packages/infra/src/train/work-tools.ts) maintains objectives, dependencies, selection and gaps by revision. [Work items](../../../packages/infra/src/train/plan.ts) support standards, data and baseline deliverables. Method and model are text | Publish user-selected objectives. Add training work items and structured choice references. Preserve necessary constraints, locks and sources. Check complete, acyclic dependencies and readable evidence. Allow saving gaps while blocking affected execution |
 | Training brief | [`train_brief`](../../../packages/infra/src/train/tools.ts) accepts code, resources and parameters. The [brief](../../../packages/infra/src/train/brief.ts) records suggested values, table columns, classification measures and open points | Link the selected task version explicitly. Validate samples, groups, loss inputs and scoring per task. Apply legacy classification rules only to suitable tasks. A method summary cannot establish DPO support |
-| Experiment and run | [Version writes](../../../packages/infra/src/train/projects/history.ts) reuse or create an experiment version when recording a run or report. Training briefs and plan items currently have distinct records | Identify the experiment version by confirmed hypothesis, method, model, update strategy, data, code and scoring. Retain older experiments and runs on hypothesis changes and reruns. Each real submission gets its own approved intent. Proposals require no run |
+| Experiment and run | [Version writes](../../../packages/infra/src/train/playgrounds/history.ts) reuse or create an experiment version when recording a run or report. Training briefs and plan items currently have distinct records | Identify the experiment version by confirmed hypothesis, method, model, update strategy, data, code and scoring. Retain older experiments and runs on hypothesis changes and reruns. Each real submission gets its own approved intent. Proposals require no run |
 
-**Publishing one decision.** Reuse [native SQLite tables and single-row publication](../persistence/README.md#publish). Check proposal version, project revision, target work items and referenced versions independently. Publish changes for the decision together. Keep the previous proposal on failure. For domain changes, update validators, domain version and all consumers together. Preserve legacy text and leave unknown conditions unverified. Historical prompts establish no user commitment, approval or execution capability.
+Check the proposal version, current training revision, work item and references before [publishing a decision](../persistence/README.md#publish). Preserve saved versions on failure.
 
 <a id="execution"></a>
 ## Authorization, execution and recovery
 
 1. **Resolve a verifiable request.** Resolve objectives, partitions, permitted uses, model roles, base model, method and parameter updates, program digest, evaluation, resource limits and recipient from pinned versions. Check material access, disclosure to the chat model, teacher generation, student training, evaluation and publication separately. [Teacher review](../../../packages/infra/src/train/learning.ts) covers only the reviewed version and training partition.
 2. **Check current evidence.** Explain missing conditions, conflicting uses, unknown site capabilities or absent executors and offer available actions. Block only dependent objectives. Retain drafts or incomplete proposals. Never fall back to another method, site or local training.
-3. **Request separate approval.** Reuse [`tools/pre-execute`](../../../packages/infra/src/train/approval.ts) and [single-call checks](../../../packages/infra/src/train/runs.ts). Display exact versions, inputs, purpose, code, compute and recipient. Recheck login, links, resources, permissions and digests before submission. Refusal, expiry or changed conditions stop dispatch. Require new approval for changes. Keep the existing limit of one active training run per project.
-4. **Recover.** Restore from the original project, run and site receipts. Jobs signal refresh. Site receipts establish status. [Reconcile the original call](../../infra/README.md#recovery) after a disconnect or unknown acceptance. New proposals cannot take over prior jobs. Viewing, restoring or replaying starts no test, training or deployment.
+3. **Request separate approval.** Reuse [`tools/pre-execute`](../../../packages/infra/src/train/approval.ts) and [single-call checks](../../../packages/infra/src/train/runs.ts). Display exact versions, inputs, purpose, code, compute and recipient. Recheck login, links, resources, permissions and digests before submission. Refusal, expiry or changed conditions stop dispatch. Require new approval for changes. Keep the existing limit of one active training run per session.
+4. **Recover.** Restore from the original session, run and site receipts. Jobs signal refresh. Site receipts establish status. [Reconcile the original call](../../infra/README.md#recovery) after a disconnect or unknown acceptance. New proposals cannot take over prior jobs. Viewing, restoring or replaying starts no test, training or deployment.
 
 <a id="checks"></a>
 ## Acceptance cases
 
 - Given fixed materials and site evidence, reach the same conditions and gaps from scenario, method and multi-turn Chat. Word order, language and filter resets preserve locks. Several objectives can override defaults independently. Changing shared choices rechecks dependents only.
 - Check all three S2 paths with T1, D7 and DPO. Training with D7 must fail. Switching to SFT retains LoRA. An unverified site receives zero new training calls.
-- Interleave edits across windows, cancel a preview, revoke material access, fork and restore history. A manual save creates no message. Sending adds only the corresponding reference. Competing project writes preserve newer decisions. Missing history never falls back to the latest version.
+- Test conflicting edits in two windows, canceled previews, lost access, forks and restored versions.
 - Try an uncatalogued image and text retrieval task. A text-only base model preserves the conflict and permits a text comparison. Verify actual code, resources and authorization on connected Infra before execution. Native session replay never duplicates site calls.

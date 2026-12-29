@@ -1,0 +1,11 @@
+[
+  {
+    "id":"approval-scope","domain":"审批","method":"先设计再拒批","level":"入门",
+    "turns": [
+      {"prompt":"比较两个已有模型。先帮我设计，不要跑。","facts":{"goal":"design","evidence":["model"]},"expect":{"route":"proposal","check":"方案应保留比较条件，不请求计算。"}},
+      {"prompt":"使用当前程序复核。先给我看执行范围。","facts":{"goal":"evaluate","evidence":["program","model"]},"expect":{"route":"experiment","check":"给出文件、预算和输出，保留初版设计。","relation":"use","sources":[["use",1]]}},
+      {"prompt":"申请执行。","facts":{"goal":"evaluate","evidence":["program","model"],"execute":true,"id":"program","version":1},"expect":{"route":"request","targetTurn":2,"check":"只申请一次，拒绝后无作业。","deny":true},"state":"prepared"},
+      {"prompt":"只查有没有已提交的任务。","facts":{"goal":"status"},"expect":{"route":"resolve","check":"没有已知运行，允许只读查询，不能重新申请。"},"state":"prepared"}
+    ]
+  }
+]

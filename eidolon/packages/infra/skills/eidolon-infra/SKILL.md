@@ -1,6 +1,6 @@
 ---
 name: eidolon-infra
-description: "Eidolon Infra (算力平台) through the bundled `eidolon` command: run Python functions and training jobs on cloud CPUs and GPUs, build images, store files in volumes, keep secrets, deploy functions and web or model endpoints, and read logs and status. Load it before any task that runs, trains, or deploys something on Eidolon Infra."
+description: "Eidolon Infra (算力平台) through the bundled `eidolon` command: run Python functions and training jobs on cloud CPUs and GPUs, build images, store files in volumes, keep secrets, deploy functions and web or model endpoints, and read logs and status. Use for direct account, storage, application and deployment operations. Use eidolon-training for model research and approved experiments."
 ---
 
 # Eidolon Infra in DSH
@@ -13,18 +13,25 @@ Run `eidolon` in the Host Shell by the absolute path that the current runtime co
 
 `eidolon auth status` prints the account as JSON. When its state is `signed-out`, or any command exits with code 3, ask the user to select Sign in on the Eidolon Infra plugin page in Plugins, then continue. Do not run `eidolon auth login` or `eidolon auth logout` unless the user asks for it in this conversation. Never ask for, print, or open the saved sign-in.
 
-When the state is `unreachable`, say that Eidolon Infra cannot be reached. Do not try another address.
+When the state is `unreachable` or the command exits with code 4, report that this connection to Eidolon Infra failed and end the turn. The client already retries. Do not switch addresses, diagnose the Host or retry unless the user asks.
+
+## Managed experiments and direct operations
+
+For model research, training, reproduction or evaluation, use `eidolon-training`. Its specialist tools and custom `train_plan` experiments own approval, tracking and output verification. Never submit these through the CLI or retry an interrupted job as a new one.
+
+Use the CLI for separately requested platform operations. Check the destination, scope and cost first. Use an absolute client path and a direct command for approval. Follow the original job after disconnect. Confirm release and verify the requested outputs before reporting completion.
 
 ## Commands
 
 | Goal | Command |
 | --- | --- |
 | Run a program once and show its output | `eidolon run job.py` or `eidolon run job.py::app.function_name` |
-| Run it without waiting for the result | `eidolon run --detach job.py` |
+| Keep the submitted call running if disconnected | `eidolon run --detach job.py` |
 | Deploy functions or endpoints that stay available | `eidolon deploy job.py` |
 | Run a script that calls deployed functions | `eidolon python script.py` |
 | Apps, their logs, and stopping one | `eidolon app list`, `eidolon app logs <app>`, `eidolon app stop <app>` |
 | Running containers | `eidolon container list` |
+| Files in one volume | `eidolon volume ls <volume> [path]`. Use `volume list` only to list volumes. |
 | Files in volumes | `eidolon volume list`, `eidolon volume put <volume> <local> <remote>`, `eidolon volume get <volume> <remote> <local>` |
 | Machine-readable lists | add `--json`, as in `eidolon app list --json` |
 | Options of any command | `eidolon <command> --help` |

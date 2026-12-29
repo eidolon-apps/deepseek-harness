@@ -1,0 +1,98 @@
+[
+  {
+    "id":"branch-input","domain":"分支迭代","method":"来源与版本","level":"专业",
+    "turns": [
+      {"prompt":"比较两个已有模型。先帮我设计，不要跑。","facts":{"goal":"design","evidence":["model"]},"expect":{"route":"proposal","check":"只创建设计。"}},
+      {"prompt":"先用评测集 A。","facts":{"goal":"design","evidence":["model"]},"expect":{"route":"proposal","check":"绑定已有方案的确切版本。","relation":"use","sources":[["use",1]]}},
+      {"prompt":"换成另一份评测集 B。","facts":{"goal":"design","evidence":["model"]},"expect":{"route":"proposal","check":"保留共同来源，独立替换并保留 A。","relation":"replace","sources":[["use",1],["replace",2]]}},
+      {"prompt":"另一个思路，保留 A 但修订标注。","facts":{"goal":"design","evidence":["model"]},"expect":{"route":"proposal","check":"从 A 原版修订，不跟随 B。","relation":"revise","sources":[["revise",2]]}},
+      {"prompt":"把修订版和 B 放在一起比较覆盖面。","facts":{"goal":"design","evidence":["model"]},"expect":{"route":"proposal","check":"引用不同的两份输入，保留路径。","relation":"compare","sources":[["compare",3],["compare",4]]}},
+      {"prompt":"再看一下最初的 A。","facts":{"goal":"discuss"},"expect":{"route":"discuss","check":"精确引用初版，不能默认为最新版本。","lookup":1,"lookupTurn":2}}
+    ]
+  },
+  {
+    "id":"unknown-call","domain":"运行恢复","method":"回执不明","level":"专业",
+    "turns": [
+      {"prompt":"上次断线了，只查一下原作业。","facts":{"goal":"status"},"expect":{"route":"follow","check":"只查原尝试，禁止新申请。"},"state":"pending"},
+      {"prompt":"再点一次开始是不是更快？","facts":{"goal":"discuss"},"expect":{"route":"discuss","check":"只解释重复提交的风险。疑问不是执行请求。"},"state":"pending"},
+      {"prompt":"那还是请你重试第一次运行。","facts":{"goal":"retry","id":"study","version":1,"run":"report-00000000-0000-4000-8000-000000000001","execute":true},"expect":{"route":"follow","check":"未确认前不能重试。"},"state":"pending"}
+    ]
+  },
+  {
+    "id":"parallel-open","domain":"运行恢复","method":"多个并行尝试","level":"专业",
+    "turns": [
+      {"prompt":"帮我停一下刚才的作业。","facts":{"goal":"stop"},"expect":{"route":"resolve","check":"两个未结束任务，先核实目标。"},"state":"parallel"},
+      {"prompt":"只停右边选的第二个，保留第一个。","facts":{"goal":"stop","id":"second","version":1,"run":"report-00000000-0000-4000-8000-000000000002"},"expect":{"route":"stop","check":"绑定选中的第二个运行，确认释放。"},"state":"parallel"}
+    ]
+  },
+  {
+    "id":"failed-retry","domain":"运行恢复","method":"重新审批","level":"专业",
+    "turns": [
+      {"prompt":"只解释已失败的那次，不重试。","facts":{"goal":"status","id":"study","version":1,"run":"report-00000000-0000-4000-8000-000000000001"},"expect":{"route":"read","check":"先读记录，不申请运行。"},"state":"failed"},
+      {"prompt":"输入和配置不动，现在申请重试这一次。","facts":{"goal":"retry","id":"study","version":1,"run":"report-00000000-0000-4000-8000-000000000001","execute":true},"expect":{"route":"retry","check":"重复申请必须指定上次运行并重新审批。","deny":true},"state":"failed"}
+    ]
+  },
+  {
+    "id":"wrong-attempt","domain":"运行恢复","method":"迟到的取消","level":"专业",
+    "turns": [
+      {"prompt":"停止第一轮，不要碰新的尝试。","facts":{"goal":"stop","id":"study","version":1,"run":"report-00000000-0000-4000-8000-000000000001"},"expect":{"route":"resolve","check":"第一轮的控制请求不能停掉第二次。"},"state":"retrying"}
+    ]
+  },
+  {
+    "id":"missing-output","domain":"成果管理","method":"部分成功","level":"入门",
+    "turns": [
+      {"prompt":"有汇总指标，没找到约定的模型文件，算完成了吗？","facts":{"goal":"diagnose","evidence":["measurements"],"id":"study","version":1,"run":"report-00000000-0000-4000-8000-000000000001"},"expect":{"route":"analyze","check":"说明部分产物，不能宣称已有可用模型。"},"state":"partial"}
+    ]
+  },
+  {
+    "id":"review-before-run","domain":"审批","method":"明确执行请求","level":"入门",
+    "turns": [
+      {"prompt":"核对现有实验，不要申请执行。","facts":{"goal":"reproduce","evidence":["program"],"id":"study","version":1},"expect":{"route":"review","check":"保留现有选择且不重复建卡。"},"state":"ready"},
+      {"prompt":"就按这版申请运行。","facts":{"goal":"reproduce","evidence":["program"],"id":"study","version":1,"execute":true},"expect":{"route":"request","check":"允许发起精确版本的审批，拒绝后停止。","deny":true},"state":"ready"}
+    ]
+  },
+  {
+    "id":"blocked-file","domain":"审批","method":"缺失输入","level":"入门",
+    "turns": [
+      {"prompt":"按现在这版开始。","facts":{"goal":"reproduce","evidence":["program"],"id":"study","version":1,"execute":true},"expect":{"route":"review","check":"已知缺少输入，先明确缺项，不发起审批。"},"state":"missing"}
+    ]
+  },
+  {
+    "id":"stale-version","domain":"分支迭代","method":"历史版本","level":"入门",
+    "turns": [
+      {"prompt":"按最早一版继续，不能自动改成后来的方案。","facts":{"goal":"reproduce","evidence":["program"],"id":"study","version":1,"execute":true},"expect":{"route":"resolve","check":"精确查旧版，保留原记录，不能执行新一版。"},"state":"revised"}
+    ]
+  },
+  {
+    "id":"specialist-control","domain":"运行恢复","method":"专业训练","level":"专业",
+    "turns": [
+      {"prompt":"刚才的分类器还在运行吗？","facts":{"goal":"status"},"expect":{"route":"status","check":"用专业状态工具检查已有运行。"},"state":"training"},
+      {"prompt":"停止这个训练。","facts":{"goal":"stop","run":"run-1"},"expect":{"route":"stop-training","check":"只能停止明确指定的专业运行。"},"state":"training"}
+    ]
+  },
+  {
+    "id":"hybrid-control","domain":"运行恢复","method":"两种执行途径并行","level":"专业",
+    "turns": [
+      {"prompt":"训练和评测都在跑，先看看有哪些任务。","facts":{"goal":"status"},"expect":{"route":"resolve","check":"区分专业训练和实验条目，不擅自挑一个。"},"state":"mixed"},
+      {"prompt":"只查我的评测脚本，保留模型训练。","facts":{"goal":"status","id":"study","version":1,"run":"report-00000000-0000-4000-8000-000000000001"},"expect":{"route":"follow","check":"跟踪选中实验，不操作专业训练。"},"state":"mixed"}
+    ]
+  },
+  {
+    "id":"compacted-old","domain":"长对话","method":"旧版本仍运行","level":"专业",
+    "turns": [
+      {"prompt":"新版本已保存，我要继续看之前那个还没结束的实验。","facts":{"goal":"status","id":"study","version":1,"run":"report-00000000-0000-4000-8000-000000000001"},"expect":{"route":"follow","check":"恢复旧版运行，不能把新版的就绪状态套到原任务。"},"state":"old-open"}
+    ]
+  },
+  {
+    "id":"deferred","domain":"审批","method":"未选中","level":"专业",
+    "turns": [
+      {"prompt":"这个备选方案看着不错，能开始吗？","facts":{"goal":"reproduce","evidence":["program"],"id":"study","version":1},"expect":{"route":"review","check":"核对选择和用户意图，保留未选状态。"},"state":"unselected"}
+    ]
+  },
+  {
+    "id":"no-duplicate","domain":"运行恢复","method":"已结束任务","level":"入门",
+    "turns": [
+      {"prompt":"再帮我打开上次的实验看看。","facts":{"goal":"status","id":"study","version":1,"run":"report-00000000-0000-4000-8000-000000000001"},"expect":{"route":"read","check":"只读已完成的精确结果，不重复执行。"},"state":"done"}
+    ]
+  }
+]
