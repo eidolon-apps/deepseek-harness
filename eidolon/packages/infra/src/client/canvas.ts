@@ -6,7 +6,7 @@ import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
 import type { MarkedRow } from './feedback.ts'
 import type { ArtifactCitation, ArtifactKind, ArtifactOccurrence } from '../shared/artifacts.ts'
-import type { BoardSnapshot, LayoutInput, LayoutResult, ProposalVersionId } from '../shared/board.ts'
+import type { BoardSnapshot, ProposalVersionId } from '../shared/board.ts'
 import type { PlaygroundFailure } from '../shared/training.ts'
 import { currentBinding } from './binding.ts'
 import { returnToCitation, returnToMessage, type ResultPart } from './artifact-navigation.ts'
@@ -157,10 +157,8 @@ export function openProposal(ctx: Context, sessionId: SessionId, versionId: Prop
 
 /** Sidebar actions do not submit messages or execute training. */
 export interface CanvasActions {
-  openVersion(versionId: ProposalVersionId): void
   /** @param failedListing - retry just this listing, or omit to refresh the board stream. */
   refreshBoard(failedListing?: string): void
-  saveLayout(input: LayoutInput, signal: AbortSignal): Promise<LayoutResult>
   revealResult(occurrence: Parameters<typeof returnToMessage>[2], part: ResultPart, signal: AbortSignal): ReturnType<typeof returnToMessage>
   revealCitation(citation: ArtifactCitation, signal: AbortSignal): ReturnType<typeof returnToCitation>
 }
@@ -168,38 +166,17 @@ export interface CanvasActions {
 /**
  * @param ctx - current plugin scope.
  * @param sessionId - originating main Session.
- * @param connection - active Host generation.
  * @param feeds - shared board and listing retry handles.
  * @returns actions restricted to the retained main Session.
  */
-export function canvasFor(ctx: Context, sessionId: SessionId, connection: ConnectionHandle, feeds: ReturnType<typeof registerCanvas>): CanvasActions {
+export function canvasFor(ctx: Context, sessionId: SessionId, feeds: ReturnType<typeof registerCanvas>): CanvasActions {
   const refreshBoard = (failedListing?: string) => {
     if (failedListing === undefined) feeds.board.refresh(sessionId)
     else if (failedListing.startsWith(ARTIFACTS + encodeURIComponent(sessionId) + '/')) feeds.artifacts.retry(failedListing)
   }
   return {
     refreshBoard,
-    openVersion: versionId => { openProposal(ctx, sessionId, versionId) },
     revealResult: (occurrence, part, signal) => returnToMessage(ctx, sessionId, occurrence, part, signal),
     revealCitation: (citation, signal) => returnToCitation(ctx, sessionId, citation, signal),
-    async saveLayout(input, signal) {
-      const binding = currentBinding(ctx, sessionId)
-      const generation = connection.generation.getSnapshot()
-      if (!binding || !generation || input.sessionId !== sessionId || signal.aborted) return { state: 'mismatch' }
-      try {
-        const frame = await ctx.remote.eidolonBoard.saveLayout(input, signal)
-        if (signal.aborted || generation.id !== connection.generation.getSnapshot()?.id
-          || currentBinding(ctx, sessionId) !== binding) return { state: 'mismatch' }
-        if (frame.ok) {
-          if (frame.value.state !== 'ready') refreshBoard()
-          return frame.value
-        }
-        if (frame.error.code === 'remote-access/denied') return { state: 'forbidden' }
-      } catch (_releasedRemote) {
-        // The committed layout may have changed before the acknowledgement was lost.
-      }
-      if (!signal.aborted) refreshBoard()
-      return { state: 'unavailable' }
-    },
   }
 }

@@ -169,13 +169,13 @@ export class Reports {
     const { cpu, memory, seconds, orderHash } = submission
     this.cards.bind(exec.token, { run, revision: record.revision, orderHash, ...retryOf && { retryOf } })
     const destination = destinationLabel(account)
-    const details = `${item.title} (${item.id} v${String(item.version)}) · ${String(cpu)} CPU · ${String(memory)} MiB`
+    const details = `${item.title} (${item.id}) · ${String(cpu)} CPU · ${String(memory)} MiB`
     const files = item.files.map(file => JSON.stringify(file)).join(', ')
     if (item.experiment) {
       const { entry, outputs, packages = [], gpus } = item.experiment
       const describe = (values: string[]) => values.map(approvalQuote).join(', ') || '—'
       const resources = `${cpu} CPU · ${memory} MiB · ${gpus} GPU · ${seconds} s`
-      const scope = `${approvalQuote(item.title)} · ${item.id} v${item.version} · ${hash(JSON.stringify([item, submission.digests])).slice(0, 12)}`
+      const scope = `${approvalQuote(item.title)} · ${item.id} · ${hash(JSON.stringify([item, submission.digests])).slice(0, 12)}`
       const limits = `${this.settings.cpuCores} CPU · ${this.settings.cpuMemoryMiB} MiB`
       return confirmationCard(record, {
         en: `${retryOf ? 'Retry ' + retryOf : 'Run custom code'} · ${scope}\nSend only ${describe(item.files)} to ${destination}. Run ${approvalQuote(entry)} offline on Infra. Packages: ${describe(packages)}. Worker: ${resources}. Controller: ${limits}. Save ${describe(outputs)}. No deployment.`,

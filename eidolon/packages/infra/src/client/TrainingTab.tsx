@@ -60,12 +60,12 @@ function Limits({ limits, t }: Copy & { limits: Pick<TrainingBriefView, 'minutes
 }
 
 function Brief({ record, t, run }: Copy & { record: TrainingBriefView; run?: EidolonTrainingRunDetail | undefined }) {
-  const { version, standardVersion, goal, method, train, dev, test } = record
+  const { version, goal, method, train, dev, test } = record
   return <section className={css.report}>
-    <h3 className={css.heading}>{t(version === record.latestVersion ? 'brief' : 'historical', { version })}</h3>
+    <h3 className={css.heading}>{t(version === record.latestVersion ? 'brief' : 'historical')}</h3>
     <div className={css.goal}>{goal}</div>
     {method && <div><span className={css.label}>{t('method')}</span> {method}</div>}
-    <div className={css.label}>{t('standard', { version: standardVersion })}</div>
+    <div className={css.label}>{t('standard')}</div>
     <div>{t('counts', { train, dev, test })}</div>
     {(!run || run.minutes !== record.minutes || run.gpus !== record.gpus || run.memoryGiB !== record.memoryGiB)
       && <Limits limits={record} t={t} />}
@@ -80,7 +80,7 @@ function CheckProgress({ t, run, ownerId, address, prepareDraft }: Copy & {
   return <>
     <div className={css.actions}>
       <Button size="sm" variant="outline" onClick={() => {
-        report(prepareDraft(t('askProgressPrompt', { run: run.id, version: run.version }), { address, ownerId, target }))
+        report(prepareDraft(t('askProgressPrompt', { run: run.id }), { address, ownerId, target }))
       }}>{t('askProgress')}</Button>
     </div>
     <DraftReview draft={draft} report={report} t={t} />
@@ -115,8 +115,7 @@ function RunMenu({ runs, selected, choose, t }: Copy & {
   choose: (run: EidolonTrainingRun) => void
 }) {
   const [open, setOpen] = useState(false)
-  const repeated = selected && runs.some(run => run.version === selected.version && run.id !== selected.id)
-  const label = selected ? t('run', { id: selected.id, version: selected.version }) : t('select')
+  const label = selected ? t('run', { id: selected.id }) : t('select')
   return <Menu portal autoFocus compact open={open} onClose={() => { setOpen(false) }}
     selectedId={selected?.id} items={runs.map(({ id, version, status }) => ({
       id, label: t('choice', { id, version, status: statusLabel(status, t) }),
@@ -128,7 +127,7 @@ function RunMenu({ runs, selected, choose, t }: Copy & {
     }}
     anchor={<Button size="sm" variant="outline" onClick={() => { setOpen(value => !value) }}
       aria-label={label} aria-haspopup="menu" aria-expanded={open}>
-      {selected && !repeated ? t('canvasVersion', { version: selected.version }) : label}<IconChevronDownOutlineRegular size={14} />
+      {label}<IconChevronDownOutlineRegular size={14} />
     </Button>} />
 }
 
@@ -156,7 +155,7 @@ export function TrainingTab({ useTabInfo, useProjection, ...props }: Props) {
   const { params, revision } = tab.navigation
   const key = JSON.stringify([sessionId, scope, revision])
   const initial = navigationTarget(sessionId, params)
-  const request = params && ('occurrence' in params || 'versionId' in params || 'evidence' in params) && params.sessionId === sessionId ? params : undefined
+  const request = params && ('research' in params || 'occurrence' in params || 'versionId' in params || 'evidence' in params) && params.sessionId === sessionId ? params : undefined
   if (!request && initial !== undefined) {
     return <TrainingWorkspace key={key} {...props} directory={scope} initial={initial} />
   }
@@ -191,7 +190,7 @@ function TrainingWorkspace({ initial, ...props }: WorkspaceProps & { initial: Se
 
 function Mismatch({ t, current, planVersion }: Copy & { current(): void; planVersion?: number | undefined }) {
   return <div className={css.center}>
-    <FailureNotice message={planVersion ? t('planChanged', { version: planVersion }) : t('mismatch')} role="status" />
+    <FailureNotice message={planVersion ? t('planChanged') : t('mismatch')} role="status" />
     <Button size="sm" variant="outline" onClick={current}>{t('current')}</Button>
   </div>
 }
@@ -261,7 +260,7 @@ function RecordView({ directory, target, sessionId, useResource, refresh, retryP
           choose({ ownerId: training.record.id, runId: run.id, version: run.version,
             ...run.status === 'done' && (target?.runId || focus !== 'overview') && { focus } })
         }} />}
-      {target && !training?.runs.length && <h2 className={css.heading}>{t('canvasVersion', { version: target.version })}</h2>}
+      {target && !training?.runs.length && <h2 className={css.heading}>{t('trainingRecord')}</h2>}
       {!target && !training?.runs.length && <h2 className={css.heading}>{t('trainingRecord')}</h2>}
       <div className={css.actions}>
         <Button size="sm" icon={<IconRefreshOutlineRegular size={14} />} onClick={reload}>{t('refresh')}</Button>
@@ -346,7 +345,7 @@ function TrainingHistory({ value, address, target, focus, change, choose, live, 
           useResource={useResource} prepareDraft={prepareDraft} />}
       {previous && <section className={css.group}>
         <div className={css.row}>
-          <span className={css.warning}>{t('runMismatch', { version: previous.version })}</span>
+          <span className={css.warning}>{t('runMismatch')}</span>
           <Button size="sm" variant="outline" onClick={() => {
             choose({ ownerId: record.id, runId: previous.id, version: previous.version })
           }}>{t('openRun')}</Button>
@@ -358,7 +357,7 @@ function TrainingHistory({ value, address, target, focus, change, choose, live, 
           <h3 className={css.heading}>{t('trainingGoal')}</h3>
           <div className={css.goal}>{record.goal}</div>
           <div className={css.facts}>
-            <span>{t(record.version === record.latestVersion ? 'brief' : 'historical', { version: record.version })}</span>
+            <span>{t(record.version === record.latestVersion ? 'brief' : 'historical')}</span>
             {record.method && <span>{record.method}</span>}
           </div>
         </section>
@@ -432,7 +431,7 @@ function TrainingHistory({ value, address, target, focus, change, choose, live, 
   </>
 }
 
-/** A version card can open the next confirmation only while the same brief is still untrained. */
+/** Only an unexecuted current brief can request another confirmation. */
 function BriefStep({ version, head, t, directory, sessionId, useResource, prepareDraft }:
   Pick<WorkspaceProps, 'sessionId' | 'directory' | 'useResource' | 't' | 'prepareDraft'> & { version: number; head: TrainingHead }) {
   const [draft, report] = useState<ReturnType<PrepareDraft>>()
@@ -444,7 +443,7 @@ function BriefStep({ version, head, t, directory, sessionId, useResource, prepar
   const decision = value.learning.review?.decision
   if (decision === 'reject') return null
   const reviewed = decision === 'accept'
-  const request = () => report(prepareDraft(t(reviewed ? 'prepareRunPrompt' : 'learningAllowPrompt', { version }),
+  const request = () => report(prepareDraft(t(reviewed ? 'prepareRunPrompt' : 'learningAllowPrompt'),
     { address, target, ownerId: head.ownerId }))
   return <section className={css.highlight}>
     <div className={css.row}>
@@ -465,7 +464,7 @@ function AssessmentRequest({ value, prepareDraft, t }: Copy & { value: Training;
     {gate && <div>{t('learningGate', { field: gate.field, value: gate.falsePositive, limit: gate.maxErrors })}</div>}
     {gate && run && prepareDraft && <div>
       <Button size="sm" variant="outline" onClick={() => {
-        report(prepareDraft(t('verifyPrompt', { version: run.version, run: run.id })))
+        report(prepareDraft(t('verifyPrompt', { run: run.id })))
       }}>{t('checkVerification')}</Button>
     </div>}
     <DraftReview t={t} draft={draft} report={report} />
@@ -497,7 +496,7 @@ function NextAction({ value, t, change, prepareDraft }: Copy & Pick<Navigation, 
   value: Training; prepareDraft: PrepareDraft | undefined
 }) {
   const [draft, report] = useState<ReturnType<PrepareDraft>>()
-  const { selected, record, learning } = value
+  const { selected, learning } = value
   const checkLabels = learning && learning.review?.decision !== 'accept'
   const canReview = selected?.acceptance || selected?.selfTest
   const prepare = !selected && !checkLabels
@@ -508,7 +507,7 @@ function NextAction({ value, t, change, prepareDraft }: Copy & Pick<Navigation, 
       </Button>}
       {checkLabels && <Button size="sm" variant="primary" onClick={() => { change('data') }}>{t('inspectLabels')}</Button>}
       {prepare && prepareDraft && <Button size="sm" variant="primary" onClick={() => {
-        report(prepareDraft(t('prepareRunPrompt', { version: record.version })))
+        report(prepareDraft(t('prepareRunPrompt')))
       }}>{t('requestTraining')}</Button>}
       <Button size="sm" onClick={() => { change('experiments') }}>{t('viewExperiment')}</Button>
     </div>

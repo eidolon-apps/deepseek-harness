@@ -68,6 +68,7 @@ export function sourceFacts(
   const title = latest?.kind === 'brief' ? latest.brief.draft.goal : latest?.goal ?? ''
   const last = !target ? entries.at(-1) : entries.findLast(entry => {
     if (target.plan) return entry.kind === 'plan' && entry.revision === target.version
+    if (target.itemId && entry.kind === 'observation') return entry.check.id === target.itemId && entry.check.version === target.version
     if (target.itemId) return (entry.kind === 'report' || entry.kind === 'report-end')
       && entry.id === target.itemId && entry.version === target.version
     if (target.runId) return entry.kind === 'run' && entry.id === target.runId && entry.version === target.version
@@ -75,6 +76,7 @@ export function sourceFacts(
   })
   if (target && !last) return
   if (!last) return { title }
+  if (last.kind === 'observation') return { title: last.check.title }
   if (last.kind === 'plan' || last.kind === 'report' || last.kind === 'report-end') {
     const start = last.kind === 'report-end'
       ? entries.find(entry => entry.kind === 'report' && entry.run === last.run) : undefined

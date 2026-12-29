@@ -4,7 +4,7 @@ import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { basename } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { z } from 'zod'
-import type { EidolonPlan, EidolonWorkId, EidolonWorkItem } from '../shared/training.ts'
+import type { EidolonPlan, EidolonWorkId, EidolonWorkItem, ResearchObservation } from '../shared/training.ts'
 import { experimentSpec, manifest, manifestDigest, matchesOutputs, validPaths } from './experiment.ts'
 import { TrainingError } from './error.ts'
 
@@ -18,11 +18,15 @@ const positive = z.int().positive()
 const unique = <T>(values: T[]): boolean => new Set(values).size === values.length
 const id = z.string().regex(/^[a-z][a-z0-9_-]{0,63}$/u).transform(value => value as EidolonWorkId)
 const ids = z.array(id).refine(unique)
+const run = z.string().regex(/^report-[a-f0-9-]{36}$/u)
 const source = z.strictObject({
-  id, version: positive, role: column, relation: z.enum(['use', 'replace', 'revise', 'compare']),
+  id, version: positive, run: run.optional(), role: column, relation: z.enum(['use', 'replace', 'revise', 'compare']),
 })
 function versionKey(value: { id: string; version: number }): string {
   return `${value.id}@${String(value.version)}`
+}
+function sourceKey(value: { id: string; version: number; run?: string | undefined }): string {
+  return value.run ? versionKey(value) + '/' + value.run : versionKey(value)
 }
 const sources = z.array(source).refine(entries => {
   const comparisons = entries.filter(entry => entry.relation === 'compare')
@@ -36,16 +40,21 @@ const sources = z.array(source).refine(entries => {
 const file = text.refine(path => !path.includes('\\') && !path.includes(':')
   && path.split('/').every(part => part.length > 0 && !part.startsWith('.')))
 const digest = z.string().regex(/^[a-f0-9]{64}$/u)
-const run = z.string().regex(/^report-[a-f0-9-]{36}$/u)
+const decision = z.strictObject({
+  verdict: z.enum(['supported', 'refuted', 'unresolved']).optional(),
+  conclusion: text, uncertainty: text, action: z.enum(['continue', 'revise', 'wait', 'stop']), next: text.optional(),
+}).refine(value => value.action === 'stop' ? !value.next : !!value.next)
 const fields = z.strictObject({
   id, title: text.max(160), question: text, unit: text.optional(), criteria: criteria.optional(), why: text.optional(),
   method: text.optional(), model: text.optional(), experiment: experimentSpec.optional(), deliverable: z.enum(['proposal', 'experiment', 'standard', 'data', 'baseline']),
-  sources: sources.optional(),
+  sources: sources.optional(), decision: decision.optional(),
   files: z.array(file).refine(unique), missing: z.array(text), dependsOn: ids,
   input: z.array(column).refine(unique), answer: column.optional(), current: column.optional(),
 })
 /** Stored work item, including its immutable version number. */
-export const item = fields.extend({ version: positive }).refine(value => value.deliverable === 'experiment'
+export const item = fields.extend({ version: positive })
+  .refine(value => !value.decision || (value.deliverable === 'proposal' && !!value.sources?.length && (!value.decision.verdict || !!value.why)))
+  .refine(value => value.deliverable === 'experiment'
   ? !!value.experiment && value.files.includes(value.experiment.entry) && validPaths(value.files)
     && !value.files.some(file => file === 'outputs' || file.startsWith('outputs/'))
     && !value.answer && !value.current && !value.input.length
@@ -65,6 +74,14 @@ const proposal = z.strictObject({
 const at = z.iso.datetime()
 const target = { at, id, version: positive }
 const plan = z.strictObject({ kind: z.literal('plan'), at, revision: positive, goal: text, items: z.array(item), selectedIds: ids })
+const observation = z.strictObject({
+  kind: z.literal('observation'), at, scope: digest,
+  check: z.strictObject({
+    id: id.refine(key => key.startsWith('check-')), version: positive, title: text, digest,
+    measurements: z.array(z.strictObject({ name: column, value: z.number().finite() })).min(1)
+      .refine(rows => unique(rows.map(row => row.name))),
+  }),
+})
 const standard = z.strictObject({ kind: z.literal('standard'), ...target })
 /** Approval facts bound to the exact order and initiating Session. */
 export const authorization = z.strictObject({
@@ -96,8 +113,8 @@ const finish = z.strictObject({
 })
 
 /** Additional training record kinds. Classifier briefs and their training runs retain their own numbering. */
-export const workEntries = [plan, standard, start, finish] as const
-type WorkEntry = z.infer<typeof plan | typeof standard | typeof start | typeof finish>
+export const workEntries = [plan, standard, start, finish, observation] as const
+type WorkEntry = z.infer<typeof workEntries[number]>
 /** A remote submission and the local evidence needed to identify it after a restart. */
 export type ReportStart = Omit<z.infer<typeof start>, 'at'>
 /** Terminal report facts, written once for the matching submission. */
@@ -107,6 +124,7 @@ export type WorkItem = z.infer<typeof item>
 
 /** An explicit retry keeps the failed attempt and requires a new approval for identical inputs. */
 export interface WorkVersion {
+  readonly revision: number
   readonly item: WorkItem
   readonly goal: string
   previous?: { start: ReportStart; outcome: ReportOutcome }[]
@@ -123,6 +141,8 @@ export interface WorkHistory {
   readonly selectedIds: readonly EidolonWorkId[]
   readonly versions: readonly WorkVersion[]
   readonly latest: ReadonlyMap<string, WorkVersion>
+  readonly published: ReadonlySet<string>
+  readonly observations: readonly { scope: string; check: ResearchObservation }[]
   readonly open: ReadonlyMap<string, number>
 }
 
@@ -130,10 +150,12 @@ function damaged(): never { throw new TrainingError('The work history is inconsi
 
 /** Each source must predate the entire edit. Executable items have an independent prerequisite graph. */
 function validOrigin(value: WorkItem, previous: WorkVersion | undefined, published: Pick<ReadonlySet<string>, 'has'>): boolean {
+  if (previous?.item.decision) return false
+  if (previous && !previous.item.decision && value.decision) return false
   if (previous && (previous.item.deliverable === 'experiment') !== (value.deliverable === 'experiment')) return false
   if (previous && (previous.item.deliverable === 'proposal') !== (value.deliverable === 'proposal')) return false
   return !value.sources || value.sources.every(ref =>
-    published.has(versionKey(ref)) && (ref.relation !== 'replace' || ref.id !== value.id))
+    published.has(sourceKey(ref)) && (ref.relation !== 'replace' || ref.id !== value.id))
 }
 
 function validGraph(items: ReadonlyMap<string, WorkVersion>, selected: readonly string[]): boolean {
@@ -163,25 +185,41 @@ export function workHistory(entries: readonly WorkEntry[]): WorkHistory {
   let changedIds: EidolonWorkId[] = []
   const latest = new Map<string, WorkVersion>()
   const versions = new Map<string, WorkVersion>()
+  const observations: { scope: string; check: ResearchObservation }[] = []
+  const lastCheck = new Map<string, ResearchObservation>()
+  const checkIds = new Set<string>()
+  const published = new Set<string>()
   const runs = new Set<string>()
   const open = new Map<string, number>()
   for (const event of entries) {
+    if (event.kind === 'observation') {
+      const { scope, check } = event
+      const prior = lastCheck.get(scope)
+      if (latest.has(check.id) || check.version !== (prior?.version ?? 0) + 1
+        || (prior ? prior.id !== check.id || (prior.digest === check.digest && isDeepStrictEqual(prior.measurements, check.measurements)) : checkIds.has(check.id))) damaged()
+      observations.push({ scope, check })
+      lastCheck.set(scope, check)
+      checkIds.add(check.id)
+      published.add(versionKey(check))
+      continue
+    }
     if (event.kind === 'plan') {
       if (event.revision !== revision + 1 || !unique(event.items.map(value => value.id))) damaged()
-      if (event.items.some(value => !validOrigin(value, latest.get(value.id), versions))) damaged()
+      if (event.items.some(value => checkIds.has(value.id) || !validOrigin(value, latest.get(value.id), published))) damaged()
       changedIds = event.items.map(value => value.id)
       const changed = new Set(changedIds)
       for (const { item } of latest.values()) {
-        if (!changed.has(item.id) && (goal !== event.goal || item.dependsOn.some(key => changed.has(key)))) damaged()
+        if (!changed.has(item.id) && ((!item.decision && goal !== event.goal) || item.dependsOn.some(key => changed.has(key)))) damaged()
       }
       revision = event.revision
       goal = event.goal
       selectedIds = event.selectedIds
       for (const value of event.items) {
         if (value.version !== (latest.get(value.id)?.item.version ?? 0) + 1) damaged()
-        const version = { goal, item: value }
+        const version = { revision, goal, item: value }
         latest.set(value.id, version)
         versions.set(versionKey(value), version)
+        published.add(versionKey(value))
       }
       if (!latest.size || !validGraph(latest, selectedIds)) damaged()
       continue
@@ -208,6 +246,7 @@ export function workHistory(entries: readonly WorkEntry[]): WorkHistory {
           || (outcome.status === 'done') !== !outcome.experiment.missing.length) damaged()
       } else if (outcome.status === 'done' && (version.item.experiment
         || (version.item.deliverable === 'baseline') !== (outcome.scores.compared !== undefined))) damaged()
+      published.add(sourceKey(event))
       version.outcome = event.outcome
       open.delete(event.id)
       continue
@@ -224,13 +263,13 @@ export function workHistory(entries: readonly WorkEntry[]): WorkHistory {
       version.start = event
     }
   }
-  return { revision, goal, changedIds, selectedIds, latest, open, versions: [...versions.values()] }
+  return { revision, goal, changedIds, selectedIds, latest, open, observations, published, versions: [...versions.values()] }
 }
 
 function invalid(message: string): never { throw new TrainingError(message, 'BRIEF_INVALID') }
 
 function comparisonInputs(decision: WorkItem): Set<string> {
-  return new Set(decision.sources?.filter(ref => ref.relation === 'compare').map(versionKey))
+  return new Set(decision.sources?.filter(ref => ref.relation === 'compare').map(sourceKey))
 }
 
 /**
@@ -244,10 +283,18 @@ export function revisePlan(history: WorkHistory, args: unknown): Omit<z.infer<ty
   if (!parsed.success) {
     const issue = parsed.error.issues[0]!
     const field = issue.path.join('.') || 'plan'
+    if (issue.code === 'unrecognized_keys') {
+      const keys = issue.keys.map(key => /^[a-zA-Z][a-zA-Z0-9_]{0,63}$/u.test(key) ? key : '<unknown>')
+      const hint = field === 'plan'
+        ? 'Edit with revision, goal, items and selectedIds only. Put sources and decision inside the corresponding items entry.'
+        : 'Use only declared fields. Put comparison rules in criteria and supporting facts in why.'
+      invalid(`No change saved. Remove unsupported fields at ${field}: ${keys.join(', ')}. ${hint}`)
+    }
     if (field === 'revision') invalid('Every edit requires revision. Read train_plan with {} and include its numeric revision, even 0. Nothing was saved.')
     if (issue.path.at(-1) === 'sources') {
       invalid(`Check ${field}. Use compare for two or more distinct versions, use for shared inputs, and at most one replace or revise. Do not reuse a replaced input.`)
     }
+    if (issue.path.at(-1) === 'decision') invalid('Give the conclusion, uncertainty and action. Supply next for continue, revise or wait. Omit next for stop.')
     if (issue.path.at(-1) === 'criteria') {
       invalid(`Check ${field}: provide 1–${criteriaLimit} characters. Line breaks are allowed. Remove other control or formatting characters.`)
     }
@@ -257,12 +304,19 @@ export function revisePlan(history: WorkHistory, args: unknown): Omit<z.infer<ty
   }
   const { revision, goal = history.goal, items = [], selectedIds = [...history.selectedIds] } = parsed.data
   if (revision !== history.revision) throw new TrainingError(`The plan is at revision ${String(history.revision)}. Read it again before editing.`, 'BRIEF_OUTDATED')
-  if (!goal || !unique(items.map(value => value.id))) invalid('Give one goal and distinct item ids.')
+  if (!goal) invalid('Include the overall goal at the top level of the first edit. No revision was saved.')
+  if (!unique(items.map(value => value.id))) invalid('Give every item in this edit a distinct id.')
   const next = new Map(history.latest)
-  const published = new Set(history.versions.map(entry => versionKey(entry.item)))
+  const { published } = history
   const changed = new Set<string>()
   for (const { renew, ...change } of items) {
+    if (history.observations.some(row => row.check.id === change.id)) invalid('A source check is immutable. Use a new id and cite the check in sources.')
     const previous = history.latest.get(change.id)
+    if (previous?.item.decision || (previous && change.decision)) invalid('Keep earlier decisions intact. Use a new proposal id with exact sources.')
+    if (change.decision && (change.deliverable !== 'proposal' || !change.sources?.length)) {
+      invalid('Record a decision as a separate proposal with the earlier evidence in sources. Never select it for execution.')
+    }
+    if (change.decision?.verdict && !change.why) invalid('Explain the value or cost of the recommended next action in this item’s why field, independently of the verdict.')
     const version = previous?.item.version ?? 1
     const draft = { files: [], missing: [], dependsOn: [], input: [], ...previous?.item, ...change, version }
     for (const field of ['answer', 'current', 'method', 'model', 'why'] as const) {
@@ -280,6 +334,9 @@ export function revisePlan(history: WorkHistory, args: unknown): Omit<z.infer<ty
     if (!value.success) invalid(draft.deliverable === 'proposal'
       ? `Check ${change.id}: name materials only in files. Remove input, answer, current, dependsOn and experiment. Pin earlier decisions with sources.`
       : `Check ${change.id}: supply title, question, unit, criteria and deliverable. Input, answer and current must be distinct.`)
+    if (value.data.sources?.some(ref => ref.run && !published.has(sourceKey(ref)))) {
+      invalid('A cited run must have a final receipt for that exact id and version. Read train_plan lookup and check the attempt. Omit run only to cite the design.')
+    }
     if (!validOrigin(value.data, previous, published)) invalid('Use an earlier version from this plan. Give replacements their own ids. Keep proposals separate from report items.')
     const prior = previous?.item
     if (prior && change.sources) {
@@ -294,18 +351,21 @@ export function revisePlan(history: WorkHistory, args: unknown): Omit<z.infer<ty
       invalid(`No change saved. Keep the shared design ${versionKey(prior)} intact when choosing a new input or alternative. Give the choice a new id and use the design in sources. For replacement also replace the discarded choice. To correct this same decision, explicitly include revise for ${versionKey(prior)} and retain shared inputs.`)
     }
     if (renew || !isDeepStrictEqual(previous?.item, value.data)) {
-      next.set(change.id, { item: value.data, goal })
+      next.set(change.id, { item: value.data, goal, revision: revision + 1 })
       changed.add(change.id)
     }
   }
-  if (!next.size || !validGraph(next, selectedIds)) invalid('Provide at least one item. Select only report items. Remove unknown, circular or proposal dependencies.')
+  if (selectedIds.some(key => next.get(key)?.item.deliverable === 'proposal')) {
+    invalid('No change saved. Remove proposals from selectedIds. Omit selectedIds to keep the existing execution scope. Use sources to refer to a design.')
+  }
+  if (!next.size || !validGraph(next, selectedIds)) invalid('Provide at least one item. Select only report items or experiments. Remove unknown, circular or proposal dependencies.')
   const visited = new Set<string>()
   const visit = (entry: WorkVersion): void => {
     const { item: value } = entry
     if (visited.has(value.id)) return
     visited.add(value.id)
     for (const dependency of value.dependsOn) visit(next.get(dependency)!)
-    if (goal !== history.goal || value.dependsOn.some(key => changed.has(key))) changed.add(value.id)
+    if ((!value.decision && goal !== history.goal) || value.dependsOn.some(key => changed.has(key))) changed.add(value.id)
   }
   for (const entry of next.values()) visit(entry)
   const updates: WorkItem[] = []
@@ -366,7 +426,7 @@ export function readyItem(history: WorkHistory, key: string, version: number, re
 export function planView(
   history: WorkHistory, ownerId: SessionId, volume: string, following?: Pick<ReadonlySet<string>, 'has'> & { get?(id: string): { progress: string } | undefined },
 ): EidolonPlan | undefined {
-  if (!history.revision) return
+  if (!history.revision && !history.observations.length) return
   const past = history.versions.filter(entry => history.latest.get(entry.item.id) !== entry)
   const items = [...history.latest.values(), ...past.reverse()].map((entry): EidolonWorkItem => {
     const { item, outcome, start } = entry
@@ -394,6 +454,7 @@ export function planView(
       ...start && outcome && resultOf(start.run, outcome),
       id, version, title, question, ...unit ? { unit } : {}, ...criteria ? { criteria } : {},
       ...item.sources ? { sources: item.sources } : {},
+      ...item.decision && { decision: item.decision },
       files: item.files.map(path => basename(path)), dependsOn, deliverable, selected, missing, status,
       input: item.input, ...item.answer ? { answer: item.answer } : {}, ...item.current ? { current: item.current } : {},
       ...start ? { run: start.run } : {},
@@ -410,5 +471,9 @@ export function planView(
     }
   })
   return { ownerId, revision: history.revision, goal: history.goal, items,
+    ...items.some(row => row.sources?.length) && {
+      origins: history.versions.map(({ item, revision }) => ({ id: item.id, version: item.version, revision })),
+    },
+    ...history.observations.length && { observations: history.observations.map(row => row.check).reverse() },
     ...items.some(entry => entry.deliverable === 'proposal') && { changedIds: history.changedIds } }
 }

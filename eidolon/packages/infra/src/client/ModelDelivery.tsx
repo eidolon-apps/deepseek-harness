@@ -112,7 +112,7 @@ function NextSteps({ t, run, data, initial, latest, openModel, prepare }: Form &
   const verified = ('run' in initial || initial.evaluation) && data.canDeliver
   const source = { run: run.id, version: run.version }
   return <div className={css.group}>
-    <div className={css.nextSteps} role="group" aria-label={t('run', { id: run.id, version: run.version })}>
+    <div className={css.nextSteps} role="group" aria-label={t('run', { id: run.id })}>
       <span className={css.label}>{t('versionNext')}</span>
       <Button variant="outline" size="sm" icon={<IconListPenOutlineRegular size={15} />}
         onClick={() => { report(prepare(t('reviseRunPrompt', source))) }}>
@@ -143,7 +143,7 @@ function Trial({ t, run, data, prepare }: Form) {
   return <section className={css.report}>
     <div className={css.reportTitle}>
       <h3 className={css.heading}>{t(action.heading)}</h3>
-      <span className={css.label} title={run.id}>{t('canvasVersion', { version: run.version })}</span>
+      <span className={css.label} title={run.id}>{run.id}</span>
     </div>
     {!uncertain && critical && critical.candidate > critical.baseline && <span className={css.warning}>{t('regression')}</span>}
     {uncertain ? <span className={css.warning}>{t('serviceUnknown')}</span> : <span>{t('trialInChat')}</span>}

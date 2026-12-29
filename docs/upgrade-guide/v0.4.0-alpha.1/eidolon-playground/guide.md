@@ -13,7 +13,9 @@ The development plugin opens one Playground per main Session. It uses `playgroun
 
 Standard mode uses training skills when needed. Select **Choose a plan** or **Add data, models or evaluations** on the home screen or under **+** in an existing chat. Playground opens in the right sidebar. Each run and trial needs separate approval.
 
-The plugin reads versions 1 through 3 of the `eidolon_playgrounds` domain. The first write upgrades it to version 4. Proposals can name workspace materials without reading or sending them. Older plugins cannot open the upgraded domain. Keep a backup of the entire database and private order directory for rollback.
+Open a node or use **View receipts** and **Find node**. The date picker, grouped timeline and manual positioning controls have been removed. Stored positions no longer affect visibility. Branching, redoing and comparing prepare drafts. Answer DSH questions separately from execution approval.
+
+The plugin reads versions 1 through 4 of the `eidolon_playgrounds` domain. The first write upgrades it to version 5. A local source check can now be that first write. Version 5 keeps measured observations separate from plan revisions and records an agent’s conclusions with their sources. Proposals can name workspace materials without reading or sending them. Older plugins cannot open the upgraded domain. Keep a backup of the entire database and private order directory for rollback.
 
 ## Migration
 

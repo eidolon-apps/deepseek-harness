@@ -96,15 +96,15 @@ function ReviewAction({ t, request, base, latest, saved, beginExploration, openP
   if (!choices) return <span className={css.warning}>{t('proposalBlocked')}</span>
   if (saved && typeof review !== 'object') return <div className={css.actions}>
     <Button size="sm" variant="outline" onClick={() => { openProposal(saved, request.citation) }}>
-      {t('proposalSaved', { version: saved.revision })}
+      {t('proposalSaved')}
     </Button>
   </div>
   return <div className={css.actions}>
     {base !== latest ? <>
       <span className={css.version}>{t('proposalStale')}</span>
-      <Button size="sm" variant="outline" onClick={() => { openProposal(latest) }}>{t('proposalLatest', { version: latest.revision })}</Button>
+      <Button size="sm" variant="outline" onClick={() => { openProposal(latest) }}>{t('proposalLatest')}</Button>
     </> : <Button size="sm" variant="outline" disabled={review === 'loading'} onClick={() => { void check() }}>
-      {review === 'loading' ? t('proposalPending') : t('proposalPreview', { version: base.revision })}
+      {review === 'loading' ? t('proposalPending') : t('proposalPreview')}
     </Button>}
     {review === 'blocked' && <span role="alert" className={css.warning}>{t('proposalBlocked')}</span>}
     {typeof review === 'object' && <ProposalReview t={t} editor={review.editor} source={base.source}

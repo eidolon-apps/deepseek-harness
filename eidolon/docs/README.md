@@ -10,7 +10,7 @@ English | [中文](README.zh.md)
 
 **The first useful artifact can be a proposal.** An agent can publish a proposal before connecting to compute. Later choices can replace an input, revise it, try another method or compare several results. Progress updates the current card. A new decision preserves its source. Discussion, browsing and ordinary coding create no spurious work.
 
-In the [offline prototype](prototype/index.html), try comparing two existing models, changing the evaluation set and returning to the original proposal. The refund example also demonstrates quoting a single case. All actions are simulated.
+In the [offline prototype](prototype/index.html), compare existing models, change the input and return to the proposal. All actions are simulated.
 
 Review the [user journey](playground/README.md#journey), [reuse across sessions](assets/README.md) and [browser evidence](roadmap/README.md#full-run). For engineering review, see [storage and recovery](architecture/persistence/README.md).
 
@@ -30,6 +30,9 @@ Review the [user journey](playground/README.md#journey), [reuse across sessions]
 <a id="review"></a>
 ## Decisions for review
 
+**The conversation determines the structure.** Show named decisions, evidence and results as nodes when they are published. Several methods can use one input. A comparison can cite both outcomes. Never ask someone to choose a global revision or build a workflow. A click to branch or redo prepares a draft with the selected evidence. Only a subsequent published decision adds work.
+
+**Ask when a decision matters.** If two readings would change the source, cost or evaluation, offer concise alternatives and consequences through [DSH questions](../../packages/interaction/tool-ask-user/README.md) in chat. Accept free text. Preserve the current work if unanswered. Ask for authorization separately before execution.
 Start with “I already have two models. Plan a comparison on new data. Do not run it yet.” The proposal identifies the inputs, protocol and unresolved choices. No labels, split, training run or site login is mandatory to discuss it.
 
 For a different question, “How can support avoid promising refunds it cannot deliver?”, someone can start with a reply or choose a method such as direct preference optimization (DPO). Both lead to the same [discussion in chat](playground/README.md#start).
@@ -111,17 +114,12 @@ Review each decision separately. Linked chapters cover evidence, limits and vali
 <a id="implementation"></a>
 ## Existing capabilities and verification limits
 
-**Current status.** Check the [plugin](../packages/infra/README.md) and [test workflow](../README.md) for coverage.
+Session A follows [A1–A7](roadmap/README.md#stages). Chat, proposals and results share one research view. Users select work by name and return to chat with precise references. C1–C4 describe application coverage. The evidence below predates this interaction.
 
 | Scope | What can be checked | Limits and remaining checks |
 | --- | --- | --- |
 | Research proposals | [Offline replay](../evals/replay/sessions.mjs) records five plan locations across six turns, checks sources after reopening and makes no site calls | A script supplies tool calls. Autonomous tool choice, remote receipts for custom code and comparisons of verified outputs need separate checks |
-| A0 · Entry points and messages | [Empty Sessions and the side pane](../packages/infra/src/client/Playground.tsx) support scenario or method search, locked choices and drafts. Users can start in chat. [Native navigation](architecture/artifacts/README.md#navigation) distinguishes results in one message and returns from each card | Check cancellation during Session switches, missing targets, collapsed history and paging together in one long conversation |
-| A1 · Session plans and placement | The [Host](../packages/infra/src/train/playgrounds/board-remote.ts) and Web UI support previews, saves, edits and alternative methods. Older versions and manual placement survive reopening | Check required material, site capabilities and permissions for each plan. A selected method may still be unavailable |
-| A2 · Playground and chat | The [Playground overview](../packages/infra/src/client/SessionCanvas.tsx) groups steps by version with folding, run navigation, example inspection and optional manual arrangement. Chrome checks covered returning to a self-test row and confirming locked edits | Check collapsed messages, paginated history and references together in longer conversations |
-| A3 · Access | Sending checks reference content, session and connection again | Test revocation during a site change |
-| A4 · Reports and training | [Observed results](roadmap/README.md#observed) cover 16,000 reviews, a standalone report, teacher labels, single-GPU training, reconnecting and multiple cards. Revisions can pin the original conditions | Use self-test cases to investigate causes and independent evaluation to check regressions. A previously seen holdout cannot serve as fresh release evidence |
-| A5 · Private delivery | [One Web Session](roadmap/README.md#observed) covered revision from self-test errors, retraining, comparison and an authorized trial, private deployment, invocation and shutdown. The comparison favored keeping revision one | Compare both versions side by side on the same inputs. The private exercise did not switch production traffic |
+| Earlier product checks | [Browser evidence](roadmap/README.md#observed) covers proposals, results, correction, trial and delivery | Repeat with branches, shared sources and native chat choices |
 | Persistence | SQLite keeps versions and run receipts per session | No cross-host synchronization |
 | Reuse across chats | Add data, models or evaluations from the same workspace. Try eligible models in a new chat | A trial needs its own approval. Deploy and stop in the original chat |
 | C1 · Data and evaluation | Stop after cleaning, criteria or separate reports. Reconnect to site execution | The six entries express intentions. Check inputs, executable code and criteria for each new task |
@@ -135,7 +133,7 @@ Review each decision separately. Linked chapters cover evidence, limits and vali
 
 First check whether the same session can hold an evaluation proposal without execution, a revision from an earlier input and a comparison across two independent results. A user can stop after any one of those outcomes.
 
-Follow the [staged delivery plan](roadmap/README.md#stages). Existing A0–A5 observations describe the specific paths exercised. They do not establish generic coverage.
+Review [Session A](roadmap/README.md#stages) independently from P3 in Session B.
 
 -----
 

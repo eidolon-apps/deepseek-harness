@@ -88,9 +88,10 @@ export async function trainingState(ctx: Context, sessionId: SessionId, signal: 
     if (record && record.workspaceId !== workspaceId) return { state: 'mismatch' }
     const title = record?.entries.findLast(item => item.kind === 'brief' || item.kind === 'plan')
     const goal = title?.kind === 'brief' ? title.brief.draft.goal : title?.goal
+    const inspection = record?.entries.findLast(item => item.kind === 'observation')
     const agent = ctx.get('agents')?.get(sessionId)
     return {
-      state: 'ready', head: { ownerId: sessionId, title: goal ?? '', revision: record?.revision ?? 0 },
+      state: 'ready', head: { ownerId: sessionId, title: goal ?? inspection?.check.title ?? '', revision: record?.revision ?? 0 },
       canTrain: !agent || supportsTraining(ctx, agent),
       hasContent: !!record || store.hasProposal(sessionId),
     }

@@ -24,7 +24,7 @@ The [schema](../../../packages/infra/src/train/playgrounds/schema.ts) separates 
 
 [Publication](../../../packages/infra/src/train/playgrounds/store.ts) serializes edits and verifies access, the observed revision and the operation ID. The [plan reader](../../../packages/infra/src/train/plan.ts) resolves each proposal source by Session, item ID and item version in earlier plan revisions. A single edit cannot refer to itself or a sibling created with it. A reference records intent only. The tool cannot select a proposal as a report or use it as an execution prerequisite.
 
-The `eidolon_playgrounds` domain reads versions 1–3 and stamps version 3 on first write. See the [upgrade guide](../../../../docs/upgrade-guide/v0.4.0-alpha.1/eidolon-playground/guide.md). DSH Session and projection checkpoint formats stay unchanged.
+See the [upgrade guide](../../../../docs/upgrade-guide/v0.4.0-alpha.1/eidolon-playground/guide.md) for domain compatibility and rollback. Independent evidence uses the same asset versions. Reuse the latest observation for identical scope and contents. A content change retains the earlier version. Checks leave the plan revision unchanged. Agent judgments cite fixed versions and cannot overwrite measurements. References to run evidence pin a terminal attempt. The Host checks item, version and run together on write and replay. Omitting the run cites the item alone. DSH Session and projection checkpoint formats stay unchanged.
 
 **Attempts and results.** Custom code uses the existing task, experiment version, run and asset tables. The private order stays on the Host. The approved record includes input, implementation and order digests, resources and the approval call. A retry links to the latest failed or stopped run with `retryOf` and retains prior receipts. An unknown outcome cannot be retried. The terminal record and asset index must agree on run and manifest digest.
 
@@ -47,7 +47,7 @@ Store small summaries and content digests. Page logs, curves and files separatel
 <a id="layout"></a>
 ## Proposals and layout
 
-[Board storage](../../../packages/infra/src/train/playgrounds/board.ts) keeps user-confirmed proposals and manual positions separate from training decisions. Moving a card leaves its evidence intact. Saving a proposal sends no message and approves no job. Viewport, focus and draft edits stay local to the client.
+[Board storage](../../../packages/infra/src/train/playgrounds/board.ts) retains each confirmed proposal and its parent or fork source. Saving sends no message and approves no job. The client ignores historical positions and writes no new positions. Each window has its own selection and viewport.
 
 <a id="runtime"></a>
 ## Recovery

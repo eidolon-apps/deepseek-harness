@@ -51,7 +51,7 @@ export function assetProvider(ctx: Context): ResourceProvider<'eidolon-assets'> 
   }
 }
 
-/** @param t - locale. @param asset - publication. @returns a version label with the evaluation scope. */
+/** @param t - locale. @param asset - publication. @returns a named result with its run and evaluation scope. */
 export function assetTitle(t: Copy['t'], asset: ReusableAsset) {
   return titleFor(t, asset, false)
 }
@@ -59,12 +59,12 @@ export function assetTitle(t: Copy['t'], asset: ReusableAsset) {
 function titleFor(t: Copy['t'], asset: ReusableAsset, previous: boolean) {
   const scope = asset.summary?.type
   const label = scope === 'independent' ? 'artifactIndependent' : scope === 'internal' ? 'artifactEvaluation' : labels[asset.kind]
-  const version = t('canvasVersion', { version: asset.version })
+  const date = new Date(asset.created).toLocaleString()
   const name = asset.history ? t('archiveLabel') + ' ' + new Date(asset.created).toLocaleDateString() : asset.title
-  if (previous) return [t(label), name, version, asset.run].filter(Boolean).join(' · ')
+  if (previous) return [t(label), name, date, asset.run].filter(Boolean).join(' · ')
   const chars = Array.from(name)
   const short = chars.length > 32 ? chars.slice(0, 32).join('') + '…' : name
-  return [t(label), version, asset.run, short].filter(Boolean).join(' · ')
+  return [t(label), date, asset.run, short].filter(Boolean).join(' · ')
 }
 
 function chip(t: Copy['t'], asset: ReusableAsset, legacy = false) {
@@ -97,7 +97,7 @@ export function AssetPreview({ t, asset, source, sent }: Copy & { asset: Reusabl
   return <div className={css.group}>
     <div className={css.reportTitle}>
       <strong className={css.heading} title={asset.title}>{source
-        ? [t(labels[asset.kind]), t('canvasVersion', { version: asset.version })].join(' · ')
+        ? [t(labels[asset.kind]), new Date(asset.created).toLocaleString()].join(' · ')
         : assetTitle(t, asset)}</strong>
       {source && <span>{t('reuseFrom', { source })}</span>}
       <time className={css.label} dateTime={asset.created}>{new Date(asset.created).toLocaleString()}</time>
@@ -193,7 +193,7 @@ export function assetActions(ctx: Context, sessionId: SessionId): AssetActions {
       if (!editor.addReferences([chip(t, asset)])) return 'draftBlocked'
       if (!showConversation(ctx, sessionId)) editor.focus()
       if (trial && input.requestDraftInitialization(binding, {
-        prompt: t('trialAsk', { version: asset.version, run: asset.run }) + '\n', whenDraftExists: 'append',
+        prompt: t('trialAsk', { run: asset.run }) + '\n', whenDraftExists: 'append',
       }) !== 'applied') return 'quoteOnly'
       return 'added'
     },
@@ -216,12 +216,6 @@ export function AssetPicker({ t, sessionId, useResource, addAsset, sourceTitle, 
   const matches = assets?.filter(row => (!kind || kind === row.kind)
     && describe(row).toLowerCase().includes(search.trim().toLowerCase())) ?? []
   const selected = matches.find(row => row.id === id)
-  const runKey = (asset: ReusableAsset) => JSON.stringify([asset.sourceSessionId, asset.kind, asset.version])
-  const counts = new Map<string, number>()
-  for (const asset of matches) {
-    const key = runKey(asset)
-    counts.set(key, (counts.get(key) ?? 0) + 1)
-  }
   const insert = (more: boolean, trial = false) => {
     if (!selected) return
     const result = trial ? addAsset(selected, true) : addAsset(selected)
@@ -275,9 +269,8 @@ export function AssetPicker({ t, sessionId, useResource, addAsset, sourceTitle, 
                     : asset.serviceName ? <Tag tone="success">{t('alreadyPublished')}</Tag>
                     : asset.canTry && asset.trial?.state !== 'unknown' && <Tag tone="info">{t('trialEligible')}</Tag>}
                 </span>
-                <span title={asset.title}>{t(labels[asset.kind])} · {t('canvasVersion', { version: asset.version })}
-                  {asset.run && (counts.get(runKey(asset)) ?? 0) > 1 &&
-                    ' · ' + asset.run}
+                <span title={asset.title}>{t(labels[asset.kind])} · {new Date(asset.created).toLocaleString()}
+                  {asset.run && ' · ' + asset.run}
                 </span>
                 {facts && <span className={css.label}>{facts}</span>}
               </span>

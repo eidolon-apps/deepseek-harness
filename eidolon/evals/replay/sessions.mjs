@@ -15,11 +15,12 @@ const recording = process.argv.includes('--record')
 const teacher = process.argv.includes('--teacher')
 const advice = process.argv.includes('--advice')
 const compact = process.argv.includes('--compact')
+const judgment = process.argv.includes('--judgment')
 const research = process.argv.includes('--research')
 const execution = process.argv.includes('--execution')
-assert([teacher, research, execution, advice].filter(Boolean).length <= 1, 'Choose one Session replay')
+assert([teacher, research, execution, advice, judgment].filter(Boolean).length <= 1, 'Choose one Session replay')
 assert(!compact || (advice && !recording), 'Use --compact with --advice replay only')
-const folder = join(import.meta.dirname, advice ? 'advice' : execution ? 'execution' : research ? 'research' : teacher ? 'teacher' : 'sessions')
+const folder = join(import.meta.dirname, judgment ? 'judgment' : advice ? 'advice' : execution ? 'execution' : research ? 'research' : teacher ? 'teacher' : 'sessions')
 const rows = text => text.trim().split('\n').map(JSON.parse)
 const read = path => readFileSync(path, 'utf8')
 using sandbox = mkdtempDisposableSync(join(tmpdir(), 'eidolon-session-replay-'))
@@ -64,6 +65,22 @@ function researchTurns() {
     edit(4, '把修订版和 B 放在一起比较覆盖面。', 'comparison', '对比范围', '样本覆盖是否可比？',
       [source('a', 2, 'compare', '修订版'), source('b', 1, 'compare', '替换版')]),
     { id: 'read-original', tool: 'train_plan', prompt: '再看一下最初的 A。', args: { lookup: { id: 'a', version: 1 } } },
+  ]
+}
+
+function judgmentTurns() {
+  return [
+    researchTurns()[0],
+    {
+      id: 'save-judgment', tool: 'train_plan', prompt: '两组样本不一样。请记下目前的结论和限制，不执行。',
+      args: { revision: 1, items: [{
+        id: 'verdict', title: '比较受限', question: '现有结果能否说明改进？', deliverable: 'proposal',
+        sources: [{ id: 'design', version: 1, relation: 'use', role: '原方案' }],
+        why: '先取得可比证据再做判断。',
+        decision: { verdict: 'unresolved', conclusion: '用户报告样本不同，暂不能归因。', uncertainty: '分组差异未知。', action: 'wait', next: '取得配对记录。' },
+      }] },
+    },
+    { id: 'read-original', tool: 'train_plan', prompt: '再看一下刚才的判断。', args: { lookup: { id: 'verdict', version: 1 } } },
   ]
 }
 
@@ -116,12 +133,12 @@ async function gateway(action, board) {
 }
 
 const board = await gateway('prepare', { isolation: true })
-const [name] = recording && (research || execution || advice) ? [] : sessionFixtureNames(readdirSync(folder))
+const [name] = recording && (research || execution || advice || judgment) ? [] : sessionFixtureNames(readdirSync(folder))
 const expected = name ? read(join(folder, name)) : ''
 if (name) assertSessionFixtureVersion(name, expected)
 const bound = expected.replaceAll('{{session:1}}', first)
-const turns = advice ? adviceTurns() : execution ? executionTurns() : research ? researchTurns() : teacher ? recordedTurns(bound) : sessionTurns()
-assert.equal(turns.length, advice ? 5 : teacher ? 9 : research ? 6 : 4)
+const turns = judgment ? judgmentTurns() : advice ? adviceTurns() : execution ? executionTurns() : research ? researchTurns() : teacher ? recordedTurns(bound) : sessionTurns()
+assert.equal(turns.length, judgment ? 3 : advice ? 5 : teacher ? 9 : research ? 6 : 4)
 const review = teacher ? teacherReview(cwd, first, turns[0].args.teacher) : undefined
 const codeMarker = 'Never execute replay input'
 if (execution) writeFileSync(join(cwd, 'study.py'), 'raise RuntimeError("' + codeMarker + '")\n')
@@ -175,9 +192,10 @@ const positions = events.flatMap(({ type, data }, resultSeq) => {
     assert.equal(data.meta, null)
     return []
   }
-  if (research && data.message.source.callId === 'read-original') {
-    assert.equal(data.meta, null)
-    return []
+  if ((research || judgment) && data.message.source.callId === 'read-original') {
+    const original = turns.find(turn => turn.id === 'read-original').args.lookup
+    assert.deepEqual(data.meta.eidolonTraining, { ownerId: first, itemId: original.id, version: original.version })
+    assert.deepEqual(data.meta.eidolonArtifacts.kinds, ['plan'])
   }
   const { eidolonTraining: target, eidolonArtifacts: { format, kinds, commitId } } = data.meta
   assert.equal(format, 1)
@@ -216,13 +234,25 @@ if (advice) {
   assert.deepEqual(program.experiment, turns[1].args.items[0].experiment)
   assert.equal(read(calls), 'identity.py\n')
   assert(!raw.includes(codeMarker))
+} else if (judgment) {
+  assert.equal(result.revision, 2)
+  assert.deepEqual(positions.map(row => row.kinds), [['plan'], ['plan'], ['plan']])
+  const saved = result.snapshot.plan.items.find(row => row.id === 'verdict')
+  assert.deepEqual(saved.decision, turns[1].args.items[0].decision)
+  assert.deepEqual(saved.sources, turns[1].args.items[0].sources)
+  assert.equal(saved.selected, false)
+  assert.deepEqual(JSON.parse(results[2].data.message.content[0].text).item.decision, saved.decision)
+  assert(!existsSync(calls))
 } else if (research) {
   assert.equal(result.revision, 5)
   assert.equal(result.snapshot.state, 'empty')
   assert.equal(result.snapshot.plan.revision, 5)
-  assert.deepEqual(positions.map(entry => entry.kinds), Array(5).fill(['plan']))
+  assert.deepEqual(positions.map(entry => entry.kinds), Array(6).fill(['plan']))
   const find = id => result.snapshot.plan.items.find(item => item.id === id)
   assert.equal(find('a').version, 2)
+  const origins = result.snapshot.plan.origins.filter(row => row.id === 'a').sort((a, b) => a.version - b.version)
+  assert.deepEqual(origins.map(row => [row.version, row.revision]), [[1, 2], [2, 4]])
+  assert(!Object.hasOwn(JSON.parse(results[4].data.message.content[0].text), 'origins'))
   assert.deepEqual(find('b').sources.map(row => [row.relation, row.id, row.version]), [['use', 'design', 1], ['replace', 'a', 1]])
   assert.deepEqual(find('a').sources.map(row => [row.relation, row.id, row.version]), [['revise', 'a', 1]])
   assert.deepEqual(find('comparison').sources.map(row => [row.relation, row.id, row.version]), [['compare', 'a', 2], ['compare', 'b', 1]])
@@ -253,7 +283,7 @@ if (recording) {
   assert.deepEqual(snapshot(actual, cwd), snapshot(expected, '{{cwd}}'))
 }
 // Inspect actual model requests after the first Session has committed turns and its preset is locked.
-if (!teacher && !research && !execution && !advice) {
+if (!teacher && !research && !execution && !advice && !judgment) {
   await using harness = new DeepSeekHarness(setup)
   const main = await harness.resumeSession(first)
   const id = 'resume-capabilities'
@@ -264,6 +294,6 @@ if (!teacher && !research && !execution && !advice) {
   else assert.deepEqual(frames, rows(read(fixture)))
   assert(!existsSync(calls))
 }
-console.log(recording ? 'Recorded' : 'Replayed', advice ? 'read-only advice and two saved decisions. No compute requested.' : execution ? 'custom execution, denied approval and restart. No compute requested.' : research ? 'research proposals with pinned sources across a restart. No site calls.' : teacher
+console.log(recording ? 'Recorded' : 'Replayed', judgment ? 'an evidence-based decision and its exact sources. No site calls.' : advice ? 'read-only advice and two saved decisions. No compute requested.' : execution ? 'custom execution, denied approval and restart. No compute requested.' : research ? 'research proposals with pinned sources across a restart. No site calls.' : teacher
   ? 'teacher review, denied training, a blocked trial and a restart. No compute requested.'
   : 'an edit and a follow-up, rejected a stale edit and verified training capabilities on resume.')

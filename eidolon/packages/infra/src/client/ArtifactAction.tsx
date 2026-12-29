@@ -1,5 +1,6 @@
 /** Confirmed root results appear next to their explanations, outside process disclosures. */
 import type {} from '@deepseek-ai/dsh-client-ui-chat/client'
+import type { ReactNode } from 'react'
 import { z } from 'zod'
 import type { ConversationNodeDefinitionInput } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import {
@@ -9,7 +10,8 @@ import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-cli
 import type { EvidenceTarget } from './target.ts'
 import type { ArchiveEntry } from '../shared/archive.ts'
 import type { ArtifactKind, ArtifactOccurrence } from '../shared/artifacts.ts'
-import type { EidolonTrainingSnapshot } from '../shared/training.ts'
+import { researchIndex, researchKey } from '../shared/research.ts'
+import type { EidolonPlan, EidolonTrainingSnapshot, TrainingHead } from '../shared/training.ts'
 import { MAX_TRIAL_INPUTS, modelPage } from '../shared/learning.ts'
 import { stateAddress } from './training-state.ts'
 import { trainingAddress } from './resource.ts'
@@ -97,16 +99,50 @@ function label(kind: ArtifactKind, occurrence: ArtifactOccurrence) {
 type Links = Pick<Props, 't' | 'openArtifact'> & { occurrence: ArtifactOccurrence }
 type DeliveryLinks = Links & Pick<Props, 'useResource'> & { body: string }
 
+type NameProps = Pick<Props, 'useResource' | 'sessionId'> & {
+  children(plan?: EidolonPlan): ReactNode
+}
+
+/** @param props - the current chat and a fallback renderer for unavailable records.
+ * @returns names from one shared live read, including exact historical sources.
+ */
+export function WorkNames({ sessionId, useResource, children }: NameProps) {
+  const state = useResource<'eidolon-playgrounds'>(stateAddress(sessionId))
+  const head = state.status === 'live' && state.value?.state === 'ready' ? state.value.head : undefined
+  if (!head?.revision || head.ownerId !== sessionId) return children()
+  return <NamedWork head={head} useResource={useResource}>{children}</NamedWork>
+}
+
+function NamedWork({ head, useResource, children }: Omit<NameProps, 'sessionId'> & { head: TrainingHead }) {
+  const { status, value } = useResource<'eidolon-training'>(trainingAddress(head.ownerId, head.ownerId, undefined, head))
+  const plan = status === 'live' && (value?.state === 'empty' || value?.state === 'ready') ? value.plan : undefined
+  return children(plan?.ownerId === head.ownerId ? plan : undefined)
+}
+
+function workName(plan: EidolonPlan | undefined, { target }: ArtifactOccurrence) {
+  if (!plan || plan.ownerId !== target.ownerId) return
+  const { records } = researchIndex(plan)
+  if (target.itemId) return records.get(researchKey({ id: target.itemId, version: target.version }))?.title
+  const changed = plan.origins?.filter(row => row.revision === target.version)
+  return changed?.map(row => records.get(researchKey(row))?.title).filter(Boolean).join(' · ') || undefined
+}
+
 /** @param props - one durable root result. @returns keyboard-accessible links in publication order. */
 export function ArtifactAction({ node, t, openArtifact, openEvidence, useResource, sessionId }: Props) {
   if ('independent' in node.data) {
     const row = node.data
     return <div className={css.actions}>
       <Button size="sm" variant="outline" data-chat-focus-key={row.kinds[0]} onClick={() => { openEvidence({ resultSeq: row.resultSeq }) }}>
-        {t('archiveLabel')} · {t(archiveLabel(row))} · {t('canvasVersion', { version: row.version })}
+        {t('archiveLabel')} · {t(archiveLabel(row))}
         <IconChevronRightOutlineRegular size={14} />
       </Button>
     </div>
+  }
+  const data = node.data
+  if (!('occurrence' in data) && (data.target.itemId || data.target.plan)) {
+    return <WorkNames sessionId={sessionId} useResource={useResource}>{plan =>
+      <ResultLinks occurrence={data} t={t} openArtifact={openArtifact} name={workName(plan, data)} />}
+    </WorkNames>
   }
   return 'occurrence' in node.data
     ? <DeliveryResult {...node.data} t={t} openArtifact={openArtifact} useResource={useResource} sessionId={sessionId} />
@@ -117,19 +153,20 @@ const outcomeLabels = {
   trial: 'trialResult', deploy: 'deliveryDeploy', invoke: 'invocationResult', stop: 'stoppedResult',
 } as const
 
-function ResultLinks({ t, openArtifact, occurrence, outcome, page }: Links & {
+function ResultLinks({ t, openArtifact, occurrence, outcome, page, name }: Links & {
+  name?: string | undefined
   outcome?: ReturnType<typeof verifiedObservation>; page?: string | undefined
 }) {
   const { target } = occurrence
-  const detail = t('actionVersion', { version: target.version })
+  const detail = target.runId
   return <div className={css.actions} role="group" aria-label={t('artifactOpen')}>
     {occurrence.kinds.map(kind => {
       const action = kind === 'delivery' ? outcome?.action : undefined
       const Icon = action ? deliveryIcons[action] : entries[kind][0]
       return <Button key={kind} className={css.result} size="sm" variant="outline" icon={<Icon size={14} />}
-        title={[t('artifactOpen'), target.itemId, target.runId].filter(Boolean).join(' · ')} data-chat-focus-key={kind} onClick={() => { openArtifact(occurrence, kind) }}>
-        <span className={css.name}>{t(action ? outcomeLabels[action] : label(kind, occurrence))}</span>
-        <span className={css.version}> {detail}</span>
+        title={[t('artifactOpen'), name, target.runId].filter(Boolean).join(' · ')} data-chat-focus-key={kind} onClick={() => { openArtifact(occurrence, kind) }}>
+        <span className={css.name}>{name ?? t(action ? outcomeLabels[action] : label(kind, occurrence))}</span>
+        {detail && <span className={css.run}> {detail}</span>}
         <span className={css.destination}>{kind === 'delivery' && <> {t('recordLink')}</>}<IconChevronRightOutlineRegular size={14} /></span>
       </Button>
     })}

@@ -164,7 +164,6 @@ export function Learning({ t, record, data, prepareDraft, completed, sample, use
 }) {
   const [draft, show] = useState<ReturnType<PrepareDraft>>()
   const { evaluation, gate, review } = data
-  const { version } = record
   const allowed = review?.decision === 'accept'
   return <section className={css.group}>
     <div className={css.row}>
@@ -172,7 +171,7 @@ export function Learning({ t, record, data, prepareDraft, completed, sample, use
       {!review && <Tag tone="warning">{t('learningReview')}</Tag>}
       {review && <Tag tone={allowed ? 'info' : 'neutral'}>{t(allowed ? 'learningAccepted' : 'learningRejected')}</Tag>}
     </div>
-    <div className={css.label}>{t('learningExamples', { version, count: record.train })}</div>
+    <div className={css.label}>{t('learningExamples', { count: record.train })}</div>
     <ReviewCoverage t={t} data={data} total={record.train} />
     {sample && <ReviewSample key={sample} t={t} address={sample} useResource={useResource} />}
     {review && <div>{review.sampledDisagreements === undefined
@@ -182,10 +181,10 @@ export function Learning({ t, record, data, prepareDraft, completed, sample, use
     {completed && !evaluation && <div className={css.label}>{t(gate ? 'learningPending' : 'learningUnregistered')}</div>}
     {prepareDraft && !completed && <div className={css.label}>{t(allowed ? 'learningReady' : 'learningScope')}</div>}
     {prepareDraft && !completed && <div className={css.actions}>
-      {!allowed && <Button size="sm" variant="outline" onClick={() => { show(prepareDraft(t('learningAllowPrompt', { version }))) }}>
+      {!allowed && <Button size="sm" variant="outline" onClick={() => { show(prepareDraft(t('learningAllowPrompt'))) }}>
         {t('learningAllow')}
       </Button>}
-      {review?.decision !== 'reject' && <Button size="sm" onClick={() => { show(prepareDraft(t('learningRefusePrompt', { version }))) }}>
+      {review?.decision !== 'reject' && <Button size="sm" onClick={() => { show(prepareDraft(t('learningRefusePrompt'))) }}>
         {t('learningRefuse')}
       </Button>}
     </div>}

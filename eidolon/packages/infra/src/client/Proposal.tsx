@@ -49,7 +49,7 @@ export function ProposalControls({ t, version, versions, beginExploration, onEdi
         </div>)}
       </div>
       {version.source?.target && <span className={tab.label}>{proposalOrigin(t, version.source.target)}</span>}
-      <span className={tab.label}>{t('proposalLocal')}{origin && ' · ' + t('proposalDerived', { version: origin.revision })}</span>
+      <span className={tab.label}>{t('proposalLocal')}{origin && ' · ' + t('proposalDerived')}</span>
     </div>
     <div className={tab.actions}>
       {latest === version && <Button size="sm" variant="outline" onClick={() => {

@@ -10,8 +10,8 @@ import type { ArtifactLocations } from './artifacts.ts'
 import { registerDelivery } from './delivery.ts'
 import { TrainingError } from './error.ts'
 import { registerTeaching, teacherParameter } from './teaching.ts'
-import { errors, inspectTable, measureBaseline, status, TEMPLATES, writeBrief, type BriefChange } from './operations.ts'
-import { json, located, locatedOutput } from './output.ts'
+import { checkSource, errors, measureBaseline, status, TEMPLATES, writeBrief, type BriefChange } from './operations.ts'
+import { json, located, locatedOutput, navigate } from './output.ts'
 import { toolRecord } from './tool-record.ts'
 import type { Follower, Runs } from './runs.ts'
 
@@ -56,7 +56,7 @@ export function registerTools(ctx: Context, runs: Runs, folderOf: (agent: Agent)
 
   ctx.tools.register(defineTool({
     name: 'train_inspect',
-    description: 'Check a table for columns, missing values, personal information and instructions. With input and answer, count repeated inputs and conflicting answers. A source report contains only column names and statistics. When the table matches the latest brief, the report covers only training rows and can include values, examples and monthly label shares. Use this tool to inspect the data. Never read the source rows another way.',
+    description: 'Check a table locally. Saves a versioned aggregate check in this Session, without changing the plan or requesting compute. Stop here for inspection alone. Cite its check id and version in sources if planning later. With input and answer, count repeated inputs and conflicting answers. A source report contains only column names and statistics. When the table matches the latest brief, the report covers only training rows and can include values, examples and monthly label shares. Use this tool to inspect the data. Never read the source rows another way.',
     parameters: {
       file: { type: 'string', required: true, description: 'CSV, TSV, JSON, or JSONL file; absolute or relative to the working directory.' },
       input: { type: 'array', items: { type: 'string' }, description: 'Columns the model would read.' },
@@ -66,11 +66,13 @@ export function registerTools(ctx: Context, runs: Runs, folderOf: (agent: Agent)
     },
     output: locatedOutput,
     presentCall: args => ({ card: 'generic', kind: 'read', title: `Check ${args.file}` }),
-    execute: (args, exec) => {
+    execute: async (args, exec) => {
       const directory = folder(exec)
       const record = read(exec)
-      const result = inspectTable(directory, args, record)
-      return record && result.version !== undefined ? located(exec, record, result.version, result) : json(result)
+      const { result, check } = await checkSource(directory, args, record)
+      if (!check) return located(exec, record, result.version!, result)
+      const { id, version, digest } = check
+      return navigate(exec, record, { ownerId: record.sessionId, itemId: id, version }, { ...result, check: { id, version, digest } })
     },
   }))
 

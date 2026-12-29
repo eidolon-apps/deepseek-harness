@@ -76,6 +76,7 @@ let root: Root
 let container: HTMLElement
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
   container = document.createElement('div')
   document.body.append(container)
   root = createRoot(container)
@@ -119,6 +120,7 @@ function renderTab(read: (address: string) => View, options: {
     useResource: (address: string) => address.startsWith('dsh-resource://eidolon-playgrounds/')
       ? { status: 'live', value: { ...workspace, head: { ...support, ownerId: options.sessionId ?? SESSION } } }
       : address.startsWith('dsh-resource://eidolon-board/') ? { status: 'live', value: { state: 'ready', versions: [], layout: { revision: 0, items: [] } } }
+      : address.startsWith('dsh-resource://eidolon-history/') ? { status: 'live', value: { state: 'ready', versions: [] } }
       : address.startsWith('dsh-resource://eidolon-artifacts/') ? { status: 'live', value: { state: 'ready', occurrences: [], more: false } }
       : address.startsWith('dsh-resource://eidolon-training-errors/') ? options.page?.(address) : read(address),
     useInput: (select: (state: object) => unknown) => select({ attachmentIds: [], draft: '', occurrences: [] }),
@@ -300,7 +302,7 @@ describe('Training page', () => {
     expect(container.textContent).toContain('If you ran an independent evaluation, see the Independent evaluation card for results.')
     renderTab(() => live(record), options)
     expect(prepareDraft).not.toHaveBeenCalled()
-    click('检查第 1 版复测条件')
+    click('检查复测条件')
     expect(prepareDraft.mock.calls[0]?.[0]).toContain('单独授权')
     click(zh.quoteReport)
     expect(prepareDraft.mock.calls[1]?.[1]).toMatchObject({ ...firstTarget, quote: expect.stringContaining('8/89') })
@@ -317,7 +319,7 @@ describe('Training page', () => {
     renderTab(() => live({ ...ready, learning: teacher, runs: [] }), { prepareDraft: draft })
     click(zh.inspectLabels)
     click(zh.learningAllow)
-    expect(draft.mock.calls[0]?.[0]).toContain('第 3 版')
+    expect(draft.mock.calls[0]?.[0]).toContain('所选教师标注')
     expect(container.textContent).toContain(zh.learningReview)
     expect(container.textContent).toContain(zh.learningNoColumn)
     expect(container.textContent).not.toContain(zh.learningAccepted)
@@ -391,14 +393,14 @@ describe('Training page', () => {
     const read = vi.fn((address: string) => live(address.endsWith('/run-1') ? previous : { ...ready, selected: latest }))
     const refresh = renderTab(read)
     expect(container.textContent).toContain('已用 0 秒')
-    expect(container.textContent).toContain('训练方案 · 第 3 版')
-    expect(container.querySelector('button[aria-label="run-2 · 第 2 版"]')?.textContent).toBe('第 2 版')
-    click('第 2 版')
+    expect(container.textContent).toContain('训练方案')
+    expect(container.querySelector('button[aria-label="run-2"]')?.textContent).toBe('run-2')
+    click('run-2')
     click('run-1', page.current?.document)
-    expect(container.querySelector('button[aria-label="run-1 · 第 1 版"]')?.textContent).toBe('第 1 版')
+    expect(container.querySelector('button[aria-label="run-1"]')?.textContent).toBe('run-1')
     expect(container.textContent).toContain('时限 9 分钟')
     expect(container.textContent).toContain('时限 7 分钟')
-    expect(container.textContent).toContain('之前的训练方案 · 第 1 版')
+    expect(container.textContent).toContain('之前的训练方案')
     expect(container.textContent).not.toContain(ready.record.goal)
     click(zh.sectionEvaluation)
     expect(container.textContent).toContain('0%（0/90）')
@@ -551,7 +553,7 @@ describe('Playground', () => {
   it('previews the exact discussion summary with evidence requirements and no inherited approvals', () => {
     const t = translate(zh) as ComponentProps<typeof ExploreMenu>['t']
     const summary = proposalPrompt(t, localVersion)
-    expect(summary).toContain('第 1 版训练方案')
+    expect(summary).toContain('训练方案')
     expect(summary).toContain(zh.dpoHint)
     expect(summary).toContain(zh.proposalPermissions)
     expect(summary).toContain('不查询本机文件、数据库、服务或环境变量')
@@ -645,7 +647,7 @@ describe('Playground', () => {
     })
     expect(editor.open).toHaveBeenCalledWith(next, citation)
     render([next, localVersion])
-    click('查看已保存的第 2 版')
+    click('查看已保存的方案')
     expect(openProposal).toHaveBeenCalledWith(next, citation)
     expect(save).toHaveBeenCalledOnce()
   })
@@ -857,7 +859,7 @@ describe('Playground', () => {
     expect(container.textContent).toContain('Initial input')
     expect(prepareDraft).not.toHaveBeenCalled()
     click(zh.planDiscuss)
-    expect(prepareDraft).toHaveBeenCalledWith(expect.stringContaining('input_check 第 1 版'),
+    expect(prepareDraft).toHaveBeenCalledWith(expect.stringContaining('input_check'),
       expect.objectContaining({ target: { itemId: first, version: 1, ownerId } }))
   })
 
@@ -876,7 +878,7 @@ describe('Playground', () => {
       if (label !== other) expect(container.textContent).not.toContain(other)
     }
     click(label)
-    expect(prepareDraft).toHaveBeenCalledWith(expect.stringContaining('input_check 第 2 版'),
+    expect(prepareDraft).toHaveBeenCalledWith(expect.stringContaining('input_check'),
       expect.objectContaining({ target: { itemId: first, version: 2, ownerId } }))
     if (status !== 'ready') expect(prepareDraft.mock.calls[0]![0]).toContain('original-42')
   })
@@ -900,8 +902,8 @@ describe('Playground', () => {
     click(zh.previewScope)
     const [prompt] = prepareDraft.mock.calls[0]!
     expect(prompt).toMatchInlineSnapshot(`
-      "请只更新第 3 版方案的选择，保留以下任务编号和版本，取消其余选择。如版本已变，请先和我核对。仅更新方案，不执行、不训练、不发布。
-      input_check · 第 2 版"
+      "请只更新当前方案的选择，保留以下任务编号和记录，取消其余选择。如记录已变，请先和我核对。仅更新方案，不执行、不训练、不发布。
+      input_check"
     `)
     click(zh.cancel, page.current?.document)
     expect(confirm).not.toHaveBeenCalled()
@@ -911,6 +913,31 @@ describe('Playground', () => {
     renderTab(() => live({ state: 'empty', plan: { ...plan, revision: 4 } }), { prepareDraft })
     expect(boxes().map(box => box.checked)).toEqual([false, true])
     expect(container.textContent).not.toContain(zh.willSelect)
+  })
+
+  it('follows exact evidence links in both directions without editing the chat or starting a run', () => {
+    const prepareDraft = vi.fn<PrepareDraft>(() => 'added')
+    const params = { sessionId: SESSION, training: { ownerId, itemId: first, version: 1 } }
+    const check = { id: first, version: 1, title: 'First measurement', digest: 'a'.repeat(64), measurements: [{ name: 'latency', value: 19 }] }
+    const research: EidolonPlan = {
+      ...plan, observations: [{ ...check, version: 2, title: 'Second measurement' }, check],
+      items: [{
+        ...plan.items[1]!, title: 'Another sample', deliverable: 'proposal', selected: false, status: 'proposed',
+        sources: [{ id: first, version: 1, relation: 'use', role: 'evidence' }],
+        decision: { action: 'wait', conclusion: 'Inconclusive', uncertainty: 'Unmatched', next: 'Check the cohorts' },
+      }],
+    }
+    renderTab(() => live({ state: 'empty', plan: research }), { params, prepareDraft })
+    expect(container.textContent).toContain('latency · 19')
+    expect(container.textContent).not.toContain('Second measurement')
+    expect(container.querySelector('input[type=checkbox]')).toBeNull()
+    click('Another sample')
+    expect(container.textContent).toContain('Inconclusive')
+    expect(container.textContent).toContain('Unmatched')
+    expect(container.textContent).toContain('Check the cohorts')
+    click('First measurement')
+    expect(container.textContent).toContain('latency · 19')
+    expect(prepareDraft).not.toHaveBeenCalled()
   })
 
   it('keeps the task report ahead of technical details and previews its latest aggregate only', () => {
@@ -948,7 +975,7 @@ describe('Playground', () => {
     expect(container.textContent).toContain(en.unmeasured)
     expect(container.textContent).not.toContain('%')
     renderTab(read, { revision: 2, params: { sessionId: SESSION, training: { ownerId, plan: true, version: 2 } } })
-    expect(container.textContent).toContain('无法打开第 2 版方案')
+    expect(container.textContent).toContain('无法打开所选方案')
     expect(container.textContent).not.toContain(plan.goal)
     click(zh.current)
     expect(container.textContent).toContain(plan.goal)
@@ -1095,8 +1122,8 @@ describe('Self-test review', () => {
     expect(target).toEqual(firstTarget)
     expect(offset).toEqual(10)
     expect(prompt).toMatchInlineSnapshot(`
-      "请核对第 1 版训练方案的 run-1 自测错例（源表第 3, 86 条，不含表头）。
-      请先和我确认下一版规则，或另存一份修正后的数据。保留原表，训练前请先征求确认。"
+      "请核对所选训练方案的 run-1 自测错例（源表第 3, 86 条，不含表头）。
+      请先和我确认调整后的规则，或另存一份修正后的数据。保留原表，训练前请先征求确认。"
     `)
     for (const secret of ['Sensitive input', 'Original label', 'Wrong guess', '/first', ownerId]) {
       expect(prompt).not.toContain(secret)

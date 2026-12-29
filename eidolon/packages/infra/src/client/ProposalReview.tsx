@@ -28,7 +28,7 @@ export interface ProposalOptions {
 export function Requirements({ t, result }: Copy & { result: Extract<ExplorationResult, { state: 'ready' }> }) {
   const { facts, assessment: { signal, issues, next } } = result
   return <>
-    {facts && <span>{facts.planRevision ? t('proposalFromPlan', { title: facts.title, version: facts.planRevision })
+    {facts && <span>{facts.planRevision ? t('proposalFromPlan', { title: facts.title })
       : t('proposalFrom', { title: facts.title })}</span>}
     {facts?.training && <span>{t(facts.training.format === 'demonstrations' ? 'proposalTeacher' : 'proposalLabels',
       { version: facts.training.version, count: facts.training.rows })}</span>}
@@ -103,7 +103,7 @@ export function ProposalReview({ t, base, latest, editor, source, fork, choices,
         onClick={() => { void save() }}>{t(busy ? 'proposalSaving' : branch ? 'proposalFork' : 'proposalConfirm')}</Button>
     </>}>
     <div className={css.summary}>
-      {base && <span className={tab.label}>{t(branch ? 'proposalDerived' : 'proposalVersion', { version: base.revision })}</span>}
+      {base && <span className={tab.label}>{t(branch ? 'proposalDerived' : 'proposalVersion')}</span>}
       <div className={tab.difference}>
         {fields.filter(key => choices[key] || before[key] || others.includes(key)).map(key => <div className={css.change} key={key}>
           <span className={tab.label}>{t(key)}</span>

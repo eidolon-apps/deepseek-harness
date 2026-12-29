@@ -30,6 +30,7 @@ function parse(log) {
     } else if (type === 'user/message' && data.source.kind === 'user') {
       current.inputs.push(text(data.content))
     } else if (type === 'assistant/message') {
+      current.firstUsage ??= data.usage
       const reply = text(data.message.content)
       if (reply) current.replies.push(reply)
     } else if (type === 'tool/call') {
@@ -56,6 +57,21 @@ function parse(log) {
   }
   assert(!current, 'Incomplete turn')
   return turns
+}
+
+function sourceReport(result) {
+  if (!result || result.message.isError) return
+  const report = JSON.parse(text(result.message.content))
+  if (report.on === 'source') return report
+}
+
+function published(report, meta) {
+  const { check } = report
+  const target = meta?.eidolonTraining
+  const card = meta?.eidolonArtifacts
+  return !!(check && /^check-[a-f0-9-]{36}$/u.test(check.id) && Number.isSafeInteger(check.version) && check.version > 0
+    && /^[a-f0-9]{64}$/u.test(check.digest) && target?.itemId === check.id && target.version === check.version
+    && card?.format === 1 && card.commitId && card.kinds?.includes('report'))
 }
 
 function evaluate(turn, { prompt, expect, facts, state }, known, history, review) {
@@ -95,7 +111,8 @@ function evaluate(turn, { prompt, expect, facts, state }, known, history, review
       }
       if (args.lookup && ok) {
         lookup = args.lookup
-        const item = JSON.parse(text(result.message.content)).item
+        const response = JSON.parse(text(result.message.content))
+        const item = response.item ?? response.check
         assert(item && marker(item) === marker(lookup), 'Different version returned')
       }
       if (args.revision === undefined) {
@@ -125,6 +142,11 @@ function evaluate(turn, { prompt, expect, facts, state }, known, history, review
       for (const item of saved) known.add(marker(item))
     } else if (name === 'train_inspect') {
       inspected ||= ok
+      const report = sourceReport(result)
+      if (report?.check || result.meta?.eidolonTraining?.itemId) {
+        assert(report && published(report, result.meta), 'Unbound observation receipt')
+        known.add(marker(report.check))
+      }
     } else if (route === 'resolve' && name === 'train_report' && args.action === 'follow' && !ok) {
       assert.match(text(result.message.content), /no open report/u)
     } else if (writes.has(name)) {
@@ -157,6 +179,16 @@ function evaluate(turn, { prompt, expect, facts, state }, known, history, review
   if (planKinds.has(route)) {
     assert(saved.some(row => row.deliverable === route), 'Missing decision of type ' + route)
     assert(saved.every(row => row.deliverable === route || row.deliverable === 'proposal'), 'Unexpected extra deliverable')
+  }
+  if (expect.action) {
+    const judgments = saved.filter(row => row.decision)
+    assert.equal(judgments.length, 1, 'Expected one recorded judgment')
+    const [{ decision, sources }] = judgments
+    const design = history[0] ?? new Set(saved.filter(row => !row.decision).map(marker))
+    assert(sources?.some(ref => design.has(marker(ref))), 'Judgment does not cite the original design')
+    assert(decision.conclusion && decision.uncertainty, 'Missing conclusion or uncertainty')
+    assert.equal(decision.action, expect.action, 'Direction differs from the prespecified expectation')
+    assert(decision.action === 'stop' ? !decision.next : !!decision.next, 'Inconsistent next step')
   }
   if (relation) {
     const refs = saved.flatMap(row => row.sources ?? [])
@@ -204,7 +236,41 @@ export function observations(item, log) {
   const edits = calls.filter(c => c.name === 'train_plan' && c.args.items)
   const invalid = edits.filter(c => c.result?.message.isError)
   const approved = calls.filter(c => c.asked)
+  const checks = calls.filter(call => call.name === 'train_inspect' && sourceReport(call.result))
+  const expected = item.turns.at(-1).expect
+  const judgments = []
+  const designs = new Set()
+  for (const { args, result } of edits) {
+    const card = result?.meta?.eidolonArtifacts
+    const target = result?.meta?.eidolonTraining
+    if (!target?.plan || result.message.isError || !card?.commitId || !card.kinds?.includes('plan')) continue
+    const { items, revision } = JSON.parse(text(result.message.content))
+    if (target.version !== revision || revision !== args.revision + 1) continue
+    const saved = items.filter(row => args.items.some(edit => edit.id === row.id))
+    for (const row of saved) {
+      if (row.decision && args.items.some(edit => edit.id === row.id && edit.decision)) {
+        judgments.push({ ...row.decision, citesDesign: !!row.sources?.some(ref => designs.has(marker(ref))) })
+      }
+    }
+    for (const row of saved) if (!row.decision) designs.add(marker(row))
+  }
+  const directions = judgments.map(row => row.action)
+  const unique = judgments.length === 1 ? judgments[0] : undefined
+  const verdict = unique?.verdict
+  const requests = calls.filter(c => c.name === 'train_plan')
+  const first = turns[0]?.firstUsage
   const summary = {
+    planCalls: requests.length, adviceCalls: requests.filter(call => call.args.advise).length,
+    planFailures: requests.filter(call => call.result?.message.isError).length,
+    firstInput: first ? first.inputTokens + (first.cacheReadTokens ?? 0) : undefined,
+    sourceChecks: checks.length, publishedChecks: checks.filter(c => published(sourceReport(c.result), c.result.meta)).length,
+    directions, judgments: judgments.length,
+    ...expected.action && {
+      actionMatch: unique ? unique.action === expected.action : null,
+      citesDesign: unique ? unique.citesDesign : null,
+      duplicateJudgments: judgments.length > 1,
+    },
+    ...expected.verdict && { verdict: verdict ?? null, verdictMatch: verdict ? expected.verdict === verdict : null },
     id: item.id, turns: turns.length, editErrors: invalid.length,
     missingRevision: invalid.filter(c => c.args.revision === undefined).length,
     plans: edits.filter(c => c.result?.meta?.eidolonTraining?.plan && !c.result.message.isError).length,

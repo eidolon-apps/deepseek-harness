@@ -124,7 +124,7 @@ it('previews an aggregate quote without paths, labels, sample text or a record w
   click(zh.analyzeReport)
   expect(prepareDraft.mock.calls[0]?.[0]).toBe(zh.analyzeQuestion)
   expect(prepareDraft.mock.calls[0]?.[1]?.quote).toMatchInlineSnapshot(`
-    "数据质量报告 · 第 1 版 · 共 12500 条，保留 12475 条，重复 20 条，冲突 3 条，缺失 2 条。
+    "数据质量报告 · 共 12500 条，保留 12475 条，重复 20 条，冲突 3 条，缺失 2 条。
     quality"
   `)
   expect(confirm).not.toHaveBeenCalled()
@@ -159,7 +159,7 @@ it('quotes teacher agreement with comparable baseline counts and excludes scores
     return prepareDraft.mock.lastCall?.[1]?.quote
   }
   expect(quote(100)).toMatchInlineSnapshot(`
-    "训练评测 · 第 2 版 · 与教师标注的一致性 · 错误率 · 基线 3%（3/100） · 本版模型 8%（8/100） · 上限 5% · 内部验收 · 未达标
+    "训练评测 · 与教师标注的一致性 · 错误率 · 基线 3%（3/100） · 当前模型 8%（8/100） · 上限 5% · 内部验收 · 未达标
     run-1"
   `)
   expect(quote(60)).not.toContain(zh.baseline)

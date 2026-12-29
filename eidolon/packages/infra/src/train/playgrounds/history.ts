@@ -140,7 +140,7 @@ export class TrainingHistory {
           if (terminal.kind !== 'end' || terminal.status !== 'done') damaged()
           if (asset.kind === 'delivery' && asset.decision.weights !== terminal.result?.model.verification?.weights) damaged()
         }
-        else if (asset.kind !== 'standard' || this.tasks.get(asset.decision.id) !== asset.taskVersionId) damaged()
+        else if (asset.kind !== 'observation' && (asset.kind !== 'standard' || this.tasks.get(asset.decision.id) !== asset.taskVersionId)) damaged()
         this.entries.push(asset.decision)
         return
       }
@@ -246,6 +246,8 @@ export class TrainingHistory {
         const parent = this.briefs.get(value.brief.version - 1) ?? null
         return { table: 'task_versions', id: await this.insert('task_versions', { sessionId, parent, ...value }) }
       }
+      case 'observation':
+        return { table: 'asset_versions', id: await this.insert('asset_versions', { sessionId, kind: 'observation', decision: value }) }
       case 'baseline':
         return { table: 'asset_versions', id: await this.insert('asset_versions', { sessionId, kind: 'baseline', decision: value }) }
       case 'review': {

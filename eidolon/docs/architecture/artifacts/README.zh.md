@@ -6,9 +6,9 @@
 
 ## 概要
 
-用户在第 3 轮打开报告第 2 版，到第 8 轮又引用其中的两个错例。两条消息都能找到同一张报告。此时选“回到消息”回第 8 轮，选“最初生成”回第 3 轮。即使会话已发布第 3 版，用户仍能核对当时的两个错例。
+报告可以在一轮生成，又在另一轮被引用。两处消息分别定位。新增结果不能改变原有引用。
 
-[训练场总览](../../../packages/infra/src/client/SessionCanvas.tsx)展示本会话保存的方案和获准的会话成果。一个版本可有多处引用。返回消息时区分生成事件和引用事件。跨会话预览、全量筛选与进度跟随仍需按[开发计划](../../roadmap/README.zh.md#stages)验收。
+[研究进展](../../../packages/infra/src/client/ResearchTrail.tsx)读取本会话获授权的[节点关系](../../../packages/infra/src/client/research-graph.ts)。主对话、保存的方案与[回执](../../../packages/infra/src/client/Receipt.tsx)共用节点导航。浏览不授予执行权限。
 
 ## 目录
 
@@ -67,27 +67,17 @@
 
 打开[训练场标签](../../../packages/infra/src/client/TrainingTab.tsx)查看任务，将结果引用到主对话。通过主对话框的**＋**菜单选择其他会话的成果。
 
-**组件评估。** 保留原有标签与卡片详情。用相同的已发布记录比较 [React Flow](https://reactflow.dev/api-reference/react-flow) 和 [FlowGram 自由布局](https://flowgram.ai/examples/free-layout/free-feature-overview.html)。[Coze Studio](https://github.com/coze-dev/coze-studio/blob/main/frontend/packages/workflow/playground/package.json) 使用适配层，[Dify](https://github.com/langgenius/dify/blob/main/web/app/components/workflow/index.tsx) 自带工作流状态。直接评估底层组件并核对其许可。检查分支汇合、键盘焦点、窄栏、更新时固定位置、主题隔离和卸载。排列变化不能编辑依赖或提交工作。
+**组件选型。** [Coze Studio](https://github.com/coze-dev/coze-studio/blob/main/frontend/packages/workflow/playground/package.json)依赖工作区适配器和自身渲染包。[FlowGram](https://github.com/bytedance/flowgram.ai)（MIT）提供编辑和流程服务。[Dify](https://github.com/langgenius/dify/blob/main/web/app/components/workflow/index.tsx)将 React Flow 与应用状态、同步逻辑结合。本插件直接使用 [React Flow](https://github.com/xyflow/xyflow/blob/main/packages/react/package.json) 与 [Dagre](https://github.com/dagrejs/dagre)（均为 MIT），保留许可声明。无需复制两款应用的编辑器、调度逻辑或素材。
 
-**同次提交的两类评测。** 以评论训练为例，内部验收以教师标注为准，独立复测在重载权重后对封存数据评分。即使两个工具结果指向同一次训练记录提交，也要按原消息所指的评测类型分别定位、布局和返回。独立复测先发布、随后才在对话中查询训练结果时，也要能打开原来的内部验收。重复查看同一结果仍共用一张卡。
+采用 [Dagre 自动布局](https://reactflow.dev/examples/layout/dagre)、标准节点和连线。按[组件配置](https://reactflow.dev/api-reference/react-flow)关闭接线、移动和删除节点。沿用 DSH 标签页、主题、详情、导航和输入框。首次适配可见范围，回执刷新保留选择，提供键盘路径。检查分支、汇合、长标题、窄栏和卸载。布局改变不写依赖。
 
-| 交互 | 现成机制 | Eidolon 负责的部分 |
-| --- | --- | --- |
-| 看全部、缩放、重排 | [公共组件](../../../../packages/client/ui-primitives/src/client/index.ts)已导出 [ZoomControls](../../../../packages/client/ui-primitives/src/client/ZoomControls.tsx)、菜单和按钮。右栏负责放大整个标签 | 训练场按可见卡片的内容范围适配缩放。卡片坐标以训练场为准。拖标题只移动该卡，空白处平移，卡内滚动、选字和按钮不触发拖动 |
-| 看详情、改条件 | 复用[方案](../../../packages/infra/src/client/Plan.tsx)、[评测](../../../packages/infra/src/client/Scores.tsx)、[师生对照](../../../packages/infra/src/client/Learning.tsx)与[错例](../../../packages/infra/src/client/ErrorReview.tsx) | 同一份有类型的读结果提供卡片摘要和聚焦详情。详情按版本取，比较另核对两端。保留原生失败提示、审批和本地化。未知类型显示可核验的摘要与限制 |
-| 阅读与操作 | 使用 [DSH 的响应式能力](../../../../packages/client/ui-responsive/README.zh.md)与原生焦点管理，按实际面板可用宽度切换排版 | 窄栏可直接使用单列列表，键盘能定位与重排。切换视图保留同一选择。视口之外的成果只取索引，保留聚焦项挂载，避免采样或曲线重绘导致焦点丢失 |
-| 导出文件 | 现有[文件交付](../../../../packages/client/ui-deliverables/README.zh.md)处理明确交付的工作区文件 | 报告、曲线和服务可以没有本地文件。只有确实导出并获准交付的文件才走文件入口。模型正文、文件名和可选[操作卡](../../../../packages/client/ui-action-cards/README.zh.md)都不能证明执行事实 |
-
-**A0 复用检查。** [原生缩放控件测试](../../../../packages/client/ui-primitives/tests/zoom-controls.client.spec.tsx)覆盖自定义适配比例、菜单、焦点与手势期间的即时显示。[文档视口测试](../../../../packages/client/ui-sidebar-documentpreview/tests/zoom-viewport.client.spec.tsx)覆盖滚轮增量、锚点与缩放时的尺寸变化。两者都没有处理多卡碰撞和键盘重排。保留公共 `ZoomControls`，由训练场决定适配范围。禁止跨包引用私有视口或复制[演示页](../../prototype/index.html)手势。
-
-**视口选型。** 用插件的 esbuild 对 [DSH 单文档视口](../../../../packages/client/ui-sidebar-documentpreview/src/client/zoom/ZoomViewport.tsx)和[网站依赖](../../../../website/package.json) `@panzoom/panzoom` 4.6.2 的 `dist/panzoom.es.js` 分别按 ES2022、ESM、自动 JSX、压缩和移除许可证注释测量，不打包依赖。两者分别为 4,571 与 9,699 字节，`gzip -9cn` 后为 1,941 与 3,689 字节。数字只衡量单个模块。前者需要抽取手势并扩展双轴适配，后者需要隔离卡内操作并与 DSH 快捷键协调。先用可聚焦列表保证访问。在实际右栏完成触控板、卡内滚动、键盘与焦点验收后再决定是否引入视口依赖。
-
+同一次运行生成两份评测时，按各自的成果标识区分，分别回到原消息。多次查看同一成果共用节点。 [发布历史](../../../packages/infra/src/train/playgrounds/store.ts)核对运行实际使用的任务书提交。沿用原运行时，再核对原任务书、标准、文件摘要和各分区摘要。全部吻合才共用数据节点。来源回执各自保留。没有可核实的关联时独立展示。
 <a id="navigation"></a>
 ## 双向定位与草稿
 
-**从消息到训练场。** 沿用[右栏入口](../../../packages/infra/src/client/index.ts)，核对当前挂载的主会话，向 `sidebarRight.openTab` 传一次性的会话、版本、局部目标和来处。等训练场与数据就绪，再依次定位成果、分组和样本。对隐藏项提供临时显示。样本缺失就停在可核实的报告并说明缺失。新请求、会话切换、重连或用户主动移动取消旧定位。跟随关闭时新结果只提示，不移动视口。
+**从消息到训练场。** [右栏入口](../../../packages/infra/src/client/index.ts)核对当前挂载的主会话，向 `sidebarRight.openTab` 传一次性的定位请求。在本会话中核对所引工作或执行尝试。一次发布引入多项决定时列出匹配节点。失效链接不选取相邻结果。样本缺失时停在可核实的报告。新请求或会话切换取消旧定位。
 
-打开训练提交消息时，卡片和详情按同一会话、运行和版本查找唯一的完成记录。回到对话仍定位发起时的消息。没有匹配结果时不会借用其他实验的状态。
+打开训练提交消息时，卡片和详情按同一会话、运行和版本查找唯一的完成记录。回到对话仍定位发起时的消息。没有匹配结果时不会借用其他实验的状态。 对比只预选明确指定的原运行。没有指定时由用户选择。选择失效后不得自动改用候选列表中的第一条。
 
 **从训练场回消息。** 有来处时优先返回该次引用，仅有真实来源事件才列“最初生成”。没有可达消息时，方向键只移动卡片焦点，保留输入框和当前阅读位置。跨会话先做有权摘要预览，明确切换才调用[工作区导航](../../../../packages/client/ui-workspace/src/client/navigation.ts)。无来源会话权限时保留当前训练场，隐藏原文与会话名称。
 
@@ -130,5 +120,5 @@
 ## 验收条件
 
 - 覆盖长会话、历史版本、重复事件与权限缺失。
-- 在 Web 和 Desktop 从历史引用打开确切版本的样本，再回该条消息。覆盖消息尚未挂载、跨会话拒绝、样本失效、快速切换、用户主动滚动、附件草稿和键盘操作。两个窗口同时调整布局不改变业务修订。
+- 在 Web 和 Desktop 从引用定位指定样本并返回原消息。覆盖消息尚未挂载、跨会话拒绝、样本失效、快速切换、主动滚动、附件草稿和键盘操作。两个窗口分别缩放时都不能更改研究记录。
 - 用已连接的 Infra 核对同一次训练在多轮、两窗口和重连后仅有一份已授权意图。对照站点调用号、终态、产物和释放回执。模拟会话发布后中断、重复通知和撤权，确认无额外提交和越权展示。

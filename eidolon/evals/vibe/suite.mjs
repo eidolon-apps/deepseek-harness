@@ -6,7 +6,7 @@ import { adviceParameter, advise } from '../../packages/infra/src/train/advice.t
 
 const directory = join(import.meta.dirname, 'cases')
 const states = new Set(['designed', 'design-gap', 'prepared', 'pending', 'parallel', 'failed', 'retrying', 'partial', 'ready', 'missing', 'revised', 'training', 'mixed', 'old-open', 'unselected', 'done'])
-const routes = new Set(['proposal', 'discuss', 'analyze', 'blocked', 'clarify', 'trial', 'data', 'standard', 'baseline', 'specialist',
+const routes = new Set(['proposal', 'inspect', 'discuss', 'analyze', 'blocked', 'clarify', 'trial', 'data', 'standard', 'baseline', 'specialist',
   'experiment', 'resolve', 'stop', 'stop-training', 'follow', 'status', 'read', 'review', 'request', 'retry'])
 
 /** @param name - synthetic prerequisite. @returns minimal current Session facts without an expected action. */

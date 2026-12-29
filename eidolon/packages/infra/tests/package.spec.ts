@@ -17,7 +17,7 @@ it('packs everything the installed plugin reads', () => {
     'lib/types/client/index.d.ts', 'lib/shared/training.d.ts', 'lib/typert.host.js', 'lib/typert.host.d.ts',
     'lib/typert.remote-client.js', 'lib/typert.remote-client.d.ts', 'lib/typert.remote-client.d.ts.map',
     'locale/en.json', 'locale/zh.json', 'python/requirements.lock', 'skills/eidolon-infra/SKILL.md',
-    'skills/eidolon-training/SKILL.md', 'skills/eidolon-training/classification.md', 'train/launch.py', 'train/job.py', 'train/identity.py', 'train/report.py', 'train/experiment.py',
+    'skills/eidolon-training/SKILL.md', 'skills/eidolon-training/classification.md', 'skills/eidolon-training/execution.md', 'train/launch.py', 'train/job.py', 'train/identity.py', 'train/report.py', 'train/experiment.py',
     ...['label.py', 'llm.py', 'verification.py'].map(file => `skills/eidolon-training/teacher/${file}`),
     ...['train.py', 'predict.py', 'learner.py', 'requirements.txt', 'stage.py'].map(file => `skills/eidolon-training/student/${file}`),
   ]))

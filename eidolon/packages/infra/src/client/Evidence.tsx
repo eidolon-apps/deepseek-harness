@@ -96,7 +96,7 @@ export function Evidence({ t, board, groups, target, prepareDraft, addAsset, sou
     {groups.length > 0 && <>
       <h2 className={css.welcome}>{t('referencesTitle')}</h2>
       {selectedKinds.length > 0 && <div className={css.context}>{t(materialHint(selectedKinds))}</div>}
-      {groups.some(row => row.asset?.history) && <span className={css.version}>{t('reuseArchive')}</span>}
+      {groups.some(row => row.asset?.history) && <span className={css.metadata}>{t('reuseArchive')}</span>}
       {groups.map(({ key, id, citations, asset }) => {
         const selected = target && 'assetId' in target && target.assetId === id
           ? citations.find(row => row.messageSeq === target.messageSeq) : undefined
@@ -118,13 +118,13 @@ export function Evidence({ t, board, groups, target, prepareDraft, addAsset, sou
     </>}
     {board.archive && <>
       <h2 className={css.welcome}>{t('archiveLabel')}</h2>
-      <span className={css.version}>{t('archiveCaption')}</span>
+      <span className={css.metadata}>{t('archiveCaption')}</span>
       {board.archive.map(row => {
-        const title = [t(archiveLabel(row)), t('canvasVersion', { version: row.version }), row.runId].filter(Boolean).join(' · ')
+        const title = [t(archiveLabel(row)), row.runId].filter(Boolean).join(' · ')
         const facts = lines(t, row)
         return <article key={row.resultSeq} {...active(!!target && 'resultSeq' in target && target.resultSeq === row.resultSeq)}>
           <strong>{title}</strong>
-          {facts.length ? facts.map(line => <span key={line}>{line}</span>) : <span className={css.version}>{t('archiveOnly')}</span>}
+          {facts.length ? facts.map(line => <span key={line}>{line}</span>) : <span className={css.metadata}>{t('archiveOnly')}</span>}
           <div className={css.inline}>
             <Button size="sm" onClick={() => { void reveal(signal => revealResult(row, row.kinds[0]!, signal)) }}>{t('canvasReveal')}</Button>
             {facts.length > 0 && <Button size="sm" variant="outline" onClick={() => {

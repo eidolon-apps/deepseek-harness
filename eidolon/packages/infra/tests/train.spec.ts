@@ -249,7 +249,7 @@ describe('training', () => {
 
   it('writes the card from the brief', () => {
     ready()
-    expect(approvalText(local.brief!, infra.identity).zh).toBe('训练第 2 版：small text classifier。只用 CPU，训练加验收最多 5 分钟。会把 repairs.csv 里的 152 条数据和训练代码传到 Eidolon Infra（https://test.invalid / team / test-user / dev）。')
+    expect(approvalText(local.brief!, infra.identity).zh).toBe('训练目标为 small text classifier。只用 CPU，训练加验收最多 5 分钟。会把 repairs.csv 里的 152 条数据和训练代码传到 Eidolon Infra（https://test.invalid / team / test-user / dev）。')
   })
 
   it('recognizes a call that names the folder with the acceptance rows', () => {
@@ -372,7 +372,7 @@ describe('training', () => {
 
 it('keeps the private trial form, limited visitor link and stopped record distinct', () => {
   const page = trialPage('nonce', false, 2, true)
-  expect(page).toContain('试用模型 第 2 版')
+  expect(page).toContain('<h1>试用模型</h1>')
   expect(page).toContain('aria-describedby="help"')
   expect(page).toContain('id="submit" type="submit" disabled')
   expect(page).toContain('id="invite"')

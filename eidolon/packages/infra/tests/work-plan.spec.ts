@@ -15,6 +15,7 @@ import { NativeToolRegistry } from '@deepseek-ai/dsh-tools/pipeline'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { EidolonInfra } from '../src/service.ts'
 import { reusableAssets } from '../src/train/assets.ts'
+import { observe } from '../src/train/observation.ts'
 import { writeBrief } from '../src/train/operations.ts'
 import { TrainingRecord } from '../src/train/record.ts'
 import { Reports } from '../src/train/reports.ts'
@@ -259,6 +260,13 @@ it.each(['partial', 'stopped'])('keeps a %s attempt, accepts only an unchanged a
   expect(item('policy')).toMatchObject({ version: 1, status: 'done', attempts: [{ run: previous.run, status: previous.status }] })
   expect(item('policy')?.run).not.toBe(previous.run)
   expect(reusableAssets(store.get(sessionId)!)).toHaveLength(1)
+  const finding = (run: string) => plan({ revision: 1, items: [{
+    ...design('first-attempt', 'What failed?', [{ id: previous.id, version: 1, role: 'original', relation: 'use', run }]),
+    why: 'No remaining budget', decision: { verdict: 'unresolved', conclusion: 'Original attempt incomplete', uncertainty: 'Cause unknown', action: 'stop' },
+  }] })
+  expect((await finding('report-' + randomUUID())).isError).toBe(true)
+  expect((await finding(previous.run!)).isError).toBeFalsy()
+  expect(item('first-attempt')?.sources?.[0]?.run).toBe(previous.run)
   expect(ask).toHaveBeenCalledTimes(2)
 })
 
@@ -308,6 +316,75 @@ it('rejects unsafe paths, ambiguous filenames, unpinned packages and resource ov
 
 const design = (id: string, title: string, sources?: object[]) => ({
   id, title, question: 'How will we compare the candidates?', deliverable: 'proposal', sources,
+})
+
+it('pins a judgment to an exact measurement across reopen without granting execution rights', async () => {
+  const { plan, report, record, logs, ask, commands, item, nextStep } = await host()
+  const reading = { title: 'Replay', digest: 'a'.repeat(64), measurements: [{ name: 'latency', value: 9 }] }
+  const scope = ['synthetic', 'private-scope']
+  const first = await observe(record(), scope, reading)
+  expect((await nextStep({ goal: 'inspect', id: first.id, version: 1 })).route).toBe('read')
+  expect((await nextStep({ goal: 'inspect', evidence: ['measurements'] })).route).toBe('inspect')
+  const head = record().commitId
+  expect(await observe(record(), scope, reading)).toEqual(first)
+  expect(record().commitId).toBe(head)
+  const other = await observe(record(), ['other'], reading)
+  expect(other.id).not.toBe(first.id)
+  expect((await plan()).isError).toBeFalsy()
+  const summary = logs.at(-1)!.message.content[0]!
+  if (summary.type !== 'text') throw new Error('Expected summary')
+  expect(JSON.parse(summary.text)).toMatchObject({ revision: 0, items: [], observations: [{ id: other.id }, { id: first.id }] })
+  expect(summary.text).not.toContain('private-scope')
+  const ref = { id: first.id, version: 1, relation: 'use', role: 'recording' }
+  const decision = { verdict: 'supported', conclusion: 'Meets the bound', uncertainty: 'One device only', action: 'stop' }
+  const result = { ...design('finding', 'End this round', [ref]), decision, why: 'The agreed threshold was reached' }
+  const save = (edit: object) => plan({ revision: 0, goal: 'Check the limit', items: [{ ...result, ...edit }] })
+  expect((await save({ sources: [] })).isError).toBe(true)
+  expect((await save({ why: '' })).isError).toBe(true)
+  expect((await save({ decision: { ...decision, verdict: undefined } })).isError).toBe(true)
+  expect((await save({ sources: [{ ...ref, version: 2 }] })).isError).toBe(true)
+  expect((await save({ decision: { ...decision, next: 'More work' } })).isError).toBe(true)
+  expect((await save({ decision: { ...decision, action: 'wait' } })).isError).toBe(true)
+  expect((await save({ id: first.id })).isError).toBe(true)
+  expect((await save({})).isError).toBeFalsy()
+  const review = logs.at(-1)!.message.content[0]!
+  if (review.type !== 'text') throw new Error('Expected a research review')
+  expect(JSON.parse(review.text).review.items).toEqual([{
+    key: 'finding@1', verdict: 'supported', action: 'stop',
+    sources: [{ key: first.id + '@1', kind: 'observation', measurements: reading.measurements }],
+  }])
+  expect((await plan({ revision: 1, selectedIds: [result.id] })).isError).toBe(true)
+  expect((await plan({ revision: 1, items: [{ id: result.id, title: 'Replace' }] })).isError).toBe(true)
+  expect((await report({ ...start, id: result.id })).isError).toBe(true)
+  expect((await report({ ...start, id: first.id })).isError).toBe(true)
+  const latest = await observe(record(), scope, { ...reading, digest: 'b'.repeat(64) })
+  expect(latest).toMatchObject({ id: first.id, version: 2 })
+  expect(record().work.revision).toBe(1)
+  expect(item(result.id)).toMatchObject({ decision, sources: [ref], selected: false })
+  expect((await plan({ lookup: { id: first.id, version: 1 } })).isError).toBeFalsy()
+  const part = logs.at(-1)!.message.content[0]!
+  if (part.type !== 'text') throw new Error('Expected exact check')
+  expect(JSON.parse(part.text)).toEqual({ revision: 1, check: first })
+  expect((await plan({ revision: 1, goal: 'A different limit', items: [design('new-limit', 'Check new limit')] })).isError).toBeFalsy()
+  expect(record().work.latest.get(result.id)?.item.version).toBe(1)
+  expect(ask).not.toHaveBeenCalled()
+  expect(commands).toEqual([])
+})
+
+it('locates misplaced properties, preserves the plan and never echoes rejected content', async () => {
+  const { plan, logs, record } = await host()
+  const base = { revision: 0, goal: 'Study', items: [design('sample', 'Inspect')] }
+  expect((await plan({ ...base, sources: ['private'] })).isError).toBe(true)
+  const messages = () => JSON.stringify(logs.at(-1)!.message.content)
+  expect(messages()).toContain('unsupported fields at plan: sources')
+  expect(messages()).not.toContain('private')
+  expect((await plan({ ...base, items: [{ ...base.items[0], formatHint: 'private' }] })).isError).toBe(true)
+  expect(messages()).toContain('items[0].formatHint')
+  expect(messages()).not.toContain('private')
+  expect((await plan({ ...base, selectedIds: ['sample'] })).isError).toBe(true)
+  expect(messages()).toContain('Remove proposals from selectedIds')
+  expect(record().work.revision).toBe(0)
+  expect((await plan(base)).isError).toBeFalsy()
 })
 
 it.each([
@@ -496,7 +573,7 @@ it('serializes competing plan edits and rejects copying a reference into a Sessi
   expect(store.get(sessionId)?.revision).toBe(2)
 })
 
-it.each([1, 2, 3])('reads domain v%d before upgrading its stamp on the first write', async original => {
+it.each([1, 2, 3, 4])('reads domain v%d before upgrading its stamp on the first write', async original => {
   const first = await host()
   await first.plan({ revision: 0, goal: 'Check scope', items: [task] })
   await ctx.fiber.dispose()
@@ -510,7 +587,7 @@ it.each([1, 2, 3])('reads domain v%d before upgrading its stamp on the first wri
     expect(next.item('scope')?.criteria).toEqual(task.criteria)
     expect(version()).toBe(original)
     expect((await next.plan({ revision: 1, items: [{ ...design('research', 'Run design'), files: ['inputs/example.csv'] }] })).error).toBeUndefined()
-    expect(version()).toBe(4)
+    expect(version()).toBe(5)
     expect(next.item('research')?.files).toEqual(['example.csv'])
     expect(next.item('scope')?.criteria).toEqual(task.criteria)
   } finally {

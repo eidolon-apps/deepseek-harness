@@ -21,18 +21,18 @@ function evidence(props: Props) {
     return { quote: body + '\n' + source, quoteSummary: { body, detail: source } }
   }
   if ('item' in props) {
-    const { plan, item: { id, version, deliverable, report } } = props
+    const { plan, item: { id, deliverable, report } } = props
     const { result } = props.item
     if (result) {
       const detail = [t('experimentFiles', { files: result.files.length, metrics: result.metrics.length }),
         ...result.metrics.map(row => row.name + ' = ' + String(row.value)),
         result.missing.length && t('missingOutputs', { names: result.missing.join(', ') })].filter(Boolean).join(' · ')
       return { revision: plan.revision, ownerId: plan.ownerId, address,
-        ...cite(t('programMetrics'), detail, [t('itemVersion', { id, version }), result.run, result.digest].join(' · ')) }
+        ...cite(t('programMetrics'), detail, [t('itemVersion', { id }), result.run, result.digest].join(' · ')) }
     }
     if (!report) return
     const { rows, kept, conflicts, duplicates, missing, wrong, compared } = report
-    const label = t(deliverable === 'baseline' ? 'baselineQuote' : 'qualityQuote', { version })
+    const label = t(deliverable === 'baseline' ? 'baselineQuote' : 'qualityQuote')
     const detail = compared !== undefined && wrong !== undefined
       ? t('comparedQuote', { compared, wrong })
       : t('cleanedQuote', { rows, kept, duplicates, conflicts, missing })
@@ -50,7 +50,7 @@ function evidence(props: Props) {
       rows, base: whole.baseline, candidate: whole.candidate, eligible: critical.eligible,
       before: critical.baseline, after: critical.candidate, verdict: t(decision[verdict]),
     })
-    return { ...reference, ...cite(t('evaluationTitle', { version: selected.version }), detail, selected.id) }
+    return { ...reference, ...cite(t('evaluationTitle'), detail, selected.id) }
   }
   const report = selected.acceptance
   if (!report) return
@@ -63,7 +63,7 @@ function evidence(props: Props) {
     t('learningCandidate') + ' ' + student, pair && t('maximum', { max: pair.limit }),
     t(learning ? 'learningVerdict' : 'verdict', { verdict: t(verdict) }),
   ].filter(Boolean).join(' · ')
-  return { ...reference, ...cite(t('runQuote', { version: selected.version }), detail, selected.id) }
+  return { ...reference, ...cite(t('runQuote'), detail, selected.id) }
 }
 
 /**

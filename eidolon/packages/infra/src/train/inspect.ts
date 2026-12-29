@@ -1,5 +1,9 @@
 /** Checks a table before anything is decided about it. */
 
+import { basename, relative, resolve } from 'node:path'
+import { observe } from './observation.ts'
+import type { ResearchObservation } from '../shared/training.ts'
+import { TrainingError } from './error.ts'
 import { inputText, kept, verifiedParts } from './split.ts'
 import type { Filter } from './brief.ts'
 import type { TrainingRecord } from './record.ts'
@@ -163,6 +167,11 @@ export function inspect(
   }
   const preview = version !== undefined
   const { filters = [], input, answer } = options
+  const requested = [...(input ?? []), ...filters.map(filter => filter.column)]
+  if (answer !== undefined) requested.push(answer)
+  if (requested.some(name => !table.columns.includes(name)) || (input && (!input.length || new Set(input).size !== input.length || (answer !== undefined && input.includes(answer))))) {
+    throw new TrainingError('Check the column names. Use distinct inputs and a separate answer. Omit them to inspect the available columns.', 'BRIEF_INVALID')
+  }
   const rows = source.filter(row => kept(row, filters))
   const columns = table.columns.map(name => inspectColumn(name, rows, preview))
   const instructions: { row: number; text: string }[] = []
@@ -181,4 +190,31 @@ export function inspect(
     ...options.rows === undefined ? {} : { shown: show(preview ? rows : [], options.rows) },
     ...input === undefined || answer === undefined ? {} : { labels: inspectLabels(rows, columns, input, answer, preview) },
   }
+}
+
+/**
+ * @param record - authorized Session publication.
+ * @param folder - workspace used for the table read.
+ * @param args - selectors for this check. Preview row requests have no effect on source counts.
+ * @param digest - digest of the same bytes used to compute the report.
+ * @param report - aggregate observations before the first matching brief.
+ * @returns the immutable check. Repeating the latest check does not advance the record.
+ */
+export async function saveInspection(
+  record: TrainingRecord, folder: string, args: Parameters<typeof inspect>[1] & { file: string }, digest: string, report: Inspection,
+): Promise<ResearchObservation> {
+  if (report.on !== 'source') throw new TrainingError('Use the matching brief for training rows.', 'BRIEF_INVALID')
+  const path = resolve(folder, args.file)
+  const filters = args.filters?.map(({ column, op, value }) => JSON.stringify([column, op, value])).sort() ?? []
+  const measurements = [
+    { name: 'rows', value: report.rows }, { name: 'columns', value: report.columns.length },
+    { name: 'emptyCells', value: report.columns.reduce((total, column) => total + column.empty, 0) },
+    { name: 'filtered', value: report.filtered }, { name: 'instructionRows', value: report.instruction_count },
+  ]
+  if (report.labels) measurements.push(
+    { name: 'repeatedInputs', value: report.labels.repeated_inputs }, { name: 'conflicts', value: report.labels.conflicts },
+  )
+  return observe(record, ['train_inspect', relative(folder, path), args.input ?? [], args.answer, filters], {
+    title: basename(path).replace(/[\\:\p{Cc}\p{Cf}]/gu, '_').trim() || '_', digest, measurements,
+  })
 }

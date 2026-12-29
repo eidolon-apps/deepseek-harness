@@ -41,7 +41,7 @@ export const RUN_TOOL = 'train_run'
  * @param identity - the connected recipient of code and data.
  * @returns the text in each language of the plugin.
  */
-export function approvalText({ version, draft, facts }: Brief, identity: Identity): { en: string; zh: string } {
+export function approvalText({ draft, facts }: Brief, identity: Identity): { en: string; zh: string } {
   const { gpus = 0, memory_gib: memory } = draft.method ?? {}
   const summary = (draft.method?.summary ?? '').replace(/[.。]+$/u, '')
   const rows = String(facts.train + facts.dev + facts.test)
@@ -59,11 +59,11 @@ export function approvalText({ version, draft, facts }: Brief, identity: Identit
   const goal = builtIn ? approvalQuote(draft.goal) : summary
   const decision = builtIn && priorityName && typeof cost === 'number'
   return {
-    en: `Train version ${String(version)}: ${goal}. ${gpus === 0 ? 'CPU only' : `${String(gpus)} GPU`}${memory === undefined ? '' : `, ${String(memory)} GiB of memory`}, at most ${minutes} minutes for training and acceptance. `
+    en: `Train ${goal}. ${gpus === 0 ? 'CPU only' : `${String(gpus)} GPU`}${memory === undefined ? '' : `, ${String(memory)} GiB of memory`}, at most ${minutes} minutes for training and acceptance. `
       + `Sends ${rows} rows of ${draft.data.file} and the training code to Eidolon Infra (${destination}).`
       + (decision ? `\nPrioritize ${priorityName} (miss cost ×${cost}). More cases may require review. Compare after training.` : '')
       + (extra ? `\n${facts.train} training, ${facts.dev} review and ${facts.test} reserved examples. ${proposed ? 'Suggested maximum' : 'Maximum'} error rate ${limit}% including sampling uncertainty. No deployment.` : ''),
-    zh: `训练第 ${String(version)} 版：${goal}。${gpus === 0 ? '只用 CPU' : `用 ${String(gpus)} 张显卡`}${memory === undefined ? '' : `、${String(memory)} GB 内存`}，训练加验收最多 ${minutes} 分钟。`
+    zh: `训练目标为 ${goal}。${gpus === 0 ? '只用 CPU' : `用 ${String(gpus)} 张显卡`}${memory === undefined ? '' : `、${String(memory)} GB 内存`}，训练加验收最多 ${minutes} 分钟。`
       + `会把 ${draft.data.file} 里的 ${rows} 条数据和训练代码传到 Eidolon Infra（${destination}）。`
       + (decision ? `\n优先少漏掉 ${priorityName}，漏判代价按 ${cost} 倍计算。可能需要多看一些，实际变化请对比评测结果。` : '')
       + (extra ? `\n${facts.train} 条用于学习，${facts.dev} 条可看错例，另留 ${facts.test} 条验收。${proposed ? '建议' : ''}算上抽样误差后，判错比例不超过 ${limit}%。本次不发布。` : ''),

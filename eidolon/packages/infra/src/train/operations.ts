@@ -10,7 +10,7 @@ import { methodCode, TEXT_ROUTE } from './code.ts'
 import { requireSourceConditions, sourceComparison } from './comparison.ts'
 import { describe } from './context.ts'
 import { TrainingError } from './error.ts'
-import { inspect, monthOf, type Inspection } from './inspect.ts'
+import { inspect, monthOf, saveInspection, type Inspection } from './inspect.ts'
 import { TrainingRecord, type Run } from './record.ts'
 import { reviewSample } from './review-sample.ts'
 import { briefPath, type Follower, type Progress, type Runs } from './runs.ts'
@@ -43,6 +43,19 @@ export function inspectTable(
 ): Inspection {
   const table = readTable(resolve(folder, args.file))
   return inspect(table, args, record)
+}
+
+/**
+ * @param folder - the active workspace.
+ * @param args - authorized file and check settings.
+ * @param record - originating Session.
+ * @returns the original training preview or a source check anchored to the bytes read.
+ */
+export async function checkSource(folder: string, args: Parameters<typeof inspectTable>[1], record: TrainingRecord) {
+  const table = readTable(resolve(folder, args.file))
+  const result = inspect(table, args, record)
+  if (result.on === 'training') return { result }
+  return { result, check: await saveInspection(record, folder, args, table.digest, result) }
 }
 
 interface Difference { field: string; from?: unknown; to?: unknown }

@@ -10,6 +10,7 @@ import { BoardStore, type BoardAccess, type LayoutAccess } from './board.ts'
 import type { ReusableAsset } from '../../shared/assets.ts'
 import { DeliveryHistory, type Delivery } from '../learning.ts'
 import type { TrialDomain } from './schema.ts'
+import type { PlaygroundVersion } from '../../shared/training.ts'
 import type { Entry } from '../record.ts'
 import { PlaygroundStoreError } from './error.ts'
 import { TrainingHistory } from './history.ts'
@@ -20,13 +21,7 @@ interface Version {
   readonly created: string
 }
 
-type Decision = {
-  readonly kind: Entry['kind']
-  readonly taskId?: string
-  readonly runId?: string
-  readonly version?: number
-  readonly status?: 'done' | 'failed' | 'stopped'
-}
+type Decision = Omit<PlaygroundVersion, 'commitId' | 'created'>
 
 /** A detached view of one published Session, oldest training fact first. */
 export interface TrainingSnapshot extends Version {
@@ -52,6 +47,7 @@ function digest(input: unknown): string {
 function describe(fact: Entry): Decision {
   const { kind } = fact
   switch (kind) {
+    case 'observation': return { kind, taskId: fact.check.id, version: fact.check.version }
     case 'plan': return { kind, version: fact.revision }
     case 'brief': return { kind, version: fact.brief.version }
     case 'baseline': return { kind }
@@ -165,12 +161,37 @@ export class PlaygroundStore {
     const history = new TrainingHistory(this.domain, sessionId)
     history.read(row.headCommitId)
     let end = history.entries.length
-    return [...history.commits].map(([commitId, commit]) => {
+    const publications = [...history.commits].map(([commitId, commit]) => {
       const last = history.entries[end - 1]
       if (!last) throw new PlaygroundStoreError('PLAYGROUND_DAMAGED')
       end -= commit.changes.length
-      return { commitId, created: commit.created, ...describe(last) }
+      return { commitId, created: commit.created, last }
     })
+    type Input = { brief: Extract<Entry, { kind: 'brief' }>['brief']; commitId: CommitId; input: CommitId }
+    const briefs = new Map<number, Input>()
+    const runs = new Map<string, Input>()
+    return publications.reverse().map(({ commitId, created, last }) => {
+      const row = { commitId, created, ...describe(last) }
+      if (last.kind === 'brief') {
+        const { brief } = last
+        const origin = brief.sourceRun && runs.get(brief.sourceRun)
+        const keep = origin && origin.brief.version === brief.basedOn
+          && origin.brief.standardVersion === brief.standardVersion
+          && origin.brief.facts.file === brief.facts.file
+          && (['train', 'dev', 'test'] as const).every(part => origin.brief.facts.digests[part] === brief.facts.digests[part])
+        const input = origin && keep ? origin.input : commitId
+        briefs.set(brief.version, { brief, commitId, input })
+        if (input !== commitId && brief.sourceRun) return { ...row, inputCommitId: input, sourceRun: brief.sourceRun }
+      }
+      if (last.kind === 'run') {
+        const source = briefs.get(last.version)
+        if (source) {
+          runs.set(last.id, source)
+          return { ...row, briefCommitId: source.commitId }
+        }
+      }
+      return row
+    }).reverse()
   }
 
   /** @param sessionId - main Session. @param commitId - optional pinned publication.

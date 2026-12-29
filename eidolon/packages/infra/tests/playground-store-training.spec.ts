@@ -72,7 +72,7 @@ async function fixture() {
 }
 
 it('preserves a named run across a second attempt, an edit and a fresh confirmation', async () => {
-  const { jobs, approve, runs, sessionId, open, infra } = await fixture()
+  const { jobs, approve, runs, sessionId, open, infra, store } = await fixture()
   infra.oracle = () => 'unrecognized'
   for (let i = 0; i < 2; i++) {
     await (await approve())()
@@ -93,6 +93,11 @@ it('preserves a named run across a second attempt, an edit and a fresh confirmat
   expect(infra.commands).toHaveLength(2)
   await (await approve(2))()
   expect(await jobs.outcomes[2]).toMatchObject({ status: 'completed' })
+  const history = store.history(sessionId)
+  const [revision, original] = history.filter(row => row.kind === 'brief')
+  expect(revision).toMatchObject({ sourceRun: 'run-1', inputCommitId: original!.commitId })
+  expect(history.filter(row => row.kind === 'run').map(row => row.briefCommitId))
+    .toEqual([revision!.commitId, original!.commitId, original!.commitId])
   const snapshot = (runId: string) => readTrainingView(open(), runs, { sessionId, runId })
   const selected = snapshot('run-3')
   expect(selected).toMatchObject({ record: { basedOn: 1, sourceRun: 'run-1' }, selected: { adjustments: ['instruction'] } })

@@ -40,7 +40,7 @@ button.result {
   text-align: start;
 }
 
-.result .version {
+.result .run {
   font-size: 12px;
   flex-shrink: 0;
   max-width: 35%;

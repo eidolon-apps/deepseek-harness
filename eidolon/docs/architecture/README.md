@@ -34,7 +34,7 @@ The design separates decisions from executions. A plan can contain a single unre
 | Object | Ownership and purpose |
 | --- | --- |
 | Session | DSH stores messages, calls and results. The Session ID identifies the training history |
-| Playground | Tasks, experiments, versions and card positions belong to this Session |
+| Playground | Each Session presents a growing set of decisions and results. Explicit sources connect them. The view ignores old positions, publication order and shared version numbers when determining relationships. |
 | Research proposal | [Plan items](../../packages/infra/src/train/plan.ts) record a question, proposed method, gaps and explicit version references. They cannot enter the approval or dispatch queue. |
 | Artifact | A distinct result created, quoted or manually saved in a session has a stable ID, exact version and origin. It can show a data preview, plan, run progress or comparison. Several messages may point to the same version. |
 | Task | A session can contain several tasks. A brief fixes the goal, available inputs, current approach, data uses, criteria and delivery constraints. Changing the allowed miss rate creates a version. Transcribing the recording calls for a separate task. |
@@ -66,13 +66,15 @@ Saving a proposal creates a [local version](persistence/README.md#proposals). Se
 <a id="decisions"></a>
 ## Choosing the next step
 
-The agent organizes the work around a testable claim. A user can start with data, a regression, a paper or code. The unit of observation, evidence and constraints determine the method. Customer and template names have no role in that decision.
+**Decide from evidence.** Identify the requested deliverable, fixed constraints and authorized actions in chat. Existing information may settle the question. When verification matters, propose plausible explanations, a baseline, the smallest comparison that distinguishes them and a stopping rule. Steps can repeat, branch or be omitted.
 
-1. **Reconstruct the situation.** Use the selected task, past runs and corrections to identify when the input became available, the expected action and unacceptable errors. Check known facts before asking a question that can change the decision. For “stop within 20 milliseconds,” distinguish one inference from the entire delay between the person starting to speak and playback stopping.
-2. **Check assumptions.** Within authorized sources, find the current program, its version, data summaries and groups of self-test failures. When consulting papers or documentation, record the applicable version and any conditions that cannot be reproduced. With only a complete transcript, explain why missing live audio and playback timestamps preclude a latency estimate. Without independent examples, report trial findings only.
-3. **Propose the smallest useful experiment.** Replay the current approach with the same history available at each decision. Compare thresholds first. Let remaining errors determine whether to add acoustic information or train. Record the expected benefit, groups at risk of regression, evidence required and resource limits. If the current approach meets the criteria, a configuration change can be the entire delivery.
-4. **Supply missing code.** Inspect the existing inference program and its inputs and outputs first. When no suitable implementation exists, the agent can write task-specific data conversion, training and inference programs. Use synthetic inputs to check time cutoffs, missing values, output format and failure behavior. List dependencies and changes and pin the code before requesting remote execution. The trainer cannot change the acceptance criteria.
-5. **Change course on evidence.** Keep speakers and conversations separate across splits. Compare false stops, missed interruptions and latency by group on the self-test. Keep the current approach if any group violates a hard limit despite an overall gain. Review a sample of disputed labels before proceeding. When the hypothesis fails, record the evidence against it and the experiment that could distinguish the remaining explanations. Stop when the budget runs out, evidence falls short or the user asks.
+**Separate observations from judgments.** The plugin extracts verifiable summaries, scope and versions from authorized tool results. The agent explains what the evidence supports, what remains uncertain and why to continue, change course, wait or stop. Decisions can cite several earlier versions. A failed attempt, incomparable results or a target already met can end a line of work. Execution claims require receipts. Ordinary discussion and file browsing do not publish artifacts automatically.
+
+**Current implementation.** [Observations](../../packages/infra/src/train/observation.ts) exist independently of a plan. Local checks publish summaries. Remote attempts retain their own receipts. User-supplied measurements stay in the original message. Judgments state their source and limitations and can cite only prior evidence. The side panel follows exact versions in both directions without executing anything. Assess what the evidence supports separately from the value of further study.
+
+**Feedback on ordinary reads and writes.** The [plan tool](../../packages/infra/src/train/work-tools.ts) returns a [review](../../packages/infra/src/train/advice.ts) of the affected decisions, cited designs, observations and attempts. It needs no extra model call. The optional advice operation remains read-only. Verdict, recommendation and justification are separate. A recommendation grants no execution rights. The client resolves original messages using the publication revision, commit and Session occurrence. Layout and later reads cannot change an item's origin.
+
+**Let results change the next move.** If an advantage holds in one condition, state its limits and propose a check that could overturn the explanation. Preserve the baseline if a hard constraint fails. Reconcile an unknown attempt first. A new decision neither starts computation nor inherits approval. DSH owns chat, tool dispatch, approval, logs and compaction. The plugin retrieves exact versions and the interface follows those links read-only.
 
 Estimate scale from the material. Use metadata to estimate bytes, length distribution and effective sample count. Measure memory, throughput and failure rate on an approved small batch. A hundred thousand clips from a handful of calls still yield few independent conversations. Sampling more conversations can improve coverage. Sharding and streaming address resource pressure alone. Report measurements before changing the budget.
 
@@ -121,9 +123,11 @@ Record the teacher version, input sources, generation conditions, human review a
 
 **Context.** Keep method-specific instructions in the owning skill and tool description. Use explicit citations and small, logged tool responses to identify current work. Reading Playground or saving positions never supplies model input. Recheck authoritative records after compaction. Any change to DSH context handling requires separate review and a separate commit. Preserve [request assembly](../../../docs/architecture.md#turn-flow) and the [Session log](../../../docs/architecture.md#session-log).
 
+**What reaches the model.** The [Eidolon plugin](../../packages/infra/src/train/capabilities.ts) registers a conditional system prompt section through Cordis. The [skill](../../packages/infra/skills/eidolon-training/SKILL.md), tool definitions and logged results also affect model input. The client's [message context registry](../../../packages/client/ui-conversation/src/client/conversation/message-context.ts) can append visible text at submission. It leaves the draft alone when no provider contributes. Eidolon uses explicit references and draft previews. [Chat navigation](../../../packages/client/ui-chat/src/client/contract/navigation.ts) and the [workspace indicator](../../../packages/client/ui-conversation/src/client/skeleton/EmptyHero.tsx) only affect the interface. The DSH request builder, agent loop, compaction and Session format remain unchanged.
+
 **Next decision.** The agent infers intent and available inputs from the conversation. The plugin’s [read-only `train_plan` advice](../../packages/infra/src/train/advice.ts) checks those observations against the current Session’s visible plan, selections, open attempts and specialist record. Supply `advise` alone. The tool result logs the versions and recommendation. Ordinary coding needs no such call. Queries, browsing and draft changes create no entries. Saved decisions and received results update their own records. Any deliverable may cite earlier decisions. Dependencies, files and approval are checked separately.
 
-**Decisions and execution inputs.** A proposal may record relative filenames. Its version identifies the choice while the contents remain unverified. Proposals cannot run or pass files to later items. Execution verifies its own manifest. A change to a proposal’s method, model or files requires a `revise` source pinned to the current version. Independent choices get separate ids. Version 4 of `eidolon_playgrounds` reads versions 1 through 3. After the first write, older plugins cannot open the domain. See the [upgrade guide](../../../docs/upgrade-guide/v0.4.0-alpha.1/eidolon-playground/guide.md).
+**Decisions and execution inputs.** A proposal may record relative filenames. Its version identifies the choice while the contents remain unverified. Proposals cannot run or pass files to later items. Execution verifies its own manifest. A change to a proposal’s method, model or files requires a `revise` source pinned to the current version. Independent choices get separate ids. See the [upgrade guide](../../../docs/upgrade-guide/v0.4.0-alpha.1/eidolon-playground/guide.md).
 
 Existing [approval](../../packages/infra/src/train/approval.ts) uses `tools/pre-execute` and `ToolExecution.token` to bind a card to one execution. Training and report submissions recheck their [recipient](../../packages/infra/src/train/identity.ts) and inputs. For teacher, student and evaluation workflows also check base models, data uses, evaluation design and resource limits separately. One approval covers the listed operations. A refusal or a change requires fresh confirmation. Chat messages, replayed results and site connectivity cannot authorize additional runs or deployments.
 
@@ -132,16 +136,18 @@ The Host calls the site client through [`ctx.eidolonInfra.python`](../../package
 <a id="navigation"></a>
 ## Chat and the Playground side pane
 
-[Chat and Playground](../playground/README.md) share a Session. Inspecting a historical version leaves the current version unchanged.
+**Read model.** Build nodes from authorized decisions, observations and published results. Key each by owner, immutable record and, when specified, attempt. Reuse one source across consumers. A revision directly follows its source. For replacement, show the retained parents explicitly cited by the new input and keep the displaced reference for explanation only. Never infer links from chronology, execution order or layout. Comparisons cite each input separately. Collapse retries under the same decision and retain access to the cited attempt. Unknown history stands alone.
+
+**Chat owns changes.** Resolve named sources against visible history. When ambiguous use [ask_user_question](../../../packages/interaction/tool-ask-user/README.md) with alternatives and consequences. An unanswered question blocks the dependent choice. A selection binds a reference, never an execution grant. Validate the snapshot and authority again on publication and dispatch. Keep DSH context assembly, compression, Session events and the agent loop unchanged. P3 belongs to Session B.
 
 **Playground and messages.** [Playground](artifacts/README.md) uses the DSH side pane. The plugin places published results at the matching tools, builds the Playground overview for this Session and checks access. The generic [Chat navigation service](../../../packages/client/ui-chat/src/client/contract/navigation.ts) checks the event and focus in the current Session without reading training records. Missing targets keep the reader in place.
 
 | State | Authority and lifetime | What changes it |
 | --- | --- | --- |
 | Active Session | DSH navigation | Open or create a conversation |
-| Overview contents | Combine created and quoted Artifacts with manually saved proposals and authorized business versions | Add message links for tool results and sent references. Manual saves update local state only. Progress updates refresh the corresponding run view. Save visibility and [manual layout](persistence/README.md#layout) separately |
-| View | Local to the window and connection | Zoom, filter or inspect a version |
-| Reference | Native draft | Explicitly add or remove a selected version |
+| Overview | Authorized research nodes and results | A persisted publication or receipt |
+| View | Local to the window | Zoom, inspect, select or return to a message |
+| Reference | Native draft | Explicitly add a pinned source |
 
 ### From view to tool
 

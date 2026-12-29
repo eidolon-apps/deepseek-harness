@@ -6,16 +6,16 @@ import type { EidolonPlan, EidolonTrainingSnapshot, EidolonTrainingTarget } from
 import type { QuoteSummary } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { artifactMention, proposalMention } from '../shared/artifacts.ts'
 import { currentBinding, showConversation } from './binding.ts'
-import { matchesTarget } from './target.ts'
+import { matchesSelection, matchesTarget } from './target.ts'
 
 type Result = 'added' | 'duplicate' | 'draftBlocked' | 'quoteOnly' | 'finishDiscussion'
 type Selection = {
   address: string
   ownerId: EidolonPlan['ownerId']
-  quoteSummary?: Pick<QuoteSummary, 'body' | 'detail'>
+  quoteSummary?: Pick<QuoteSummary, 'body' | 'detail'> & { label?: string }
 } & (
   | { revision: number; quote?: string }
-  | { target: EidolonTrainingTarget; quote?: string }
+  | { target: EidolonTrainingTarget; attempt?: string; delivery?: true; quote?: string; compare?: { address: string; target: EidolonTrainingTarget; attempt?: string; delivery?: true } }
   | { quote?: string; runId: string; version: number; scoring: string | undefined }
 )
 interface DraftPreview {
@@ -35,7 +35,8 @@ function currentRecord(ctx: Context, selection: Selection): boolean {
   const { status, value } = ctx.resources.source(selection.address).getSnapshot()
   if (status !== 'live' || !value || typeof value !== 'object') return false
   if ('target' in selection) return selection.target.ownerId === selection.ownerId
-    && matchesTarget(selection.target, value as EidolonTrainingSnapshot)
+    && matchesSelection(selection, value as EidolonTrainingSnapshot)
+    && (!selection.compare || currentRecord(ctx, { ...selection.compare, ownerId: selection.ownerId }))
   if ('runId' in selection) {
     if (!('state' in value) || value.state !== 'ready') return false
     const snapshot = value as Extract<EidolonTrainingSnapshot, { state: 'ready' }>
@@ -80,7 +81,7 @@ export function draftFor(
       const prompt = [quote, text].filter(Boolean).join('\n')
       const sourceTitle = quote && selection?.quoteSummary?.body
       const summary = sourceTitle && selection?.quoteSummary
-        ? { ...selection.quoteSummary, label: sourceTitle, title: sourceTitle } : undefined
+        ? { ...selection.quoteSummary, label: selection.quoteSummary.label ?? sourceTitle, title: sourceTitle } : undefined
       if (draft.includes(quote ?? prompt)) return 'duplicate'
       const preview = !!selection || draft !== '' || attachmentIds.length > 0
       const confirm = (): Result => {

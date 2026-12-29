@@ -135,7 +135,8 @@ function artifactToken(commitId: string, resultSeq: number, kind: ArtifactKind):
  */
 export function destinations(tool: string, target: Pick<EidolonTrainingTarget, 'plan' | 'runId' | 'itemId'>, scored: boolean): ArtifactKind[] {
   if (target.plan) return tool === 'train_plan' ? ['plan'] : []
-  if (target.itemId) return tool === 'train_report' ? ['report'] : []
+  if (target.itemId && tool === 'train_plan') return ['plan']
+  if (target.itemId) return tool === 'train_report' || (tool === 'train_inspect' && target.itemId.startsWith('check-')) ? ['report'] : []
   if (target.runId) {
     switch (tool) {
       case 'train_deliver': return ['delivery']

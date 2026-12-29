@@ -36,43 +36,62 @@ The [Product Hunt notes and original image links](../references/monostate/README
 | Images 03 and 10 both show three artifacts while completed preprocessing steps rise from one to two | Update the data card in place. Expand to inspect affected data and rules | Progress preserves focus and version. A confirmed cleaning change supports before and after comparison |
 | [00:33–00:48](https://www.youtube.com/watch?v=3jdZdDx0UWw&t=42s) shows logs, a preview, a job ID and metrics. Image 02 compares curves | Provide separate links for samples, training and development evaluation. Plot reported metrics against observed steps | Keep 100 requested samples distinct from 100 training steps. Retain the last receipt on disconnect and recover without resubmitting |
 | Images 05 and 08 show a confusion matrix and individual cases. [Recomputation](../references/monostate/README.md#comparisons) disagrees with the label | Inspect authorized development cases by error group. Preview a reference before asking | Compute counts, ratios and denominators from the same predictions. Restrict sealed data to authorized aggregates. Preserve filters on return |
-| Image 11 shows 17 artifacts, early curves, zoom, arrangement and overview at delivery | Retain session history. Arrange cards side by side, focus and return to overview | Test 17 mixed cards. Read early results during updates. Reopen with manual placement intact. Dragging never runs work |
+| Image 11 shows 17 results alongside earlier curves and an overview | Keep the selected source in view as results arrive. Allow zooming and keyboard navigation | Check a list of 17 receipts and a long branch. Rebuild links from published sources when reopening |
 | At 00:49–01:10 file transfer and W&B curves appear. Images 04, 06 and 07 separately show invocation, status and run details | Present training completion, reload, business acceptance and service availability separately | Keep the old model despite better curves when required. Only a verified call establishes endpoint availability |
 
 <a id="stages"></a>
 ## Owners and dependencies
 
-Each stage below has an observable exit. These are delivery dependencies. People can begin at any useful artifact.
 
-| Stage | Deliverable | Evidence required |
+**Session A · Product delivery.** These are engineering milestones. No user task has to follow this order. Earlier P0–P2 tests establish recording and execution behavior. Navigation, recovery and permissions are checked again here. Site verification requires a specific unanswered question and separate authorization.
+
+| Stage | Work | Required evidence |
 | --- | --- | --- |
-| P0 · Interaction | One main conversation and one Playground | Compare two existing models in the [offline prototype](../prototype/index.html). Replace or edit data, decline a start and return to the original message |
-| P1 · Research records | Persist proposals, source choices and immutable results for unfamiliar work | With no label column or site call, open a proposal, revise an older input, recover the original and distinguish independent replacement from revision |
-| P2 · Managed execution | Custom Python, reports and specialist training share approval and tracking. Empty Playground opens real material and method selectors | Replay rejection, reconnection, stop, partial results, missing outputs and explicit retries. One submission per approved attempt |
-| P3 · Agent behavior | Preserve user intent and choose a path from available evidence. Show relevant guidance as the draft, references and plan change | [Offline cases](../../evals/vibe/README.md) check decisions, denials and coding isolation. SDK replay checks exact references after compaction. Evaluate blind model choices separately. Commit any DSH context changes separately |
-| P4 · Navigation | Compare [existing libraries](../architecture/artifacts/README.md#canvas) and integrate with the sidebar | Show shared inputs, parallel alternatives, merged comparisons and retry details. Repeated start requests, drafts and attachments stay isolated |
-| P5 · Reliability | Verify permissions, concurrency, upgrade and recovery with offline fixtures | Two windows, delayed status, revocation, checkpoint replay, old records and a new scenario require no special tool |
-| P6 · Site evidence | Only after explicit approval, verify a small representative set of live runs | Reconcile scope, calls, outputs and released resources. Report unsupported paths separately |
+| A1 | Align the charter, architecture, [Playground](../playground/README.md), [prototype](../prototype/index.html) and roadmap | A user can explain a branch without choosing a revision or wiring steps |
+| A2 | Project named nodes and explicit relationships from authorized records | Distinguish replacement, revision, shared input, merge, retry and missing sources after reload |
+| A3 | Resolve sources from chat, including earlier decisions | A read creates no work. Ambiguity leads to a native question. Stale or missing records cannot silently redirect |
+| A4 | Integrate an [existing graph component](../architecture/artifacts/README.md#canvas) | Inspect branches and joins in the sidebar with keyboard, narrow panes and both themes |
+| A5 | Return actions to chat with references | Continue, redo and compare prepare editable drafts. DSH questions and execution approval stay separate |
+| A6 | Include specialized training results | Preserve exact run details and message links. Unsupported history remains inspectable without invented edges |
+| A7 | Offline replay and browser checks | Verify drafts, navigation, refusal, retries, permissions, recovery and ordinary coding with simulated receipts. Record untested cases separately |
 
-The [prototype](../../packages/infra/tests/prototype.spec.ts) covers P0. [SDK replay](../../evals/replay/sessions.mjs) checks P1 source revisions and P2 denial across restart. [Host tests](../../packages/infra/tests/work-plan.spec.ts) replay the launcher, SQLite recovery, unchanged retries and missing files. [Controller tests](../../packages/infra/tests/test_experiment_job.py) re-read synthetic output bytes. [Client tests](../../packages/infra/tests/canvas.client.spec.tsx) check links and partial results. No real deployment, image build, training or GPU release is established by these checks. Autonomous routing and comparison of measured outputs need separate verification.
+**Offline evidence.** [Sidebar tests](../../packages/infra/tests/canvas.client.spec.tsx) cover saved branches, independent receipts, missing sources, historical lookup, retry comparison, revoked access and drafts. [Sent references](../../packages/infra/tests/artifacts.client.spec.tsx) distinguish both comparison inputs. The [native question check](../../evals/replay/questions.mjs) selects, cancels, supplies free text and reads a TypeScript file in the same Session. No site call or plan edit follows these actions. [Scripted sessions](../../evals/replay/sessions.mjs) check recovery and approval denial.
 
-P3 includes [blind SDK runs](../../evals/vibe/blind/README.md) with a real model, synthetic materials and a simulated site. Track first-attempt failures separately from recovered decisions, exact sources and approval scope. Repeated trials and durable evidence for stand-alone inspections remain open. Report autonomous choices separately from scripted replay.
+**Navigation evidence.** Keep an earlier selection across 60 records and a new publication. Follow a cited failure after a successful retry.
 
-### Scope of earlier checks
+**P5 recovery and access.** [Store checks](../../packages/infra/tests/playground-store.spec.ts) cover competing writes, revoked access, a version 4 baseline upgraded by a first measurement, and refusal of the old writer. [Execution checks](../../packages/infra/tests/work-plan.spec.ts) cover late cancellations, duplicate dispatch and reopen. Checkpoint recovery uses the [artifact projection](../../packages/infra/tests/artifacts.spec.ts). Two browser tabs in one isolated Web session selected different branches. Returning to the latest record or reloading one tab preserved the selection in the other. Competing writes use a store test.
 
-A0–A5 identify checks for existing capabilities, including the [selection rules](../capabilities/README.md#discovery) and [reuse permissions](../assets/README.md). Results below apply only to the paths tested.
+**P6 site decision.** Navigation and persistence can be checked locally. No site run is needed for those checks. A future site test must isolate a specific unresolved execution question and record the cost limit and stopping condition.
 
-| Stage and owner | Scope and prerequisites | Evidence to proceed |
-| --- | --- | --- |
-| A0 · Reuse and risks | Probe both paths with native suggestions, preferences, composer, questions and sidebar. Identify [unsupported tool fields](../architecture/README.md#exploration). In parallel test [inline cards](../architecture/artifacts/README.md#chat), [exact return](../architecture/artifacts/README.md#navigation) and [zoom](../architecture/artifacts/README.md#canvas) on traceable results | Prepare replayable scenario-first and method-first cases. Reach original cards after folding and history prepend. A nearby turn or trajectory fails. Isolate missing generic navigation with consumer tests while independent proposal work proceeds |
-| A1 · Proposals and artifacts | After A0 agrees on fields, the host owns discovery, choices, locks, differences and feasibility. Storage owns session proposals, business versions and [layout](../architecture/persistence/README.md#layout). Session integration owns real [event positions and recovery](../architecture/artifacts/README.md#projection) | The same inputs in either order show the same gaps. Reopen a manual save with a version and no invented message. Cold and incremental recovery agree on sent citations. Cancellation and conflicts produce no new commit |
-| A2 · Both entries and a shared proposal | Use A1 reads and previews. Run the streams below in parallel. Integrate one path from a blank session to a reopenable proposal before adding the existing six cards and evidence references | Pass [discovery checks](#paths) and the [case review](#walkthrough). Edit scenario, method and parameter updates independently. Start by chatting without a form, or skip guidance. Browsing, saving and citing start no training |
-| A3 · Session access | Test [cross-session reuse](../assets/README.md), forks, reconnects and revoked access | One Playground per Session. References require read access at send time |
-| A4 · Live C1 and C2 acceptance | After A3 use real chat and Connect identity. Deliver a report first, then compare student methods on the verified review classification task. Check extraction, DPO and other combinations independently | Reconcile [live records](#release) for model input, task version, approval, GPU call and reload. With missing pairs, verify zero DPO submissions. Reconnect to the original job. A declined approval leaves existing artifacts available |
-| A5 · C3 and further coverage | Run comparable trials and new scenario adaptation in parallel. Check sample units and scores for extraction, retrieval or temporal tasks. Stage [additional methods](../capabilities/README.md#methods), batch and service delivery | Keep inputs, counterexamples, reload and regression evidence for each combination. Verify batch retry. With separate authorization check private endpoint invocation, rollback and release. Extend C4 coverage per scenario |
+**Session A browser check.** A DSH Web fixture has six nodes and six edges. At 1330 × 825 and 1030 × 780 in dark mode, check keyboard selection, an editable comparison, adding a branch request, links from named messages, returning to the citation and navigating from a receipt. No browser draft was submitted. Desktop, live infrastructure and model autonomy remain unverified.
+
+**Professional tools.** A second Web Session uses simulated receipts for one shared input, two methods and two assessments. The check covers seven nodes, six links, opening the exact assessment, returning from its details and preserving the draft across a Session switch. [Storage tests](../../packages/infra/tests/playground-store-training.spec.ts) verify the source run and publication identities.
+
+**Session B · General agent behavior.** P3 research on request assembly, goal retention, planning, tool choice, recovery from errors and compaction awaits team review. Compare ordinary coding and unfamiliar research tasks with the same model and tools. Isolate model, plugin, assessment and DSH effects before changing DSH. Use a separate worktree for development. Review and commit context changes separately. See [integration points](../architecture/README.md#integration) and [blind evaluation](../../evals/vibe/blind/README.md).
+
+### P3 research evaluation
+
+| Capability | What to observe |
+| --- | --- |
+| P3.1 Goal and scope | Vary the request on the same inputs. Distinguish discussion, inspection, design, implementation and execution. Stop at the requested deliverable |
+| P3.2 Evidence | Reopen and cite individual observations. Distinguish user statements, agent analysis and measured results. References grant no access |
+| P3.3 Continuity | Preserve exact sources across replacements, edits and compaction. Reviewing an earlier version leaves the comparison unchanged |
+| P3.4 Iteration | Propose the smallest control that distinguishes hypotheses. Vary only the result and check whether the decision changes. Explain when to continue, change course, wait or stop |
+| P3.5 Guidance | Use the current decision, available materials and blockers to suggest a next step. Keep input in chat. Browsing creates no record |
+| P3.6 Blind evaluation | Separate first attempts, recovered outcomes, evidence quality, unauthorized actions and unassessed tasks. Keep prior scores. Reserve independent groups for acceptance |
+
+**Current evidence.** P3.2 supports independent checks, immutable judgments and references to individual attempts. [Offline replay](../../evals/replay/sessions.mjs) covers decisions and recovery after compaction. In [development trials](../../evals/vibe/blind/README.md) the last two builds each passed 3 of 12 strict tasks. Of eight fixed agreements, seven had a unique matching verdict and six a unique matching recommendation. Only one passed the full protocol. P3 remains open.
+
+**Next checks.** P3.1 and P3.4 must distinguish an agreement from a deliverable, bind original evidence and explain why another check could change the decision. P3.6 needs unseen tasks, repeated trials and independent review of scope, reasoning and citations. P3.5 should draw guidance from the open question and verified gaps.
+
+[Earlier blind runs](../../evals/vibe/blind/README.md) used a real model with a simulated site. Review the actual deliverable when the tool sequence differs. A justified stop is a research outcome. Scripted replay establishes only that the given actions work. Review and commit any DSH context changes separately.
+
+## Archive of previous releases
+
+The following historical scenarios through the end of this archive use obsolete labels and controls. They record observed behavior only. Apply [A1–A7](#stages) to the current product.
 
 <a id="text-release"></a>
-## From a comment table to private publication
+### Historical example from a comment table to private publication
 
 On 2026-12-28 a Chrome run used a connected development account and a new workspace containing only `Youtube04-Eminem.csv` from the [UCI YouTube Spam Collection](https://archive.ics.uci.edu/dataset/380/youtube+spam+collection). The operator described the labels and review goal. The agent chose the bundled CPU method and proposed five minutes and a 25% overall error limit. The operator supplied no training code or parameters and used no terminal.
 
@@ -142,7 +161,7 @@ On 2026-12-28 the development plugin ran in local Chrome with DSH Web in Standar
 The earlier split had 11,204 training, 2,448 self-test and 2,348 acceptance rows. The historical independent tests used a separate 1,000 rows. These checks used no new upload, remote training, model retest or deployment. Current availability of historical weights remains unverified.
 
 <a id="observed"></a>
-### A0 through A5 observations
+### Historical A0 through A5 observations
 
 These observations through 2026-12-27 retain the original project, mode and test agent conditions. The retired `projects.mjs` is available in Git history. These records do not qualify the current version.
 
@@ -195,7 +214,7 @@ These observations through 2026-12-27 retain the original project, mode and test
 
 **Remaining checks.** Verify paged history, site changes, permission races and concurrent operation before relying on live results. Batch retries, hosted endpoints and traffic shifts each require separate evidence.
 
-### A2 interactions and A3 integration checks
+### Archived checks for the former A2 and A3
 
 | Path | What to check | Failure |
 | --- | --- | --- |
@@ -209,27 +228,19 @@ These observations through 2026-12-27 retain the original project, mode and test
 <a id="paths"></a>
 ## Acceptance for both entry points
 
-Review interactions and copy in the [offline prototype](../prototype/index.html), then repeat in DSH. Conversation, data, saves and site state are simulated. These release criteria include checks that require a real environment.
+Use [the prototype](../prototype/index.html) for review. Verify integration in DSH with simulated receipts.
 
-| Path | Expected result | Release blocker |
+| Entry | Expected | Block release if |
 | --- | --- | --- |
-| Start with **Choose a plan** or ask for a list of promises. Use **+ → Add data, models or evaluations** for an evaluation from another chat | Choose by scenario or method. Preview before adding and stop after review | Sending automatically, losing text, asking for a workspace twice or requiring an algorithm before discussion |
-| Playground → v4 → Rethink this plan | Discuss reuse or choose a method manually and save a separate plan | Overwriting v4, sending automatically or inheriting approval |
-| Acceptance results → Analyze results | Reference the original version and run. A hypothetical question keeps the verdict intact | Opening a method catalog, changing acceptance or starting training |
-| Explore by scenario → refund promise extraction | Inspect input, output, critical errors and evidence. Compare baselines and learning approaches if a reusable model is wanted | Turning an industry or dataset size into a fixed training recipe |
-| Explore by training method → DPO → refund promise extraction | Identify missing preference pairs for T1 with one demonstration per input. Reverse the selection order and reach the same conclusion. Keep DPO and prepare pairs, or explicitly choose SFT | Silently switching algorithms, training on D7 development data, treating LoRA as a learning objective or assuming a menu item is executable |
-| Specify an unlisted method or bring code | Preserve the request and locks. List inputs, evaluation and site support to verify. Stop at feasibility if desired | Discarding an unknown request or executing code without approval |
+| Name an earlier source | Exact link or question if ambiguous | The latest source silently replaces it |
+| Select a node | Continue, redo or compare in an editable draft | A click sends text, consumes resources or changes the source |
+| Answer a question | Only that choice changes | An answer grants execution or cancellation creates work |
+| Ordinary coding or unfamiliar research | Keep coding tools and allow new proposals | A project switch or preset procedure is required |
 
 <a id="walkthrough"></a>
 ## One conversation from start to finish
 
-The [clickable prototype](../prototype/index.html) illustrates the main interactions in steps 1 through 3 with simulated refund data. Steps 4 and 5 require DSH. At every step check whether the user can identify the version, conclusion and next action.
-
-1. **Start in Chat.** Open development comparison version 1 in the refund review session. This is a [report cited in this session](../playground/README.md). Open the training curve and report independently and inspect them side by side. Across four fields in 250 conversations, correct fields rise from 920 to 960. Ask why v3 stays in use.
-2. **Inspect the error group.** Among 200 unconfirmed refunds, false confirmations rose from one to four against a limit of one. Select case 47. A promise to refund 86 yuan through the original payment method lacks evidence of payment. Inspect the other three cases and return with the filter intact.
-3. **Follow up.** Locate the source message. Preview a citation, add it and undo it. Preserve the original text and attachments. Do not send, train or deploy automatically.
-4. **Send a follow-up.** Have the user confirm the reference, send it and ask for a testable explanation. Reopen the same case and version from the new message. Publish version 2 and reopen the version 1 reference. Return to the citing message in S2 or preview the authorized source in S1. Leave S2 only on an explicit switch.
-5. **Interrupt the flow.** Switch sessions while navigating. Late results must leave the new session in place. Revoke access and retry. Block the invalid reference and retain ordinary draft text. Sealed evaluation offers aggregates only, with no case 47 detail.
+Use [the walkthrough](../prototype/index.html) and repeat in DSH. Start with two models. Replace one input and revise another. Compare the outcomes. Return from chat to a specific source. Reopen after refusal and after success. Check that unrelated drafts survive and only an approved execution can dispatch. Repeat with an unseen request without new product code.
 
 <a id="release"></a>
 ## Release and rollback

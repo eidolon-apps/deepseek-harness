@@ -1,22 +1,22 @@
 /** The right tab follows its main Session. Inspecting a card never changes the draft target. */
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
-  Button, FailureNotice, IconChevronLeftOutlineRegular, IconChevronDownOutlineRegular, IconFolderOpenOutlineRegular, IconLayersOutlineRegular, IconRefreshOutlineRegular, Menu, Tooltip,
+  Button, FailureNotice, IconChevronLeftOutlineRegular, IconFolderOpenOutlineRegular, IconLayersOutlineRegular, IconRefreshOutlineRegular, Tooltip,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { UseResource } from '@deepseek-ai/dsh-client-resources/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
-import type { ArtifactKind, ArtifactOccurrence } from '../shared/artifacts.ts'
-import type { LayoutInput, SavedProposal } from '../shared/board.ts'
+import { artifactReference, type ArtifactKind, type ArtifactOccurrence } from '../shared/artifacts.ts'
 import type { EidolonTrainingTarget, PlaygroundFailure, TrainingHead } from '../shared/training.ts'
 import { artifactAddress, boardAddress, type CanvasActions } from './canvas.ts'
-import { cardKey, collectCards, groupKey, reportCompletion, selectionKey, type Card, type ResultCard } from './canvas-layout.ts'
+import { cardKey, collectCards, reportCompletion, selectionKey, type Card, type ResultCard } from './canvas-layout.ts'
 import { type AssetActions, draftMaterial } from './Assets.tsx'
 import { materialHint } from './guidance.ts'
 import { Evidence, referenceGroups } from './Evidence.tsx'
 import { ExploreMenu } from './Playground.tsx'
-import { IterationAction } from './Iteration.tsx'
-import { SessionCanvas, useCanvasView } from './SessionCanvas.tsx'
+import { Receipt } from './Receipt.tsx'
+import { cardPoint } from './research-graph.ts'
+import { ResearchTrail, type ResearchSelection } from './ResearchTrail.tsx'
 import { CanvasResult } from './CanvasResult.tsx'
 import type { ErrorOrigin } from './feedback.ts'
 import type { PrepareDraft } from './draft.ts'
@@ -34,25 +34,6 @@ type Props = Pick<PropsRuntime<'sidebar.right.pane.tab'>, 'useInput' | 'useSessi
   useResource: UseResource; prepareDraft: PrepareDraft; refresh(address: string): void; refreshTraining(): void
   detail(record: TrainingHead, commit: string, target: EidolonTrainingTarget, review: ErrorOrigin | undefined, close: () => void,
     choose: (target: EidolonTrainingTarget) => void, mode: 'history' | 'source' | 'follow'): ReactNode
-}
-
-function Version({ t, version, versions, openVersion }: Copy & Pick<CanvasActions, 'openVersion'> & {
-  version: SavedProposal; versions: readonly SavedProposal[]
-}) {
-  const [open, show] = useState(false)
-  const items = versions.filter(row => row.proposalId === version.proposalId)
-  const label = t('canvasVersion', { version: version.revision })
-  if (items.length < 2) return <span className={css.version}>{label}</span>
-  return <Menu portal autoFocus compact open={open} onClose={() => { show(false) }}
-    selectedId={version.versionId} items={items.map(row => ({ id: row.versionId, label: t('canvasVersion', { version: row.revision }) }))}
-    onSelect={id => {
-      show(false)
-      const next = items.find(row => row.versionId === id)
-      if (next) openVersion(next.versionId)
-    }}
-    anchor={<Button size="sm" aria-haspopup="menu" aria-expanded={open} onClick={() => { show(!open) }}>
-      {label}<IconChevronDownOutlineRegular size={14} />
-    </Button>} />
 }
 
 /** @param props - state of the read that blocked the view and its read-only retry.
@@ -75,6 +56,8 @@ export function PlaygroundNotice({ t, state, retry, board }: Copy & {
 export function BoardPanel(props: Props) {
   const { t, sessionId, useResource, children } = props
   const [browse, show] = useState(false)
+  const [selection, select] = useState<ResearchSelection>()
+  const [first, compare] = useState<ResearchSelection>()
   const resource = useResource<'eidolon-playgrounds'>(stateAddress(sessionId))
   if (resource.status !== 'live' || resource.value?.state !== 'ready') {
     if (resource.status === 'loading') return <div role="status" className={css.empty}>{t('loading')}</div>
@@ -86,7 +69,7 @@ export function BoardPanel(props: Props) {
         <Button size="sm" icon={<IconChevronLeftOutlineRegular size={16} />} onClick={() => { show(false) }}>{t('canvasBack')}</Button>
       </div>
       <div className={css.detail}>{children}</div>
-    </> : <Board {...props} canTrain={resource.value.canTrain} head={resource.value.head} browse={() => { show(true) }} />}
+    </> : <Board {...props} selection={selection} select={select} first={first} compare={compare} canTrain={resource.value.canTrain} head={resource.value.head} browse={() => { show(true) }} />}
   </div>
 }
 
@@ -147,14 +130,19 @@ function Starters({ t, prepareDraft, chooseAsset, beginExploration, useInput, us
   </>
 }
 
-function Board(props: Props & { canTrain: boolean; head: TrainingHead; browse(): void }) {
-  const view = useCanvasView()
-  const { sessionId, useResource, request, head, browse, t, prepareDraft, beginExploration, openVersion } = props
+function Board(props: Props & {
+  canTrain: boolean; head: TrainingHead; browse(): void
+  first: ResearchSelection | undefined; compare(selection?: ResearchSelection): void
+  selection: ResearchSelection | undefined; select(selection?: ResearchSelection): void
+}) {
+  const { sessionId, useResource, request, head, browse, t, prepareDraft, beginExploration } = props
+  const [records, showRecords] = useState(false)
+  const [location, locate] = useState<string>()
+  const [follow, resume] = useState(false)
   const [depth, earlier] = useState(1)
   const [showSource, original] = useState(false)
-  const [editing, edit] = useState<SavedProposal['versionId']>()
-  const [opened, read] = useState<{ id: string; originId?: string; target: EidolonTrainingTarget; stamp: number | undefined } | null>()
-  const [warning, warn] = useState<'canvasRevealError' | 'canvasConflict' | 'canvasUnconfirmed'>()
+  const [opened, read] = useState<{ id: string; target: EidolonTrainingTarget; stamp: number | undefined } | null>()
+  const [warning, warn] = useState<'canvasRevealError'>()
   const controller = useRef<AbortController | undefined>(undefined)
   useEffect(() => {
     const scope = new AbortController()
@@ -168,14 +156,30 @@ function Board(props: Props & { canTrain: boolean; head: TrainingHead; browse():
   const groups = referenceGroups(board?.references)
   const count = (board?.archive?.length ?? 0) + groups.length
   const wanted = request && 'occurrence' in request ? request.occurrence : undefined
+  const link = request && 'research' in request ? request.research : undefined
+  const token = link && 'token' in link ? link : undefined
   const initialRow = opened === undefined && request && 'error' in request && request.error
   const stamp = initialRow ? wanted?.citation?.messageSeq : board?.artifactSeq
-  const index = (seq?: number) => artifactAddress(sessionId, depth, wanted?.citation?.messageSeq ?? wanted?.resultSeq, seq)
+  const index = (seq?: number) => artifactAddress(sessionId, depth, token?.resultSeq ?? wanted?.citation?.messageSeq ?? wanted?.resultSeq, seq)
   const address = index(opened ? opened.stamp : stamp)
   const source = useResource<'eidolon-artifacts'>(address)
   const listing = source.status === 'live' && source.value?.state === 'ready' ? source.value : undefined
-  const { cards, focus } = collectCards(board?.versions ?? [], head, listing?.occurrences ?? [], request, editing)
-  const displayEvidence = count > 0 && (readingEvidence || !cards.length)
+  const { cards, focus } = useMemo(() => {
+    const occurrences = listing?.occurrences ?? []
+    const entry = token && request && 'research' in request && token.resultSeq < request.citation.turnSeq
+      && occurrences.find(row => !row.citation && row.resultSeq === token.resultSeq && row.kinds.includes(token.kind)
+        && artifactReference(row, token.kind) === token.token)
+    return collectCards(board?.versions ?? [], head, occurrences, entry && token
+      ? { sessionId, occurrence: entry, kind: token.kind } : request)
+  }, [board?.versions, head, listing?.occurrences, request, sessionId, token])
+  const displayEvidence = count > 0 && (readingEvidence || (!cards.length && !head.revision && !request))
+  const destination = location ?? (follow ? undefined : focus)
+  const pinned = cards.find(card => cardKey(card.address) === destination)
+  const selected = props.selection?.key ?? (pinned && cardPoint(pinned))
+  const choose = (card: Card) => {
+    locate(cardKey(card.address))
+    props.select(card.address.kind === 'plan' && !card.address.itemId ? undefined : { key: cardPoint(card) })
+  }
   const requestedRow = request && 'occurrence' in request && (request.kind === 'evaluation' || request.kind === 'run') && request.occurrence.citation
     ? request.error : undefined
   const cited = requestedRow && focus && cards.find(card => cardKey(card.address) === focus)
@@ -183,7 +187,6 @@ function Board(props: Props & { canTrain: boolean; head: TrainingHead; browse():
     ? { id: cardKey(cited.address), target: { ...cited.occurrence.target, focus: 'evaluation' as const }, stamp } : undefined
   const reading = opened === undefined ? fromChat : opened
   const current = reading && cards.find(card => cardKey(card.address) === reading.id)
-  const origin = opened?.originId && cards.find(card => cardKey(card.address) === opened.originId)
   const sameRun = current?.type === 'result' && reading?.target.runId === current.address.runId
     && reading?.target.version === current.address.version
   const internal = sameRun && current.address.kind === 'evaluation' && !current.independent
@@ -192,22 +195,13 @@ function Board(props: Props & { canTrain: boolean; head: TrainingHead; browse():
     ? current : undefined
   const peer = assessment && assessmentPeer(assessment, cards)
   const openAssessment = (card: ResultCard, stamp: number | undefined) => {
+    choose(card)
     read({ id: cardKey(card.address), target: detailTarget(card.occurrence, 'evaluation'), stamp })
   }
   const openStep = (card: ResultCard, requested?: 'evaluation' | 'models') => {
     const target = detailTarget(card.occurrence, card.address.kind, requested)
     const id = cardKey(card.address)
-    // Brief and data snapshots predate execution. Only an unambiguous run can supply this version’s progress.
-    if ((!listing?.more || target.runId) && !card.historical && !card.occurrence.citation && (card.address.kind === 'brief' || card.address.kind === 'data')) {
-      const runs = cards.filter((row): row is ResultCard => row.type === 'result' && row.address.kind === 'run'
-        && row.address.ownerId === target.ownerId && row.address.version === target.version
-        && !row.historical && !row.occurrence.citation && !!row.address.runId && (!target.runId || row.address.runId === target.runId))
-      const [run] = runs
-      if (runs.length === 1 && run) {
-        read({ id: cardKey(run.address), originId: id, target: detailTarget(run.occurrence, card.address.kind, requested), stamp })
-        return
-      }
-    }
+    choose(card)
     read({ id, target, stamp })
   }
   const chooseRun = (target: EidolonTrainingTarget) => {
@@ -223,14 +217,11 @@ function Board(props: Props & { canTrain: boolean; head: TrainingHead; browse():
       return
     }
     original(false)
-    const expanded = new Set(view.collapsed)
-    expanded.delete(groupKey(next))
-    view.fold(expanded)
-    view.select(selectionKey(next))
+    choose(next)
     read({ id: cardKey(next.address), target, stamp: reading.stamp })
   }
   const mode = sameRun && !reading?.target.plan && !reading?.target.itemId ? 'source' : 'history'
-  const close = () => { view.focusOnEntry.current = true; read(null); original(false) }
+  const close = () => { read(null); original(false) }
   const record = (card: ResultCard, render: (completion?: string) => ReactNode) => {
     if (card.address.kind !== 'report' || card.historical) return render()
     return <ReportRecord card={card} sessionId={sessionId} useResource={useResource} render={render} />
@@ -240,14 +231,6 @@ function Board(props: Props & { canTrain: boolean; head: TrainingHead; browse():
     if (board && !listing && (source.status === 'failed' || source.status === 'live')) return props.refreshBoard(address)
     props.refreshBoard()
     props.refreshTraining()
-  }
-  const change = async (changes: LayoutInput['changes']) => {
-    const signal = controller.current?.signal
-    if (!board?.layout || !signal || signal.aborted) return false
-    const outcome = await props.saveLayout({ sessionId, revision: board.layout.revision, changes }, signal)
-    if (signal.aborted) return false
-    warn(outcome.state === 'ready' ? undefined : outcome.state === 'conflict' ? 'canvasConflict' : 'canvasUnconfirmed')
-    return outcome.state === 'ready'
   }
   const reveal = async (card: Extract<Card, { type: 'proposal' }> | {
     type: 'result'; occurrence: ArtifactOccurrence; address: { kind: ArtifactKind }
@@ -276,7 +259,7 @@ function Board(props: Props & { canTrain: boolean; head: TrainingHead; browse():
       {completion && <Button size="sm" onClick={() => { original(!showSource) }}>
         {t(showSource ? 'canvasFinished' : 'canvasOriginal')}
       </Button>}
-      {(sameRun || !reading.target.runId) && <Button size="sm" onClick={() => { void reveal(origin && origin.type === 'result' ? origin : current) }}>{t('canvasReveal')}</Button>}
+      {(sameRun || !reading.target.runId) && <Button size="sm" onClick={() => { void reveal(current) }}>{t('canvasReveal')}</Button>}
     </div>
     {warning && <FailureNotice message={t(warning)} />}
     <div key={reading.id} className={css.detail}>
@@ -296,45 +279,61 @@ function Board(props: Props & { canTrain: boolean; head: TrainingHead; browse():
     {props.canTrain && (cards.length > 0 || head.revision > 0 || count > 0) && <Tooltip label={t('reuseDescription')} side="top" portal>
       <Button size="sm" icon={<IconLayersOutlineRegular size={15} />} onClick={props.chooseAsset}>{t('reuse')}</Button>
     </Tooltip>}
-    {count > 0 && cards.length > 0 && <Button size="sm" variant="outline" onClick={() => { setReadingEvidence(!readingEvidence) }}>
+    {count > 0 && (cards.length > 0 || head.revision > 0) && <Button size="sm" variant="outline" onClick={() => { setReadingEvidence(!readingEvidence) }}>
       {displayEvidence ? t('canvasBack') : t('evidenceCount', { count })}
     </Button>}
     {listing?.more && <Button size="sm" onClick={() => { earlier(depth + 1) }}>{t('canvasOlder')}</Button>}
   </div>
   const refreshButton = <Button size="sm" icon={<IconRefreshOutlineRegular size={15} />} aria-label={t('canvasRefresh')} onClick={refresh} />
+  const receipt = (card: Card, list = false) => <Receipt key={selectionKey(card)} t={t} card={card}
+    selected={cardPoint(card) === selected}
+    {...list && { locate: () => { choose(card); showRecords(false) } }}
+    render={(title, deliveryHeader) => card.type === 'proposal' ? <div className={css.content}>
+      <ProposalControls t={t} version={card.version} versions={board?.versions ?? []} prepareDraft={prepareDraft}
+        beginExploration={beginExploration} onEdit={() => choose(card)} />
+      {(card.version.citation || (request && 'versionId' in request && request.versionId === card.version.versionId && request.citation))
+        && <Button size="sm" onClick={() => { void reveal(card) }}>{t('canvasReveal')}</Button>}
+    </div> : record(card, completion => <CanvasResult key={cardKey(card.address)} completion={completion}
+      compactPlan={!request && !card.historical && !card.occurrence.citation}
+      t={t} card={card} title={title} sessionId={sessionId} directory={props.directory} deliveryHeader={deliveryHeader}
+      useResource={useResource} refresh={props.refresh} prepareDraft={prepareDraft}
+      reveal={part => { void reveal(card, part) }} detail={requested => { openStep(card, requested) }} />)} />
   return <>
     {warning && <FailureNotice message={t(warning)} onRetry={refresh} retryLabel={t('retry')} />}
     {!loading && (!board || !listing) && <PlaygroundNotice board t={t} retry={refresh}
       state={!board ? status === 'live' ? value?.state : undefined : source.status === 'live' ? source.value?.state : undefined} />}
-    {board && listing && ((request && (evidence ? !count : !focus)) || (reading && !current)) && <FailureNotice message={t('canvasMissing')} />}
-    {board?.layout === null && <FailureNotice message={t('canvasLayout')} />}
+    {board && listing && ((evidence && !count) || (reading && !current)) && <FailureNotice message={t('canvasMissing')} />}
     {displayEvidence && board ? <div className={css.detail}><Evidence {...props} groups={groups} board={board} target={evidence} /></div>
-      : cards.length && board ? <SessionCanvas t={t} tools={<>{tools}{refreshButton}</>} cards={cards} focus={focus} layout={board.layout} change={change} view={view}
-      planAction={card => <IterationAction key={cardKey(card.address)} whole t={t} card={card} useResource={useResource} sessionId={sessionId}
-        directory={props.directory} prepareDraft={prepareDraft} beginExploration={beginExploration} />}
-      version={card => card.type === 'result' ? <span className={css.version} title={card.address.runId}>
-        {t(card.historical && card.address.kind !== 'run' ? 'canvasHistory' : 'canvasVersion', { version: card.address.version })}
-      </span>
-        : <Version t={t} version={card.version} versions={board.versions} openVersion={openVersion} />}
-      body={(card, title, overview, deliveryHeader) => card.type === 'proposal' ? <div className={css.content}>
-        <ProposalControls t={t} version={card.version} versions={board.versions} prepareDraft={prepareDraft} beginExploration={beginExploration}
-          onEdit={edit} />
-        {(card.version.citation || (request && 'versionId' in request && request.versionId === card.version.versionId && request.citation))
-          && <Button size="sm" onClick={() => { void reveal(card) }}>{t('canvasReveal')}</Button>}
-      </div> : record(card, completion => <CanvasResult key={cardKey(card.address)} completion={completion} overview={overview}
-        t={t} card={card} title={title} sessionId={sessionId} directory={props.directory} deliveryHeader={deliveryHeader}
-        useResource={useResource} refresh={props.refresh} prepareDraft={prepareDraft}
-        reveal={part => { void reveal(card, part) }} detail={requested => { openStep(card, requested) }} />)} />
+      : board && listing && (cards.length || head.revision || request || listing.more) ? <>
+          <div className={css.detail}>
+            {records ? <section className={css.receipts} aria-label={t('inspectRecords')}>
+              {cards.map(card => receipt(card, true))}
+            </section> : <ResearchTrail selected={props.selection} select={props.select} first={props.first} compare={props.compare}
+              occurrences={listing.occurrences} cards={cards} pinned={pinned}
+              requested={!!location || (!follow && !!request && !evidence)}
+              resume={() => { resume(true); locate(undefined); props.select() }}
+              linked={!follow && !location && link && 'key' in link ? link : undefined}
+              back={request && 'research' in request && !follow && !location ? () => {
+                const signal = controller.current?.signal
+                if (signal) void props.revealCitation(request.citation, signal).then(result => {
+                  if (!signal.aborted && result !== 'cancelled') warn(result === 'landed' ? undefined : 'canvasRevealError')
+                })
+              } : undefined}
+              receipt={receipt} fallback={props.children}
+              reveal={(occurrence, kind) => { void reveal({ type: 'result', occurrence, address: { kind } }) }}
+              t={t} head={head} sessionId={sessionId} directory={props.directory} useResource={useResource} prepareDraft={prepareDraft} />}
+          </div>
+          <div className={css.tools}>{tools}
+            {!!cards.length && <Button size="sm" onClick={() => showRecords(!records)}>{t(records ? 'returnGraph' : 'inspectRecords')}</Button>}
+            {refreshButton}
+          </div>
+        </>
       : loading ? <div role="status" className={css.empty}>{t('loading')}</div>
-      : !board || !listing ? null
-      : head.revision > 0 && !request && !listing.more ? <div className={css.detail}>
-        <p role="status" className={css.metadata}>{t('recordWithoutMessage')}</p>
-        {props.children}
-      </div> : <div className={css.detail}>
+      : !board || !listing ? null : <div className={css.detail}>
         <div className={css.empty}>
           {props.canTrain ? <Starters {...props} /> : <span>{t('unavailablePreset')}</span>}
         </div>
       </div>}
-    {(displayEvidence || (!cards.length && head.revision > 0)) && board && listing && <div className={css.tools}>{tools}{refreshButton}</div>}
+    {displayEvidence && board && listing && <div className={css.tools}>{tools}{refreshButton}</div>}
   </>
 }

@@ -28,7 +28,12 @@ export type TrainingState = PlaygroundFailure | {
 
 /** Published content decision, independent of revisions used for concurrency control. */
 export interface PlaygroundVersion {
-  readonly kind: 'plan' | 'brief' | 'baseline' | 'standard' | 'report' | 'run' | 'submitted' | 'end' | 'report-end' | 'review' | 'evaluation' | 'delivery'
+  /** Published brief used by this run, verified against the stored task. */
+  readonly briefCommitId?: string
+  /** Earliest explicitly reused input with matching file and split digests. */
+  readonly inputCommitId?: string
+  readonly sourceRun?: string
+  readonly kind: 'plan' | 'observation' | 'brief' | 'baseline' | 'standard' | 'report' | 'run' | 'submitted' | 'end' | 'report-end' | 'review' | 'evaluation' | 'delivery'
   readonly taskId?: string
   readonly runId?: string
   readonly version?: number
@@ -68,6 +73,8 @@ export interface EidolonWorkReport {
 export interface EidolonPlanSource {
   readonly id: EidolonWorkId
   readonly version: number
+  /** A terminal receipt within that version. A reference without this field identifies the design alone. */
+  readonly run?: string | undefined
   readonly relation: 'use' | 'replace' | 'revise' | 'compare'
   readonly role: string
 }
@@ -101,6 +108,15 @@ export interface EidolonWorkItem {
   readonly unit?: string
   readonly criteria?: string
   readonly sources?: readonly EidolonPlanSource[]
+  /** An interpretation of pinned evidence. The proposed next action never grants execution rights. */
+  readonly decision?: {
+    /** Evidence for the stated claim, separate from the value of another study. */
+    readonly verdict?: 'supported' | 'refuted' | 'unresolved' | undefined
+    readonly conclusion: string
+    readonly uncertainty: string
+    readonly action: 'continue' | 'revise' | 'wait' | 'stop'
+    readonly next?: string | undefined
+  }
   readonly why?: string
   readonly method?: string
   readonly model?: string
@@ -121,12 +137,25 @@ export interface EidolonWorkItem {
   readonly report?: EidolonWorkReport
 }
 
+/** An authorized tool's measurements, independent of any decision or execution. */
+export interface ResearchObservation {
+  readonly id: EidolonWorkId
+  readonly version: number
+  readonly title: string
+  readonly digest: string
+  readonly measurements: readonly { readonly name: string; readonly value: number }[]
+}
+
 /** Current items in proposal order, then past versions and reports newest first. */
 export interface EidolonPlan {
   readonly ownerId: SessionId
   readonly revision: number
   readonly goal: string
   readonly items: readonly EidolonWorkItem[]
+  /** Plan publication that introduced each version. A later read or retry cannot change it. */
+  readonly origins?: readonly { id: EidolonWorkId; version: number; revision: number }[]
+  /** Independent of the plan revision, newest first. Revision zero has only source checks. */
+  readonly observations?: readonly ResearchObservation[]
   /** Items introduced or revised together in this publication. Omitted for older snapshots. */
   readonly changedIds?: readonly EidolonWorkId[]
 }

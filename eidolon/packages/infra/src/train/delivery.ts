@@ -136,9 +136,9 @@ async function scope(ctx: Context, infra: Infra, settings: Settings, receiver: T
   }
   const target = destinationLabel(identity)
   const title = actions[action]
-  const label = [target, run.id, 'v' + run.version, weights.slice(0, 12), name].join(' · ')
+  const label = [target, run.id, weights.slice(0, 12), name].join(' · ')
   const gate = critical && [critical.baseline, critical.candidate].join(' → ') + ' / ' + critical.eligible
-  const text = { en: title.en + '?\n' + label, zh: title.zh + '？\n第 ' + run.version + ' 版 · ' + run.id + ' · ' + target
+  const text = { en: title.en + '?\n' + label, zh: title.zh + '？\n' + run.id + ' · ' + target + ' · ' + weights.slice(0, 12)
     + (action === 'stop' || action === 'invoke' ? '\n' + name : '') }
   if (action === 'deploy' && ctx.get('webServer')) {
     text.zh += '\n提供登录后可用的试用页。只有你另行创建邀请，持链接的人才能在限次内试用，调用会消耗工作区资源。'
@@ -155,7 +155,7 @@ async function scope(ctx: Context, infra: Infra, settings: Settings, receiver: T
     }
   } else if (action !== 'stop') {
     text.en += '\nSend ' + inputs.length + ' inputs to Infra. One GPU for up to ' + run.minutes + ' min per call. Inputs and predictions enter Chat. Critical errors ' + gate + '.'
-    text.zh += '\n向 Infra 发送 ' + inputs.length + ' 条输入。每次用 1 张显卡，最多 ' + run.minutes + ' 分钟。输入和预测写入对话。上次独立复测的关键误判（原方案 → 本版）' + gate + '。'
+    text.zh += '\n向 Infra 发送 ' + inputs.length + ' 条输入。每次用 1 张显卡，最多 ' + run.minutes + ' 分钟。输入和预测写入对话。上次独立复测的关键误判（原方案 → 当前模型）' + gate + '。'
   }
   if (selection) {
     const goal = approvalQuote(selection.model.title)

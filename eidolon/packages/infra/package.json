@@ -43,6 +43,7 @@
     "locale/*.json",
     "docs",
     "lib/*.js",
+    "lib/client-notices.txt",
     "lib/*.d.ts",
     "lib/train",
     "lib/shared",
@@ -114,6 +115,7 @@
     "@deepseek-ai/dsh-workspace": "0.4.0-alpha.1"
   },
   "devDependencies": {
+    "@dagrejs/dagre": "2.0.4",
     "@deepseek-ai/cordis": "4.2.2-alpha.3",
     "@deepseek-ai/cordis-plugin-include": "1.2.2-alpha.3",
     "@deepseek-ai/cordis-plugin-loader": "1.2.2-alpha.3",
@@ -166,6 +168,7 @@
     "@types/node": "^24.0.0",
     "@types/react": "~19.3.2",
     "@types/react-dom": "~19.3.0",
+    "@xyflow/react": "12.10.0",
     "esbuild": "0.28.2",
     "immer": "^10.1.1",
     "jsdom": "29.1.1",

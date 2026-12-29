@@ -110,7 +110,7 @@ function decisionFor(record: TrainingRecord, exec: ToolExecution) {
   const preview = rows.map(exampleText)
   const source = teacher.inputSource ? ' · ' + quote(teacher.inputSource) : ''
   const student = brief.draft.method ? ' → ' + quote(brief.draft.method.summary) : ''
-  const description = `${quote(teacher.model.replace(/@([0-9a-f]{8})[0-9a-f]{32,56}$/u, '@$1'))}${student}${source} · v${String(brief.version)}`
+  const description = `${quote(teacher.model.replace(/@([0-9a-f]{8})[0-9a-f]{32,56}$/u, '@$1'))}${student}${source}`
   const summary = comparison
     ? {
       en: `${comparison.disagreements} disagreements on ${comparison.compared} paired rows. Sample of ${coverage.sampleSize} rows includes ${sampledDisagreements} disagreements.`,

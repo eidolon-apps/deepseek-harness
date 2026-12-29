@@ -5,10 +5,11 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterAll, afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { SessionId, SessionSeq } from '@deepseek-ai/dsh-session/types'
 import { artifactReference, firstPublication, type ArtifactOccurrence } from '../src/shared/artifacts.ts'
-import type { BoardLayout, LayoutInput, SavedProposal } from '../src/shared/board.ts'
+import type { BoardLayout, SavedProposal } from '../src/shared/board.ts'
 import type { EidolonTrainingRunDetail, EidolonTrainingSnapshot, EidolonWorkId, TrainingHead, PlaygroundVersion } from '../src/shared/training.ts'
 import type { LearningSummary } from '../src/shared/learning.ts'
-import { arrange, cardKey, collectCards, overviewColumns, reportCompletion, tile } from '../src/client/canvas-layout.ts'
+import { researchGraph } from '../src/client/research-graph.ts'
+import { cardKey, collectCards, reportCompletion, researchOrigin, selectionKey } from '../src/client/canvas-layout.ts'
 import { artifactAddress } from '../src/client/canvas.ts'
 import type { PrepareDraft } from '../src/client/draft.ts'
 import { historyAddress } from '../src/client/training-state.ts'
@@ -60,6 +61,88 @@ const launch: PlaygroundVersion = {
 }
 const receipt: PlaygroundVersion = { ...launch, kind: 'report-end', status: 'done', commitId: occurrence(47, []).commitId }
 
+it('projects shared inputs, replacements, revisions and a join without wiring ordering or missing evidence', () => {
+  const node = (id: string, version = 1) => ({
+    id: id as EidolonWorkId, version, title: id, question: 'How?', files: [], missing: [], dependsOn: [],
+    deliverable: 'proposal', status: 'proposed', selected: false,
+  } as const)
+  const design = node('design')
+  const first = { ...node('first'), sources: [{ ...design, relation: 'use', role: 'design' }] } as const
+  const second = { ...node('second'), sources: [
+    { ...design, relation: 'use', role: 'design' }, { ...first, relation: 'replace', role: 'discarded' },
+  ] } as const
+  const correction = { ...node('first', 2), sources: [{ ...first, relation: 'revise', role: 'original' }] } as const
+  const join = { ...node('join'), sources: [
+    { ...second, relation: 'compare', role: 'control' }, { ...correction, relation: 'compare', role: 'candidate' },
+    { ...node('missing'), relation: 'use', role: 'unknown' },
+  ] } as const
+  const { points, edges } = researchGraph({ ownerId: sessionId, goal: 'Check', revision: 4, items: [
+    join, correction, design, first, second, node('separate'),
+  ] }, [])
+  expect(points.size).toBe(6)
+  expect(edges.map(row => [row.source, row.target])).toEqual([
+    ['second@1', 'join@1'], ['first@2', 'join@1'], ['first@1', 'first@2'], ['design@1', 'first@1'], ['design@1', 'second@1'],
+  ])
+})
+
+it('connects assessments to the exact run and leaves unmatched receipts independent', () => {
+  const other = { ...occurrence(54, ['evaluation']), target: { ...target, runId: 'another' } }
+  const { cards } = collectCards([], record, [done, start, test, other])
+  const { points, edges } = researchGraph(undefined, cards)
+  expect(points.size).toBe(4)
+  expect(edges).toHaveLength(2)
+  for (const { source, target } of edges) {
+    expect(points.get(source)).toMatchObject({ card: { address: { kind: 'run', runId: 'run-1' } } })
+    expect(points.get(target)).toMatchObject({ card: { address: { kind: 'evaluation', runId: 'run-1' } } })
+  }
+})
+
+it('shares a verified input across two methods and retains both message destinations', () => {
+  const a = { ...occurrence(4, ['brief', 'data']), target: { ownerId: sessionId, version: 1 } }
+  const b = { ...occurrence(17, ['brief', 'data']), target: { ownerId: sessionId, version: 2 } }
+  const later = { ...occurrence(29, ['run', 'evaluation']), target: { ...target, version: 2, runId: 'run-2' } }
+  const { cards } = collectCards([], record, [later, b, done, a])
+  const created = '2026-10-01T00:00:00Z'
+  const versions: PlaygroundVersion[] = [
+    { created, kind: 'brief', version: 1, commitId: a.commitId },
+    { created, kind: 'run', version: 1, runId: 'run-1', commitId: start.commitId, briefCommitId: a.commitId },
+    { created, kind: 'brief', version: 2, commitId: b.commitId, inputCommitId: a.commitId, sourceRun: 'run-1' },
+    { created, kind: 'run', version: 2, runId: 'run-2', commitId: later.commitId, briefCommitId: b.commitId },
+  ]
+  const graph = researchGraph(undefined, cards, { state: 'ready', versions })
+  const data = cards.filter(card => card.address.kind === 'data').map(card => 'result/' + selectionKey(card))
+  expect(data).toHaveLength(2)
+  expect(graph.points.size).toBe(7)
+  expect(graph.edges).toHaveLength(6)
+  expect(graph.edges.filter(row => row.source === data[1])).toHaveLength(2)
+  expect(graph.resolve(data[0]!)).toMatchObject({ key: data[1], card: { occurrence: b } })
+  expect(graph.resolve(data[1]!)).toMatchObject({ key: data[1], card: { occurrence: a } })
+  const partial = researchGraph(undefined, cards, { state: 'ready', versions: versions.slice(1) })
+  expect(partial.points.size).toBe(8)
+  expect(partial.edges).toHaveLength(4)
+  expect(researchGraph(undefined, cards, { state: 'forbidden' }).edges).toHaveLength(2)
+})
+
+it('locates the publication of an item version independently of reads and the current plan revision', () => {
+  const item = { id: reportItem, version: 2, title: 'Question', question: 'How?', files: [], missing: [], dependsOn: [],
+    deliverable: 'proposal', status: 'proposed', selected: false } as const
+  const plan = { ownerId: record.ownerId, revision: 8, goal: 'Review', items: [item], origins: [{ id: reportItem, version: 2, revision: 4 }] }
+  const origin = { ...occurrence(30, ['plan']), target: { ownerId: record.ownerId, version: 4, plan: true } } as const
+  const read = { ...origin, ...occurrence(38, ['plan']), target: origin.target }
+  const entry = { kind: 'plan', version: 4, commitId: origin.commitId, created: launch.created } as const
+  const history = { state: 'ready', versions: [entry] } as const
+  expect(researchOrigin(plan, item, history, [read, origin])).toBe(origin)
+  expect(researchOrigin(plan, item, history, [read])).toBeUndefined()
+  const attempt = { ...read, kinds: ['report'], target: { ownerId: record.ownerId, version: 2, itemId: reportItem } } as const
+  const ending = { ...entry, kind: 'report-end', commitId: attempt.commitId, taskId: reportItem, runId: 'first', version: 2 } as const
+  const withResult = { ...history, versions: [ending, entry] }
+  expect(researchOrigin(plan, item, withResult, [origin, attempt], 'first')).toBe(attempt)
+  expect(researchOrigin(plan, item, withResult, [origin, attempt], 'other')).toBeUndefined()
+  expect(researchOrigin(plan, item, undefined, [origin])).toBeUndefined()
+  expect(researchOrigin(plan, { ...item, version: 1 }, history, [origin])).toBeUndefined()
+  expect(researchOrigin(plan, item, { ...history, versions: [entry, entry] }, [origin])).toBeUndefined()
+})
+
 it('only follows a unique report ending after the originating message with the matching task, version and run', () => {
   const [card] = collectCards([], record, [submittedReport]).cards
   if (card?.type !== 'result') throw new Error('Missing report')
@@ -107,70 +190,35 @@ it('keeps both assessment addresses when the first completed status follows veri
   expect(verified.cards.find(card => cardKey(card.address) === verified.focus)).toMatchObject({
     independent: true, occurrence: test, address: { assessment: 'independent' },
   })
-  const address = { ...target, kind: 'evaluation' as const, commitId: test.commitId, assessment: 'independent' as const }
-  const placement = { x: 10, y: 20, width: 318, height: 252, hidden: false }
-  const old = { revision: 1, items: [{ address, placement }] }
-  const positions = arrange(internal.cards, old, 2)
-  expect(positions.find(row => row.id === verified.focus)).toMatchObject({ address, previous: placement })
-  expect(positions.find(row => row.id === internal.focus)?.previous).toBeNull()
-  const later = { ...old, items: [...old.items, { address: { ...address, assessment: 'internal' as const }, placement: { ...placement, x: 380 } }] }
-  expect(arrange(internal.cards, later, 2).map(row => row.previous?.x)).toEqual([undefined, 380, 10])
-  expect(arrange(collectCards([], record, [checked]).cards, old, 2)[1]?.previous).toBeNull()
 })
 
-it('keeps an existing editor on its reviewed version while a second window publishes a new proposal', () => {
-  const versions = [1, 2].map(revision => ({ proposalId: 'plan', versionId: 'choice-' + revision, revision }) as SavedProposal)
-  expect(collectCards(versions, record, []).cards[0]).toMatchObject({ version: { revision: 2 } })
-  expect(collectCards(versions, record, [], undefined, versions[0]!.versionId).cards[0]).toMatchObject({ version: { revision: 1 } })
+it('retains every saved decision with separate revision and fork sources', () => {
+  const row = (id: string, parent: string | null, derivedFrom?: string) => ({
+    proposalId: derivedFrom ? 'fork' : 'plan', versionId: id, parent, derivedFrom,
+  }) as SavedProposal
+  const versions = [row('original', null), row('edit', 'original'), row('branch', null, 'original')]
+  const { cards, focus } = collectCards(versions, record, [], { sessionId, versionId: versions[0]!.versionId })
+  expect(focus).toBe('proposal:original')
+  const graph = researchGraph(undefined, cards)
+  expect(graph.points.size).toBe(3)
+  expect(graph.edges).toEqual([
+    { source: 'result/proposal:original', target: 'result/proposal:edit' },
+    { source: 'result/proposal:original', target: 'result/proposal:branch' },
+  ])
+  expect(researchGraph(undefined, cards.slice(1)).missing.size).toBe(2)
 })
 
-it('fits 17 cards into four columns without overlap or crowding a small set', () => {
-  const size = { width: 770, height: 720 }
-  expect(overviewColumns(1, size)).toBe(1)
-  expect(overviewColumns(2, size)).toBe(2)
-  const cards = collectCards([], record, [...briefs, start]).cards
-  const cols = overviewColumns(cards.length, size)
-  expect(cols).toBe(4)
-  const placed = arrange(cards, null, cols).map(item => item.placement)
-  for (const [i, box] of placed.entries()) {
-    for (const previous of placed.slice(0, i)) {
-      expect(Math.abs(box.x - previous.x) >= tile.width + tile.gap || Math.abs(box.y - previous.y) >= tile.height + tile.gap).toBe(true)
-    }
-  }
-})
-
-it('fits automatic cards around stored positions and reveals a hidden destination only on request', () => {
-  const { cards } = collectCards([], record, entries)
-  const pinned = cards[2]!.address
-  const hidden = cards[1]!.address
-  const placement = { x: 4, y: 4, width: 320, height: 250, hidden: false }
-  const layout = { revision: 2, items: [{ address: pinned, placement }, { address: hidden, placement: { ...placement, hidden: true } }] }
-  const view = arrange(cards, layout, 2)
-  expect(view).toHaveLength(2)
-  expect(view[0]!.placement.x).toBeGreaterThan(placement.x + placement.width)
-  expect(view[1]!.placement).toEqual(placement)
-  expect(arrange(cards, layout, 2, cardKey(hidden))).toHaveLength(3)
-  expect(layout.items[1]!.placement.hidden).toBe(true)
-})
-
-it('retains the moved launch card across receipts without borrowing placements from another run', () => {
-  const initial = collectCards([], record, [start]).cards
-  const address = initial[0]!.address
-  const placement = { x: 37, y: 64, width: 318, height: 252, hidden: false }
-  const layout = { revision: 4, items: [{ address, placement }] }
-  const [launch] = arrange(initial, layout, 2)
-  const [finished] = arrange(collectCards([], record, entries).cards, layout, 2)
-  expect(finished).toMatchObject({ id: launch!.id, placement, address, card: { address: { commitId: checked.commitId } } })
-  const fresh = { ...checked, target: { ...target, runId: 'run-2' } }
-  expect(arrange(collectCards([], record, [fresh]).cards, layout, 2)[0]!.previous).toBeNull()
-  expect(arrange(collectCards([], record, [checked]).cards, layout, 2)[0]!.previous).toBeNull()
+it('retains a run selection across status messages without conflating separate runs', () => {
+  const point = (row: ArtifactOccurrence) => selectionKey(collectCards([], record, [row]).cards[0]!)
+  expect(point(start)).toBe(point(done))
+  expect(point(start)).not.toBe(point({ ...start, target: { ...target, runId: 'elsewhere' } }))
 })
 
 let root: Root
 let container: HTMLElement
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
-  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
+  vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
   vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(740)
   vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(780)
   Object.defineProperty(Element.prototype, 'scrollIntoView', { value: vi.fn(), configurable: true })
@@ -189,19 +237,18 @@ afterAll(async () => { await page.current?.dispose() })
 
 function open(request?: CanvasTarget, failed = false, tracking?: { current: Partial<EidolonTrainingRunDetail> }) {
   const publication = {
-    current: record, stamp: 32, examples: false, loading: new Set<string>(), other: [] as ArtifactOccurrence[],
+    versions: [] as SavedProposal[], current: record, stamp: 32, examples: false, loading: new Set<string>(), other: [] as ArtifactOccurrence[],
     retained: new Map<string, readonly ArtifactOccurrence[]>(),
     reports: [] as PlaygroundVersion[], layout: { revision: 3, items: [] } as BoardLayout,
     snapshot: undefined as ((address: string) => EidolonTrainingSnapshot) | undefined,
   }
   const appendFeedback = vi.fn(async (_draft: object) => 'added')
   const fromMessage = request && 'occurrence' in request && request.error ? request.occurrence : undefined
-  const save = vi.fn(async (_input: LayoutInput) => ({ state: 'ready', revision: 4 }))
   const reveal = vi.fn(async () => 'landed')
   const draft = vi.fn<PrepareDraft>(() => 'duplicate')
   const read = vi.fn((address: string) => {
     if (address.startsWith('dsh-resource://eidolon-playgrounds/')) return { state: 'ready', head: publication.current }
-    if (address.startsWith('dsh-resource://eidolon-board/')) return { state: 'ready', artifactSeq: publication.stamp, versions: [], layout: publication.layout }
+    if (address.startsWith('dsh-resource://eidolon-board/')) return { state: 'ready', artifactSeq: publication.stamp, versions: publication.versions, layout: publication.layout }
     if (address.startsWith('dsh-resource://eidolon-history/')) return { state: 'ready', versions: [
       ...publication.reports,
       ...!tracking ? [{ kind: 'evaluation', runId: 'run-1', version: 1, commitId: test.commitId }] : [],
@@ -251,18 +298,24 @@ function open(request?: CanvasTarget, failed = false, tracking?: { current: Part
     }
   })
   const props = {
-    sessionId, appendFeedback, saveLayout: save, refreshBoard: vi.fn(), revealResult: reveal, prepareDraft: draft,
+    sessionId, appendFeedback, revealCitation: reveal, refreshBoard: vi.fn(), revealResult: reveal, prepareDraft: draft,
     t: (key: keyof typeof zh, params: Record<string, unknown> = {}) =>
       zh[key].replace(/\{(\w+)\}/gu, (_match, name: string) => String(params[name])),
     useResource: (address: string) => publication.loading.has(address) ? { status: 'loading' } : { status: 'live', value: read(address) },
     useInput: (select: (state: object) => unknown) => select({ attachmentIds: [], draft: '', occurrences: [] }),
     useSession: (select: (state: object) => unknown) => select({ blank: true }),
     useProjection: () => null,
-    useTabInfo: () => ({ tab: { visible: true, navigation: { revision: 1, params: request } } }),
+    useTabInfo: () => ({ tab: { visible: true, navigation: { revision: 1, params: request } } } as ReturnType<ComponentProps<typeof TrainingTab>['useTabInfo']>),
   } as ComponentProps<typeof TrainingTab>
   const render = (id = sessionId) => { act(() => { root.render(<TrainingTab {...props} sessionId={id} />) }) }
   render()
-  return { read, save, reveal, draft, appendFeedback, render, publication }
+  return { read, reveal, draft, appendFeedback, render, publication }
+}
+
+function openReceipts(...args: Parameters<typeof open>) {
+  const result = open(...args)
+  click(container, zh.inspectRecords)
+  return result
 }
 
 function click(scope: ParentNode, label: string) {
@@ -271,8 +324,90 @@ function click(scope: ParentNode, label: string) {
   act(() => { button.click() })
 }
 
+it('enters a historical professional result from chat and keeps its exact origin on the graph', async () => {
+  const { reveal, draft } = open({ sessionId, occurrence: start, kind: 'run' })
+  const selected = container.querySelector('article[data-kind=run]')!
+  expect(container.querySelectorAll('.react-flow__node')).toHaveLength(3)
+  expect(container.querySelectorAll('article')).toHaveLength(1)
+  expect(container.textContent).not.toMatch(/版本|第 .+ 版|调整整体方案|手动排列/u)
+  await act(async () => { click(selected, zh.canvasReveal) })
+  expect(reveal).toHaveBeenCalledWith(start, 'run', expect.any(AbortSignal))
+  click(container, zh.branchHere)
+  expect(draft).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ quote: artifactReference(start, 'run') }))
+})
+
+it('keeps the selected saved proposal visible when another decision is saved and hides a revoked one', () => {
+  const id = 'original' as SavedProposal['versionId']
+  const { publication, render, draft } = open({ sessionId, versionId: id })
+  const original = { versionId: id, proposalId: 'primary', parent: null, revision: 1, choices: { goal: 'Initial goal' } } as SavedProposal
+  publication.versions = [original, { ...original, parent: id, revision: 2, versionId: 'later' as typeof id, choices: { goal: 'New goal' } }]
+  render()
+  expect(container.querySelector('article')?.textContent).toContain('Initial goal')
+  expect(container.querySelector('article')?.textContent).not.toContain('New goal')
+  expect(container.querySelector('article [aria-haspopup=menu]')).toBeNull()
+  publication.versions = publication.versions.slice(1)
+  render()
+  expect(container.textContent).toContain(zh.canvasMissing)
+  expect(container.querySelector('article')).toBeNull()
+  expect(draft).not.toHaveBeenCalled()
+})
+
+it('does not infer the latest decision from an expired lookup with the same name', () => {
+  const prior = { ...occurrence(59, ['plan']), target: { ownerId: sessionId, version: 1, itemId: reportItem } }
+  const { publication, render, draft } = open({ sessionId, occurrence: prior, kind: 'plan' })
+  const address = artifactAddress(sessionId, 1, prior.resultSeq, publication.stamp)
+  const input = { id: reportItem, version: 1, title: 'Samples', question: 'Which source?', files: [], missing: [],
+    dependsOn: [], deliverable: 'proposal', status: 'proposed', selected: false } as const
+  publication.snapshot = () => ({ state: 'empty', plan: { ownerId: sessionId, goal: 'Check', revision: 2,
+    items: [{ ...input, version: 2, question: 'What changed?' }, input], changedIds: [reportItem] } })
+  publication.retained.set(address, [prior])
+  render()
+  expect(container.textContent).toContain('Which source?')
+  expect(container.textContent).not.toContain('What changed?')
+  publication.retained.set(address, [{ ...prior, target: { ...prior.target, version: 2 } }])
+  render()
+  expect(container.textContent).toContain(zh.canvasMissing)
+  expect(container.textContent).not.toContain('What changed?')
+  expect(draft).not.toHaveBeenCalled()
+})
+
+it('resolves the selected side of a sent comparison and fails closed on a missing input', async () => {
+  const citation = { messageId: 'msg', turnSeq: 46, messageSeq: 47 } as NonNullable<ArtifactOccurrence['citation']>
+  const research = { token: artifactReference(start, 'run'), resultSeq: start.resultSeq, kind: 'run' } as const
+  const { publication, render, reveal } = open({ sessionId, research, citation })
+  expect(container.querySelector('article[data-kind=run]')).toBeTruthy()
+  await act(async () => { click(container, zh.linkedMessage) })
+  expect(reveal).toHaveBeenCalledWith(citation, expect.any(AbortSignal))
+  publication.retained.set(artifactAddress(sessionId, 1, start.resultSeq, publication.stamp), [checked])
+  render()
+  expect(container.textContent).toContain(zh.canvasMissing)
+  expect(container.querySelector('article')).toBeNull()
+})
+
+it('warns when an explicit source or a pinned comparison disappears', () => {
+  const { publication, render, draft } = open()
+  const input = { id: reportItem, version: 1, title: 'Evidence', question: 'What matters?', files: [], missing: [],
+    dependsOn: [], deliverable: 'proposal', status: 'proposed', selected: false } as const
+  const revised = { ...input, version: 2, title: 'Finding', sources: [{ ...input, relation: 'revise', role: 'base' }] } as const
+  const items = [revised, input]
+  publication.retained.set(artifactAddress(sessionId, 1, undefined, publication.stamp), [])
+  publication.snapshot = () => ({ state: 'empty', plan: { ownerId: sessionId, goal: 'Check', revision: items.length, items: [...items] } })
+  render()
+  const node = (id: string) => container.querySelector<HTMLElement>('[data-id="' + id + '"]')!
+  act(() => { node('compare@1').click() })
+  click(container, zh.compareHere)
+  act(() => { node('compare@2').click() })
+  items.pop()
+  render()
+  expect(container.textContent).toContain(zh.missingSource)
+  expect(container.textContent).toContain(zh.canvasMissing)
+  expect(container.textContent).not.toContain('与「Evidence」对比')
+  click(container, zh.cancelCompare)
+  expect(draft).not.toHaveBeenCalled()
+})
+
 it('shows a completed baseline in the open detail and card without a second tool call and preserves the launch record', async () => {
-  const { render, publication, reveal, save } = open()
+  const { render, publication, reveal } = openReceipts()
   publication.reports = [launch]
   render()
   click(container, zh.canvasDetail)
@@ -292,10 +427,9 @@ it('shows a completed baseline in the open detail and card without a second tool
   expect(container.textContent).toContain('25.9%')
   await act(async () => { click(container, zh.canvasReveal) })
   expect(reveal).toHaveBeenCalledWith(submittedReport, 'report', expect.any(AbortSignal))
-  expect(save).not.toHaveBeenCalled()
 })
 
-it.each([380, 740])('reads nearby cards only and locates a live run among 17 cards at %i px', width => {
+it.each([380, 740])('reads nearby receipts only and retains a live run among 17 cards at %i px', width => {
   vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(width)
   type Change = { target: Element; isIntersecting: boolean }
   const targets = new Set<Element>()
@@ -306,8 +440,9 @@ it.each([380, 740])('reads nearby cards only and locates a live run among 17 car
     disconnect() { targets.clear() }
   })
   const tracking: { current: Partial<EidolonTrainingRunDetail> } = { current: { status: 'active', stage: 'training' } }
-  const { publication, render, read, save } = open(undefined, false, tracking)
+  const { publication, render, read } = openReceipts(undefined, false, tracking)
   publication.other = briefs
+  read.mockClear()
   render()
   const cards = [...container.querySelectorAll('article')]
   const run = cards.at(-1)!
@@ -317,101 +452,12 @@ it.each([380, 740])('reads nearby cards only and locates a live run among 17 car
   expect(reads()).toHaveLength(0)
   act(() => { intersect([{ target: cards[0]!, isIntersecting: true }]) })
   expect(reads()).toHaveLength(1)
-  const narrow = width < 390
-  expect(run.dataset.list).toBe('true')
-  if (!narrow) {
-    click(container, zh.canvasMap)
-    click(container, zh.canvasFit)
-    expect(run.dataset.overview).toBe('true')
-    expect(parseFloat(run.parentElement!.style.width)).toBeCloseTo(width)
-    expect(parseFloat(run.parentElement!.style.height)).toBeLessThanOrEqual(780)
-    click(run, zh.canvasInto)
-    expect(document.activeElement).toBe(run)
-    expect(run.style.transform).toContain('scale(1)')
-    expect(run.dataset.overview).toBe('false')
-    click(container, zh.canvasFit)
-  }
-  click(container, zh.canvasLocateRun)
-  expect(document.activeElement).toBe(run)
-  expect(run.getAttribute('data-selected')).toBe('true')
-  if (!narrow) expect(run.style.transform).toContain('scale(1)')
-  click(container, narrow ? zh.canvasMap : zh.canvasList)
-  expect(run.dataset.list).toBe(String(!narrow))
-  expect(document.activeElement).toBe(run)
-  act(() => { intersect([{ target: run, isIntersecting: false }]) })
-  const points = [{ step: 1, loss: 8 }, { step: 40, loss: 0.85 }]
-  tracking.current = { ...tracking.current, curve: { total: 1200, points } }
-  render()
-  expect(run.textContent).toContain('第 40 / 1200 步')
-  const handle = cards[0]!.querySelector('button')!
-  act(() => { handle.focus() })
-  tracking.current = { ...tracking.current, curve: { total: 1200, points: [...points, { step: 64, loss: 0.1 }] } }
-  render()
-  expect(document.activeElement).toBe(handle)
-  expect(run.textContent).not.toContain('第 64 / 1200 步')
-  click(container, zh.canvasLocateRun)
-  expect(run.textContent).toContain('第 64 / 1200 步')
-  click(run, zh.canvasDetail)
-  click(container, zh.canvasBack)
-  const restored = container.querySelector('article[data-selected="true"]')!
-  expect(restored.getAttribute('data-list')).toBe(String(!narrow))
-  expect(restored.textContent).toContain('第 64 / 1200 步')
-  expect(save).not.toHaveBeenCalled()
-})
-
-it('keeps a visible selected card in view on responsive reflow without refocusing it or undoing a deliberate scroll', () => {
-  let measure: () => void
-  vi.stubGlobal('ResizeObserver', class {
-    constructor(callback: () => void) { measure = callback }
-    observe() {}
-    disconnect() {}
-  })
-  const { render, publication, save } = open(undefined, false, { current: { status: 'active' } })
-  publication.other = briefs
-  render()
-  click(container, zh.canvasLocateRun)
-  const run = container.querySelector('article[data-selected="true"]')!
-  const scroll = vi.spyOn(run, 'scrollIntoView').mockClear()
-  const geometry = vi.spyOn(run, 'getBoundingClientRect').mockReturnValue(new DOMRect(180, 148, 318, 252))
-  const chat = document.createElement('textarea')
-  container.append(chat)
-  chat.focus()
-  const width = vi.spyOn(Element.prototype, 'clientWidth', 'get')
-  for (const [index, value] of [340, 740, 1240].entries()) {
-    width.mockReturnValue(value)
-    act(() => { measure() })
-    expect(run.getAttribute('data-list')).toBe('true')
-    expect(scroll).toHaveBeenCalledTimes(index + 1)
-    expect(document.activeElement).toBe(chat)
-  }
-  geometry.mockReturnValue(new DOMRect(180, 1550, 318, 252))
-  width.mockReturnValue(370)
-  act(() => { measure() })
-  expect(scroll).toHaveBeenCalledTimes(3)
-  expect(save).not.toHaveBeenCalled()
-})
-
-it('keeps a manually positioned run and the existing column count while fitting the whole board', () => {
-  const { render, publication, save } = open(undefined, false, { current: { status: 'active' } })
-  publication.other = briefs
-  const { address } = collectCards([], record, [start]).cards[0]!
-  publication.layout = { revision: 4, items: [{ address, placement: { x: 75, y: 120, width: 318, height: 252, hidden: false } }] }
-  render()
-  const run = [...container.querySelectorAll('article')].at(-1)!
-  click(container, zh.canvasMap)
-  const before = run.style.transform
-  click(container, zh.canvasFit)
-  const placed = arrange(collectCards([], record, [...briefs, start]).cards, publication.layout, 2)
-  const bottom = Math.max(...placed.map(row => row.placement.y + row.placement.height))
-  expect(run.style.transform).toContain('scale(' + (780 - 2 * tile.gap) / bottom + ')')
-  click(run, zh.canvasInto)
-  expect(run.style.transform).toBe(before)
-  expect(save).not.toHaveBeenCalled()
+  expect(run.dataset.kind).toBe('run')
 })
 
 it('does not recapture focus from Chat when the same requested source reloads', () => {
-  const { render, publication } = open({ sessionId, occurrence: start, kind: 'run' })
-  expect(document.activeElement?.tagName).toBe('ARTICLE')
+  const { render, publication } = openReceipts({ sessionId, occurrence: start, kind: 'run' })
+  expect(document.activeElement?.tagName).not.toBe('ARTICLE')
   const chat = document.createElement('textarea')
   container.append(chat)
   chat.focus()
@@ -423,7 +469,7 @@ it('does not recapture focus from Chat when the same requested source reloads', 
 })
 
 it.each(['access change', 'switch'])('preserves the selected row and focus through a new receipt until %s', reason => {
-  const { publication, render, read, appendFeedback } = open()
+  const { publication, render, read, appendFeedback } = openReceipts()
   publication.examples = true
   click(container.querySelectorAll('article')[1]!, zh.canvasDetail)
   click(container, zh.showErrors)
@@ -468,7 +514,7 @@ it.each(['access change', 'switch'])('preserves the selected row and focus throu
 
 it('keeps one live card and focus while receipts update, then shows the same measured points in details', () => {
   const tracking: { current: Partial<EidolonTrainingRunDetail> } = { current: { status: 'active', stage: 'queued' } }
-  const { render, draft, save } = open(undefined, false, tracking)
+  const { render, draft } = openReceipts(undefined, false, tracking)
   const card = container.querySelector('article')!
   expect(card.textContent).toContain(zh.queued)
   expect(card.textContent).toContain(zh.iterationProgress)
@@ -505,13 +551,12 @@ it('keeps one live card and focus while receipts update, then shows the same mea
   expect(card.textContent).toContain(zh.done)
   click(card, zh.canvasDetail)
   expect(container.textContent).toContain('批次损失 0.16')
-  expect(save).not.toHaveBeenCalled()
   expect(draft).not.toHaveBeenCalled()
 })
 
 it('previews a check of the original pending order in Runs and Overview without submitting or changing the draft on cancel', () => {
   const tracking: { current: Partial<EidolonTrainingRunDetail> } = { current: { status: 'pending', canCheckProgress: true } }
-  const { render, draft, save } = open(undefined, false, tracking)
+  const { render, draft } = openReceipts(undefined, false, tracking)
   const confirm = vi.fn(() => 'added' as const)
   draft.mockImplementation(prompt => ({ prompt, confirm }))
   click(container, zh.canvasDetail)
@@ -535,7 +580,6 @@ it('previews a check of the original pending order in Runs and Overview without 
   expect(draft.mock.calls[1]).toEqual(draft.mock.calls[0])
   click(page.current!.document, zh.append)
   expect(confirm).toHaveBeenCalledTimes(1)
-  expect(save).not.toHaveBeenCalled()
   tracking.current = { status: 'active', stage: 'training' }
   render()
   expect(container.textContent).not.toContain(zh.askProgress)
@@ -545,7 +589,7 @@ it('previews a check of the original pending order in Runs and Overview without 
 
 it('withholds the progress draft for a Session without the original order and dismisses it when access changes', () => {
   const tracking: { current: Partial<EidolonTrainingRunDetail> } = { current: { status: 'pending' } }
-  const { render, publication, draft } = open(undefined, false, tracking)
+  const { render, publication, draft } = openReceipts(undefined, false, tracking)
   const confirm = vi.fn(() => 'added' as const)
   draft.mockImplementation(prompt => ({ prompt, confirm }))
   click(container, zh.canvasDetail)
@@ -568,7 +612,7 @@ it('inspects an actual optimizer step while new samples arrive and resumes follo
   const tracking: { current: Partial<EidolonTrainingRunDetail> } = {
     current: { status: 'active', stage: 'training', curve: { total: 1528, points } },
   }
-  const { render, save } = open(undefined, false, tracking)
+  const { render } = openReceipts(undefined, false, tracking)
   click(container, zh.canvasDetail)
   const slider = container.querySelector<HTMLInputElement>('input[type=range]')!
   expect(slider.getAttribute('aria-valuetext')).toBe('第 99 / 1528 步 · 批次损失 0.53')
@@ -583,11 +627,10 @@ it('inspects an actual optimizer step while new samples arrive and resumes follo
   expect(slider.getAttribute('aria-valuetext')).toBe('第 53 / 1528 步 · 批次损失 0.45')
   click(container, zh.trainingLatest)
   expect(slider.getAttribute('aria-valuetext')).toBe('第 166 / 1528 步 · 批次损失 0.32')
-  expect(save).not.toHaveBeenCalled()
 })
 
 it('opens the completed self-test directly from one tracked run without a status turn', () => {
-  const { read, draft } = open(undefined, false, { current: { status: 'done' } })
+  const { read, draft } = openReceipts(undefined, false, { current: { status: 'done' } })
   expect(container.querySelectorAll('article')).toHaveLength(1)
   click(container.querySelector('article')!, zh.reviewResults)
   click(container, zh.showErrors)
@@ -596,7 +639,7 @@ it('opens the completed self-test directly from one tracked run without a status
 })
 
 it('keeps reviewed rows on their completion when a later revision arrives and checks the current link', async () => {
-  const { publication, render, appendFeedback } = open(undefined, false, { current: { status: 'done' } })
+  const { publication, render, appendFeedback } = openReceipts(undefined, false, { current: { status: 'done' } })
   publication.examples = true
   click(container.querySelector('article')!, zh.reviewResults)
   click(container, zh.showErrors)
@@ -632,23 +675,17 @@ it('blocks cited examples when a run has no confirmed completion', () => {
   expect(read).not.toHaveBeenCalledWith(expect.stringContaining('eidolon-training-errors'))
 })
 
-it('shows distinct held-out and internal metrics, keyboard layout saves and quote-only interaction', async () => {
-  const { save, draft } = open()
-  click(container, zh.canvasMap)
+it('shows distinct held-out and internal metrics, a read-only list and quote-only interaction', async () => {
+  const { draft } = openReceipts()
   const cards = [...container.querySelectorAll('article')]
   expect(cards.map(node => node.querySelector('h3')?.textContent)).toEqual([zh.canvasRun, zh.canvasScore, zh.independentAssessment])
   expect(cards[2]!.textContent).toContain('29 → 2减少 27 条')
   expect(cards[2]!.textContent).toContain('1 → 2增加 1 条')
   expect(cards[1]!.textContent).toContain('83')
   expect(cards[1]!.textContent).not.toContain(zh.independentAssessment)
-  expect(save).not.toHaveBeenCalled()
   await act(async () => {
     cards[0]!.querySelector('h3')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }))
   })
-  expect(save.mock.calls[0]![0]).toMatchObject({
-    sessionId, revision: 3, changes: [{ address: { commitId: checked.commitId }, previous: null, next: { x: 8, y: 0 } }],
-  })
-  click(container, zh.canvasList)
   expect(container.querySelectorAll('article')).toHaveLength(3)
   expect(draft).not.toHaveBeenCalled()
   act(() => { cards[1]!.querySelector<HTMLButtonElement>('button[aria-label="' + zh.canvasQuote + '"]')!.click() })
@@ -658,7 +695,7 @@ it('shows distinct held-out and internal metrics, keyboard layout saves and quot
 })
 
 it('returns to the exact historical call selected in chat and never starts a draft by browsing', async () => {
-  const { reveal, draft } = open({ sessionId, occurrence: start, kind: 'run' })
+  const { reveal, draft } = openReceipts({ sessionId, occurrence: start, kind: 'run' })
   const card = container.querySelector('article')!
   expect(card.getAttribute('data-selected')).toBe('true')
   expect(card.textContent).toContain(zh.done)
@@ -666,7 +703,7 @@ it('returns to the exact historical call selected in chat and never starts a dra
   expect(card.textContent).not.toContain(zh.iterationProgress)
   click(card, zh.iterationRun)
   const dialog = page.current!.document.querySelector('[role="dialog"]')!
-  expect(dialog.querySelector('textarea')!.value).toContain('自测错例')
+  expect(dialog.querySelector('blockquote')!.textContent).toContain('自测错例')
   click(dialog, zh.cancel)
   await act(async () => { click(card, zh.canvasReveal) })
   expect(reveal).toHaveBeenCalledWith(start, 'run', expect.any(AbortSignal))
@@ -675,7 +712,7 @@ it('returns to the exact historical call selected in chat and never starts a dra
 
 it.each([checked, afterVerification, start])('opens the original completion from run message $resultSeq after multiple reads and a retest', async source => {
   expect(afterVerification.kinds).toEqual(['run', 'evaluation'])
-  const { read, reveal, publication, appendFeedback } = open(source === checked ? undefined : { sessionId, occurrence: source, kind: 'run' })
+  const { read, reveal, publication, appendFeedback } = openReceipts(source === checked ? undefined : { sessionId, occurrence: source, kind: 'run' })
   publication.examples = true
   const card = container.querySelector('article')!
   expect(container.querySelectorAll('article')).toHaveLength(3)
@@ -704,7 +741,7 @@ it.each([checked, afterVerification, start])('opens the original completion from
 })
 
 it('returns from internal scores to the status call and from the retest to the verification call at the same commit', async () => {
-  const { reveal, read, publication, appendFeedback } = open({ sessionId, occurrence: checked, kind: 'evaluation' })
+  const { reveal, read, publication, appendFeedback } = openReceipts({ sessionId, occurrence: checked, kind: 'evaluation' })
   const internal = container.querySelector('article[data-selected=true]')!
   expect(internal.querySelector('h3')?.textContent).toEqual(zh.canvasScore)
   publication.examples = true
@@ -727,7 +764,7 @@ it('returns from internal scores to the status call and from the retest to the v
 })
 
 it('loads self-test errors on request from internal acceptance only and keeps independent reports aggregate-only', () => {
-  const { read, draft } = open()
+  const { read, draft } = openReceipts()
   const pages = () => read.mock.calls.filter(([address]) => address.startsWith('dsh-resource://eidolon-training-errors/'))
   click(container.querySelectorAll('article')[2]!, zh.canvasDetail)
   expect(container.textContent).not.toContain(zh.showErrors)
@@ -741,7 +778,7 @@ it('loads self-test errors on request from internal acceptance only and keeps in
 })
 
 it('moves between published assessments of one run and returns to the corresponding message each time', async () => {
-  const { publication, render, reveal, draft } = open({ sessionId, occurrence: checked, kind: 'evaluation' })
+  const { publication, render, reveal, draft } = openReceipts({ sessionId, occurrence: checked, kind: 'evaluation' })
   publication.other = [second]
   render()
   click(container.querySelector('article[data-selected=true]')!, zh.canvasDetail)
@@ -758,7 +795,7 @@ it('moves between published assessments of one run and returns to the correspond
 })
 
 it('never offers another run’s internal results as the source of a retest', () => {
-  const { publication, render } = open()
+  const { publication, render } = openReceipts()
   publication.other = [second]
   publication.snapshot = address => result(address.endsWith('/2/run-2') ? 2 : 1)
   render()
@@ -768,7 +805,7 @@ it('never offers another run’s internal results as the source of a retest', ()
 })
 
 it('links a newly published retest from training without interrupting the self-test or changing its chat source', async () => {
-  const { publication, render, reveal, draft, appendFeedback } = open(undefined, false, { current: { status: 'done' } })
+  const { publication, render, reveal, draft, appendFeedback } = openReceipts(undefined, false, { current: { status: 'done' } })
   publication.stamp = start.resultSeq
   publication.retained.set(artifactAddress(sessionId, 1, undefined, publication.stamp), [start])
   publication.examples = true
@@ -803,7 +840,7 @@ it('links a newly published retest from training without interrupting the self-t
 })
 
 it('offers no training shortcut for a retest from another record, version or run', () => {
-  const { publication, render } = open(undefined, false, { current: { status: 'done' } })
+  const { publication, render } = openReceipts(undefined, false, { current: { status: 'done' } })
   publication.other = [
     { ...test, target: { ...target, ownerId: '00000000-0000-4000-8000-000000000002' as TrainingHead['ownerId'] } },
     { ...test, target: { ...target, version: 2 } },
@@ -850,51 +887,35 @@ function result(version: 1 | 2, delivery?: Receipt, key = 'same') {
   } as const satisfies EidolonTrainingSnapshot
 }
 
-it('keeps an older version’s later delivery with its own steps and folds it without saving a new layout', () => {
-  const { publication, render, save, draft } = open()
+it('shows receipts in publication order with no inferred stage or grouping controls', () => {
+  const { publication, render, draft } = openReceipts()
   const prepared = { ...occurrence(3, ['data', 'brief']), target: { ownerId: sessionId, version: 1 } }
   const stop = occurrence(49, ['delivery'])
   publication.stamp = 49
   publication.retained.set(artifactAddress(sessionId, 1, undefined, publication.stamp), [stop, second, done, start, prepared])
   publication.snapshot = address => address.includes(stop.commitId) ? result(1, stopped) : result(address.endsWith('/2/run-2') ? 2 : 1)
   render()
-  expect([...container.querySelectorAll('h2, article')].map(row => row.getAttribute('data-kind') ?? row.textContent)).toMatchInlineSnapshot(`
-    [
-      "第 2 版1 条记录",
-      "evaluation",
-      "第 1 版5 条记录",
-      "brief",
-      "data",
-      "run",
-      "evaluation",
-      "delivery",
-    ]
-  `)
-  click(container, '第 1 版5 条记录')
-  expect(container.querySelectorAll('article')).toHaveLength(1)
-  click(container, '第 1 版5 条记录')
-  expect(container.querySelectorAll('article')).toHaveLength(6)
-  expect(save).not.toHaveBeenCalled()
+  expect([...container.querySelectorAll('article')].map(row => row.dataset.kind))
+    .toEqual(['delivery', 'evaluation', 'run', 'evaluation', 'data', 'brief'])
+  expect(container.querySelector('h2')).toBeNull()
   expect(draft).not.toHaveBeenCalled()
 })
 
-it('opens data on the only run of the same version while keeping the original chat link', () => {
-  const { publication, render, reveal, draft } = open()
+it('keeps a data receipt pinned even with just one run and preserves the original chat link', () => {
+  const { publication, render, reveal, draft } = openReceipts()
   const data = { ...occurrence(4, ['data']), target: { ownerId: sessionId, version: 1 } }
   publication.retained.set(artifactAddress(sessionId, 1, undefined, publication.stamp), [done, start, data])
   publication.snapshot = () => result(1)
   render()
   click(container.querySelector('article[data-kind="data"]')!, zh.canvasDetail)
   expect(container.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toBe(zh.sectionData)
-  click(container, zh.sectionExperiments)
-  expect(container.textContent).toContain('GPU')
   click(container, zh.canvasReveal)
   expect(reveal).toHaveBeenCalledWith(data, 'data', expect.anything())
   expect(draft).not.toHaveBeenCalled()
 })
 
 it('leaves an unbound data record at its own commit when two runs share a version', () => {
-  const { publication, render, read } = open()
+  const { publication, render, read } = openReceipts()
   const data = { ...occurrence(4, ['data']), target: { ownerId: sessionId, version: 1 } }
   const other = { ...occurrence(20, ['run']), target: { ...target, runId: 'run-2' } }
   publication.retained.set(artifactAddress(sessionId, 1, undefined, publication.stamp), [other, done, start, data])
@@ -907,7 +928,7 @@ it('leaves an unbound data record at its own commit when two runs share a versio
 })
 
 it('reads a published plan without a result message and restores navigation when that message arrives', () => {
-  const { publication, render, draft, save, reveal } = open()
+  const { publication, render, draft, reveal } = open()
   const address = artifactAddress(sessionId, 1, undefined, publication.stamp)
   publication.retained.set(address, [])
   publication.snapshot = () => ({ state: 'empty', plan: {
@@ -917,21 +938,21 @@ it('reads a published plan without a result message and restores navigation when
   } })
   render()
   expect(container.textContent).toContain('Replication protocol')
-  expect(container.textContent).toContain(zh.needs.replace('{items}', 'Independent test set'))
+  expect(container.textContent).toContain('Independent test set')
   expect(container.textContent).toContain(zh.recordWithoutMessage)
   expect(container.textContent).not.toContain(zh.canvasEmpty)
   expect(container.textContent).not.toContain(zh.canvasReveal)
   publication.retained.set(address, [{ ...occurrence(16, ['plan']), target: { ownerId: sessionId, version: 1, plan: true } }])
   render()
   expect(container.textContent).not.toContain(zh.recordWithoutMessage)
+  click(container, zh.inspectRecords)
   expect(container.querySelectorAll('article[data-kind="plan"]')).toHaveLength(1)
   expect(draft).not.toHaveBeenCalled()
-  expect(save).not.toHaveBeenCalled()
   expect(reveal).not.toHaveBeenCalled()
 })
 
 it('shows the new research decision and its pinned input on a plan card without a classifier record', () => {
-  const { publication, render, draft } = open()
+  const { publication, render, draft } = openReceipts()
   const current: ArtifactOccurrence = { ...occurrence(16, ['plan']), target: { ownerId: sessionId, version: 2, plan: true } }
   publication.retained.set(artifactAddress(sessionId, 1, undefined, publication.stamp), [current])
   const original = {
@@ -947,14 +968,134 @@ it('shows the new research decision and its pinned input on a plan card without 
   const card = container.querySelector('article[data-kind="plan"]')
   expect(card?.textContent).toContain('Annotated inputs')
   expect(card?.textContent).toContain(zh.guideGap.replace('{items}', 'Independent test set'))
-  expect(card?.textContent).toContain('修订自 · labels · Original inputs · 第 1 版')
+  expect(card?.textContent).toContain('修订自 · labels · Original inputs')
   expect(card?.textContent).toContain(zh.researchProposal)
   expect(container.querySelector('article[data-kind="run"]')).toBeNull()
   expect(draft).not.toHaveBeenCalled()
 })
 
-it('renders measured program outputs and missing files without announcing a successful evaluation', () => {
+it('keeps a cited attempt separate from its successful retry through refresh and revocation', () => {
   const { publication, render, draft } = open()
+  const current: ArtifactOccurrence = { ...occurrence(62, ['plan']), target: { ownerId: sessionId, version: 2, plan: true } }
+  const address = artifactAddress(sessionId, 1, undefined, publication.stamp)
+  publication.retained.set(address, [current])
+  const result = { run: 'first', volume: 'remote', seconds: 10, files: [], metrics: [{ name: 'progress', value: 14 }],
+    missing: ['summary'], digest: 'initial' }
+  const source = {
+    id: reportItem, version: 1, title: 'Run study', question: 'Repeatable?', files: ['verify.py'], dependsOn: [],
+    missing: [], deliverable: 'experiment', experiment: { entry: 'verify.py', outputs: ['summary'], seconds: 30, gpus: 0 },
+    status: 'done', selected: true, run: 'retry', result: { ...result, run: 'retry', digest: 'successful',
+      metrics: [{ name: 'progress', value: 99 }], missing: [] },
+  } as const
+  const finding = {
+    id: 'judgment' as EidolonWorkId, version: 1, title: 'Review first attempt', question: 'Why did it stop?',
+    files: [], dependsOn: [], missing: [], deliverable: 'proposal', status: 'proposed', selected: false,
+    sources: [{ id: reportItem, version: 1, role: 'earlier evidence', relation: 'use', run: 'first' }],
+  } as const
+  const snapshot = (include: boolean): EidolonTrainingSnapshot => ({
+    state: 'empty', plan: { ownerId: sessionId, revision: 2, goal: 'Check attempts', changedIds: [finding.id],
+      items: [finding, { ...source, attempts: include ? [{ run: 'first', status: 'failed', result }] : [] }] },
+  } as const)
+  publication.snapshot = () => snapshot(true)
+  const trail = () => container.querySelector('section[aria-label="' + zh.researchProgress + '"]')!
+  render()
+  const button = [...trail().querySelectorAll('button')].find(node => node.textContent?.includes('earlier evidence'))!
+  act(() => { button.click() })
+  expect(trail().textContent).toContain('progress · 14')
+  expect(trail().textContent).toContain(zh.runFailed)
+  expect(trail().textContent).not.toContain('successful')
+  expect(trail().textContent).not.toContain(zh.experimentRetry)
+  publication.current = { ...record, revision: record.revision + 1 }
+  publication.loading.add(address)
+  render()
+  expect(trail()).toBeNull()
+  publication.loading.clear()
+  render()
+  expect(trail().textContent).toContain('progress · 14')
+  click(trail(), zh.compareHere)
+  click(trail(), zh.researchVersion)
+  click(trail(), zh.done + ' · retry')
+  expect(trail().textContent).toContain('progress · 99')
+  click(trail(), '与「Run study · first」对比')
+  expect(draft).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({
+    attempt: 'retry', compare: expect.objectContaining({ attempt: 'first' }),
+    quote: '[train_plan compare@1 run first]\n[train_plan compare@1 run retry]',
+  }))
+  draft.mockClear()
+  click(trail(), zh.cancelCompare)
+  click(trail(), zh.researchVersion)
+  click(trail(), zh.runFailed + ' · first')
+  publication.snapshot = () => snapshot(false)
+  render()
+  expect(trail().textContent).toContain(zh.canvasMissing)
+  expect(trail().textContent).not.toContain('progress · 99')
+  click(trail(), zh.researchVersion)
+  click(trail(), zh.canvasDetail)
+  expect(trail().textContent).toContain('progress · 99')
+  publication.snapshot = () => ({ state: 'forbidden' })
+  render()
+  expect(trail()).toBeNull()
+  expect(container.textContent).not.toContain('progress · 99')
+  expect(draft).not.toHaveBeenCalled()
+})
+
+it('selects a prior input in the graph and prepares an unsent comparison on demand', () => {
+  const { publication, render, draft } = open()
+  const row = { ...occurrence(62, ['plan']), target: { ownerId: sessionId, version: 2, plan: true } } as const
+  publication.retained.set(artifactAddress(sessionId, 1, undefined, publication.stamp), [row])
+  const input = { id: reportItem, version: 1, title: 'Samples', question: 'Which source?', files: [], missing: [],
+    dependsOn: [], deliverable: 'proposal', status: 'proposed', selected: false } as const
+  const updated = { ...input, title: 'Clean samples', version: 2,
+    sources: [{ ...input, relation: 'revise', role: 'raw' }] } as const
+  publication.snapshot = () => ({ state: 'empty', plan: {
+    ownerId: sessionId, goal: 'Check', revision: 2, items: [updated, input], changedIds: [reportItem],
+  } })
+  render()
+  expect(container.querySelectorAll('.react-flow__node')).toHaveLength(2)
+  expect(container.textContent).not.toMatch(/第 \d+ 版|版本/u)
+  click(container, zh.compareHere)
+  const older = container.querySelector<HTMLElement>('[data-id="compare@1"]')!
+  act(() => { older.click() })
+  expect(draft).not.toHaveBeenCalled()
+  click(container, '与「Clean samples」对比')
+  expect(draft).toHaveBeenCalledWith(expect.stringContaining('Samples'), expect.objectContaining({
+    quote: '[train_plan compare@2]\n[train_plan compare@1]', target: { ownerId: sessionId, itemId: reportItem, version: 1 },
+    compare: expect.objectContaining({ target: { ownerId: sessionId, itemId: reportItem, version: 2 } }),
+  }))
+  click(container, zh.redoHere)
+  expect(draft).toHaveBeenLastCalledWith(expect.stringContaining('重新做'), expect.objectContaining({ quote: '[train_plan compare@1]' }))
+})
+
+it('keeps an older branch selected across a long history and follows new decisions only after returning', () => {
+  const { publication, render, draft, appendFeedback } = open()
+  const row: ArtifactOccurrence = { ...occurrence(88, ['plan']), target: { ownerId: sessionId, version: 60, plan: true } }
+  publication.retained.set(artifactAddress(sessionId, 1, undefined, publication.stamp), [row])
+  const items = Array.from({ length: 60 }, (_, index) => ({
+    id: reportItem, version: 60 - index, title: 'Revision ' + (60 - index), question: 'Evidence ' + (60 - index),
+    files: [], dependsOn: [], missing: [], deliverable: 'proposal', selected: false, status: 'proposed',
+    sources: index < 59 ? [{ id: reportItem, version: 59 - index, role: 'revision', relation: 'revise' as const }] : [],
+  } as const))
+  publication.snapshot = () => ({ state: 'empty', plan: {
+    ownerId: sessionId, goal: 'Retain prior decisions', revision: items.length, items, changedIds: [reportItem],
+  } })
+  const trail = () => container.querySelector('section[aria-label="' + zh.researchProgress + '"]')!
+  render()
+  const prior = trail().querySelector<HTMLElement>('[data-id="' + reportItem + '@2"]')!
+  act(() => { prior.click() })
+  expect(trail().textContent).toContain('Evidence 2')
+  expect(trail().textContent).not.toMatch(/第 \d+ 版|版本/u)
+  items.unshift({ ...items[0]!, title: 'Revision 61', version: 61, question: 'New information' })
+  publication.current = { ...record, revision: record.revision + 1 }
+  render()
+  expect(trail().textContent).toContain('Evidence 2')
+  click(trail(), zh.researchLatest)
+  expect(trail().textContent).toContain('New information')
+  expect(draft).not.toHaveBeenCalled()
+  expect(appendFeedback).not.toHaveBeenCalled()
+})
+
+it('renders measured program outputs and missing files without announcing a successful evaluation', () => {
+  const { publication, render, draft } = openReceipts()
   publication.retained.set(artifactAddress(sessionId, 1, undefined, publication.stamp), [submittedReport])
   publication.snapshot = () => ({ state: 'empty', plan: {
     ownerId: sessionId, goal: 'Measure', revision: 1, changedIds: [reportItem],
@@ -973,7 +1114,7 @@ it('renders measured program outputs and missing files without announcing a succ
 })
 
 it('shows one current task for a revised standard and keeps previous plans out of the training versions', () => {
-  const { publication, render, draft } = open()
+  const { publication, render, draft } = openReceipts()
   const prior: ArtifactOccurrence = { ...occurrence(6, ['plan']), target: { ownerId: sessionId, version: 1, plan: true } }
   const current = { ...occurrence(16, ['plan']), target: { ...prior.target, version: 2 } }
   const complete = { ...occurrence(19, ['report']), target: { ownerId: sessionId, itemId: reportItem, version: 2 } }
@@ -990,16 +1131,15 @@ it('shows one current task for a revised standard and keeps previous plans out o
   render()
   expect(container.querySelector('article[data-kind="report"]')?.textContent).toContain(updated.criteria)
   expect(container.querySelector('article[data-kind="plan"]')?.textContent).toContain('1 项任务')
-  expect(container.querySelectorAll('article')).toHaveLength(2)
-  click(container, zh.earlierPlans + '1 条记录')
+  expect(container.querySelectorAll('article')).toHaveLength(3)
   expect(container.querySelectorAll('article[data-kind="plan"]')).toHaveLength(2)
   expect(container.querySelector('article[data-kind="run"]')).toBeNull()
   expect(draft).not.toHaveBeenCalled()
 })
 
-it('identifies each delivery by its own dated result in the list, overview and draggable canvas', async () => {
+it('identifies each delivery by its own dated result in the receipts and research view', async () => {
   vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(380)
-  const { publication, render, draft, save } = open()
+  const { publication, render, draft } = openReceipts()
   const trial = occurrence(33, ['delivery'])
   const stop = occurrence(40, ['delivery'])
   const records: [ArtifactOccurrence, Receipt][] = [
@@ -1011,7 +1151,7 @@ it('identifies each delivery by its own dated result in the list, overview and d
   publication.other = records.map(([source]) => source)
   publication.snapshot = address => result(1, records.find(([source]) => address.includes(source.commitId))?.[1] ?? stopped)
   render()
-  const cards = [...container.querySelectorAll('article[data-kind="delivery"]')].reverse()
+  const cards = [...container.querySelectorAll('article[data-kind="delivery"]')]
   const titles = [zh.deliveryStop, zh.deliveryInvoke, zh.deliveryDeploy, zh.deliveryTrial]
   expect(cards.map(card => card.querySelector('h3')?.textContent)).toEqual(titles)
   expect(cards.map(card => card.querySelector('time')?.dateTime)).toEqual(records.map(([, receipt]) => receipt.at))
@@ -1024,30 +1164,18 @@ it('identifies each delivery by its own dated result in the list, overview and d
   for (const [index, card] of cards.entries()) {
     const heading = card.querySelector('h3')!
     expect(card.getAttribute('aria-labelledby')).toBe(heading.id)
-    expect(container.querySelector('h2')?.textContent).toContain('第 1 版')
+    expect(container.querySelector('h2')).toBeNull()
     expect(card.querySelector('header')?.textContent).not.toContain('第 1 版')
     expect(card.textContent).not.toContain(served.name)
     expect(card.textContent).toContain([zh.stoppedRecord, zh.invocationRecord, zh.deploymentRecord, zh.trialRecord][index])
   }
-  click(container, zh.canvasMap)
-  click(container, zh.canvasFit)
-  expect(cards.map(card => card.querySelector('button')?.getAttribute('aria-label'))).toEqual(
-    titles.map(title => zh.canvasOpen.replace('{title}', title)))
-  click(cards[2]!, zh.canvasInto)
-  const handle = cards[2]!.querySelector('h3')!
-  await act(async () => {
-    handle.focus()
-    handle.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }))
-  })
-  expect(document.activeElement).toBe(handle)
-  expect(save).toHaveBeenCalledWith(expect.objectContaining({ changes: [
-    expect.objectContaining({ address: expect.objectContaining({ commitId: deploy.commitId, kind: 'delivery' }) }),
-  ] }), expect.any(AbortSignal))
+  click(cards[2]!, zh.locatePoint)
+  expect(container.querySelector('article time')?.getAttribute('datetime')).toBe(served.at)
   expect(draft).not.toHaveBeenCalled()
 })
 
 it('drops the action label and prediction shortcut if a refresh no longer identifies the published delivery', () => {
-  const { publication, render } = open()
+  const { publication, render } = openReceipts()
   publication.other = [deploy]
   publication.snapshot = () => result(1, served)
   render()
@@ -1062,11 +1190,11 @@ it('drops the action label and prediction shortcut if a refresh no longer identi
 })
 
 it('keeps each delivery receipt and its chat destination while using the latest state of the same run for actions', async () => {
-  const { publication, render, reveal, draft } = open()
+  const { publication, render, reveal, draft } = openReceipts()
   publication.other = [deploy, use]
   publication.snapshot = address => result(1, address.includes(deploy.commitId) ? served : stopped)
   render()
-  const receipts = [...container.querySelectorAll('article[data-kind="delivery"]')].reverse()
+  const receipts = [...container.querySelectorAll('article[data-kind="delivery"]')]
   expect(receipts).toHaveLength(2)
   expect(receipts[0]!.textContent).toContain(zh.deliveryStopped)
   expect(receipts[0]!.textContent).toContain(zh.canvasReveal)
@@ -1091,7 +1219,7 @@ it('keeps each delivery receipt and its chat destination while using the latest 
 })
 
 it('shows the latest stop once and offers a new trial when there is no later action', () => {
-  const { publication, render, draft } = open()
+  const { publication, render, draft } = openReceipts()
   publication.other = [use]
   publication.snapshot = () => result(1, { ...stopped })
   render()
@@ -1106,7 +1234,7 @@ it('shows the latest stop once and offers a new trial when there is no later act
 })
 
 it('takes each prediction link to its own trial, deployment or call and leaves the newer receipt separate', async () => {
-  const { publication, render, reveal, draft } = open()
+  const { publication, render, reveal, draft } = openReceipts()
   const trial = occurrence(33, ['delivery'])
   const released: Receipt = { ...served, action: 'trial', state: 'released', at: '2026-12-21T11:13:00Z' }
   const called: Receipt = { ...served, action: 'invoke', rows: 1, at: '2026-12-21T11:17:00Z' }
@@ -1114,7 +1242,7 @@ it('takes each prediction link to its own trial, deployment or call and leaves t
   publication.snapshot = address => result(1, address.includes(trial.commitId) ? released : address.includes(deploy.commitId) ? served : called)
   render()
   const receipts = container.querySelectorAll('article[data-kind="delivery"]')
-  for (const [index, source] of [trial, deploy, use].entries()) {
+  for (const [index, source] of [use, deploy, trial].entries()) {
     await act(async () => { click(receipts[index]!, zh.predictionsInChat) })
     expect(reveal).toHaveBeenLastCalledWith(source, 'predictions', expect.any(AbortSignal))
   }
@@ -1133,28 +1261,28 @@ it('takes each prediction link to its own trial, deployment or call and leaves t
 
 it('keeps the ordinary chat link for citations, uncertain calls and receipts without access to outputs', async () => {
   const citation = { ...deploy, citation: { messageId: 'quote', turnSeq: 40, messageSeq: 42 } } as ArtifactOccurrence
-  const { publication, render, reveal } = open({ sessionId, occurrence: citation, kind: 'delivery' })
+  const { publication, render, reveal } = openReceipts({ sessionId, occurrence: citation, kind: 'delivery' })
   publication.other = [citation, deploy, use]
   publication.snapshot = address => result(1, address.includes(use.commitId) ? { ...served, state: 'unknown' } : served)
   render()
-  const receipts = () => [...container.querySelectorAll('article[data-kind="delivery"]')].reverse()
+  const deliveries = () => [...container.querySelectorAll('article[data-kind="delivery"]')]
   expect(container.textContent).not.toContain(zh.predictionsInChat)
-  await act(async () => { click(receipts()[1]!, zh.canvasReveal) })
+  await act(async () => { click(deliveries()[1]!, zh.canvasReveal) })
   expect(reveal).toHaveBeenLastCalledWith(citation, 'delivery', expect.any(AbortSignal))
   const approved = result(1, served)
   const { canDeliver, ...restricted } = approved.learning
   publication.snapshot = () => ({ ...approved, learning: restricted })
   render()
   expect(container.textContent).not.toContain(zh.predictionsInChat)
-  await act(async () => { click(receipts()[0]!, zh.canvasReveal) })
+  await act(async () => { click(deliveries()[0]!, zh.canvasReveal) })
   expect(reveal).toHaveBeenLastCalledWith(use, 'delivery', expect.any(AbortSignal))
 })
 
-it('keeps private model actions in plain language with the version, separate approval and workspace impact', () => {
+it('keeps private model actions in plain language with the selected run, separate approval and workspace impact', () => {
   for (const language of [zh, en]) {
     for (const prompt of [language.trialPrompt, language.deployPrompt, language.invokePrompt, language.stopPrompt]) {
       expect(prompt).not.toMatch(/train_deliver|JSON/u)
-      expect(prompt).toContain('{version}')
+      expect(prompt).not.toContain('{version}')
       expect(prompt).toContain('{run}')
       expect(prompt).toMatch(/单独确认|separate approval/u)
       if (prompt !== language.stopPrompt) {
@@ -1168,7 +1296,7 @@ it('keeps private model actions in plain language with the version, separate app
 })
 
 it('prepares the older approved run for chat and requests input only for actions requiring examples', () => {
-  const { publication, render, draft } = open()
+  const { publication, render, draft } = openReceipts()
   publication.snapshot = () => result(1)
   render()
   click(container, zh.modelAndService)
@@ -1186,7 +1314,7 @@ it('prepares the older approved run for chat and requests input only for actions
   expect(container.textContent).not.toContain(zh.previewDeploy)
   expect(container.textContent).toContain(zh.manageService)
   click(container, zh.previewInvoke)
-  expect(draft).toHaveBeenLastCalledWith(expect.stringContaining('已发布的第'), expect.objectContaining({ ...target }))
+  expect(draft).toHaveBeenLastCalledWith(expect.stringContaining('已发布的模型'), expect.objectContaining({ ...target }))
   click(container, zh.previewStop)
   expect(draft).toHaveBeenLastCalledWith(expect.not.stringContaining(zh.trialMissing), expect.objectContaining({ ...target }))
   publication.snapshot = () => result(1, { ...served, state: 'unknown' })
@@ -1215,11 +1343,11 @@ it('prepares the older approved run for chat and requests input only for actions
 })
 
 it('offers a call or a stop on a newer deployment without changing the evaluation receipt', () => {
-  const { publication, render, draft } = open()
+  const { publication, render, draft } = openReceipts()
   publication.snapshot = address => address.includes('/commit/') ? result(1) : result(1, served)
   render()
   click(container.querySelector('article[aria-label="' + zh.independentAssessment + '"]')!, zh.canvasDetail)
-  click(container, '管理第 1 版服务')
+  click(container, '管理模型服务')
   expect(container.textContent).toContain(zh.previewInvoke)
   expect(container.textContent).toContain(zh.previewStop)
   expect(container.textContent).not.toContain(zh.previewDeploy)
@@ -1227,8 +1355,8 @@ it('offers a call or a stop on a newer deployment without changing the evaluatio
   expect(draft).not.toHaveBeenCalled()
 })
 
-it('separates version planning from a request about one saved evaluation and keeps its exact result in the composer', () => {
-  const { publication, render, draft, save } = open()
+it('prepares a targeted evaluation request with its exact result in the composer', () => {
+  const { publication, render, draft } = openReceipts()
   const prepared = { ...occurrence(3, ['brief', 'data']), target: { ownerId: sessionId, version: 1 } }
   publication.retained.set(artifactAddress(sessionId, 1, undefined, publication.stamp), [done, start, prepared])
   publication.snapshot = () => {
@@ -1240,25 +1368,18 @@ it('separates version planning from a request about one saved evaluation and kee
   draft.mockImplementation(prompt => ({ prompt, confirm }))
   render()
   const dialog = () => page.current!.document.querySelector('[role="dialog"]')!
-  click(container, zh.iterationVersion)
-  expect(dialog().textContent).toContain(zh.iterationManual)
-  expect(dialog().querySelector('textarea')!.value).toContain('先讨论，不保存也不执行')
-  click(dialog(), zh.cancel)
-  expect(draft).not.toHaveBeenCalled()
   click(container.querySelector('article[data-kind="evaluation"]')!, zh.iterationScore)
-  expect(dialog().textContent).not.toContain(zh.iterationManual)
-  const prompt = dialog().querySelector('textarea')!.value
-  expect(prompt).toMatchInlineSnapshot(`"用第 1 版这次验收的统计，算一下每类挑出的有多少是对的、实际有多少被找到了。列出分子和分母，解释漏掉和多挑的影响。只分析已有结果。"`)
+  const prompt = dialog().querySelector('blockquote')!.textContent
+  expect(prompt).toMatchInlineSnapshot(`"用这次验收的统计，算一下每类挑出的有多少是对的、实际有多少被找到了。列出分子和分母，解释漏掉和多挑的影响。只分析已有结果。"`)
   click(dialog(), zh.append)
   expect(draft).toHaveBeenCalledWith(prompt, expect.objectContaining({
-    target, quote: artifactReference(done, 'evaluation') + '\n第 1 版 · 验收结果 · run-1',
+    target, quote: artifactReference(done, 'evaluation') + '\n验收结果 · run-1',
   }))
   expect(confirm).toHaveBeenCalledTimes(1)
-  expect(save).not.toHaveBeenCalled()
 })
 
 it('shows review volume on the same labeled set without sending a pilot to the student retest', () => {
-  const { publication, render } = open()
+  const { publication, render } = openReceipts()
   publication.other = [second]
   publication.snapshot = address => {
     const { learning: _student, selected, ...record } = result(address.endsWith('/2/run-2') ? 2 : 1)
@@ -1282,37 +1403,37 @@ it('shows review volume on the same labeled set without sending a pilot to the s
 })
 
 it('keeps the evaluation tab on a run change and returns to that run’s own chat result', () => {
-  const { publication, render, reveal, draft } = open()
+  const { publication, render, reveal, draft } = openReceipts()
   publication.other = [second]
   publication.snapshot = address => result(address.endsWith('/2/run-2') ? 2 : 1)
   render()
   click(container.querySelector('article')!, zh.canvasDetail)
-  click(container, '第 2 版')
-  click(page.current!.document, 'run-1 · 第 1 版 · 已完成')
+  click(container, 'run-2')
+  click(page.current!.document, 'run-1 · 已完成')
   expect(container.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toBe(zh.sectionEvaluation)
-  expect(container.textContent).toContain('基于第 1 版另拟训练方案')
-  expect(container.textContent).not.toContain('基于第 2 版另拟训练方案')
+  expect(container.textContent).toContain('基于这次训练另拟方案')
+  expect(container.textContent).not.toContain('第 2 版')
   click(container, zh.canvasReveal)
   expect(reveal).toHaveBeenCalledWith(expect.objectContaining({ target, commitId: test.commitId }), 'evaluation', expect.anything())
   expect(draft).not.toHaveBeenCalled()
 })
 
 it('keeps an unlinked run read-only without a button pointing at the wrong chat turn', () => {
-  const { publication, render, draft } = open()
+  const { publication, render, draft } = openReceipts()
   publication.retained.set(artifactAddress(sessionId, 1, undefined, publication.stamp), [second])
   publication.snapshot = address => result(address.endsWith('/2/run-2') ? 2 : 1)
   render()
   click(container.querySelector('article')!, zh.canvasDetail)
-  click(container, '第 2 版')
-  click(page.current!.document, 'run-1 · 第 1 版 · 已完成')
+  click(container, 'run-2')
+  click(page.current!.document, 'run-1 · 已完成')
   expect(container.textContent).toContain(zh.runReadOnly)
   expect(container.textContent).not.toContain(zh.canvasReveal)
-  expect(container.textContent).not.toContain('基于第 1 版另拟训练方案')
+  expect(container.textContent).not.toContain('基于这次训练另拟方案')
   expect(draft).not.toHaveBeenCalled()
 })
 
 it('compares identical conditions, warns on critical regressions and removes the delta on a mismatched split', () => {
-  const { publication, render, draft } = open()
+  const { publication, render, draft } = openReceipts()
   publication.other = [second]
   publication.snapshot = address => result(address.endsWith('/2/run-2') ? 2 : 1)
   render()
@@ -1322,48 +1443,48 @@ it('compares identical conditions, warns on critical regressions and removes the
   expect(metrics()?.textContent).toContain('增加 1 条')
   expect(metrics()?.textContent).toContain('减少 3 条')
   expect(container.textContent).toContain(zh.adjustInstruction)
-  expect(container.textContent).toContain('本版复测通过')
-  expect(container.textContent).toContain('试用或发布第 2 版')
-  expect(container.textContent).toContain('暂不建议替换对照版。即使能试用，也请先核对错误变化和验收结果。')
+  expect(container.textContent).toContain('复测通过')
+  expect(container.textContent).toContain('试用或发布模型')
+  expect(container.textContent).toContain('暂不建议替换对照模型。即使能试用，也请先核对错误变化和验收结果。')
   expect(container.textContent).not.toContain(zh.compareCandidate)
   expect(draft).not.toHaveBeenCalled()
-  click(container, '查看第 1 版的模型与服务')
+  click(container, '查看run-1的模型与服务')
   click(container, zh.previewTrial)
-  expect(draft).toHaveBeenLastCalledWith(expect.stringContaining('第 1 版 run-1'),
+  expect(draft).toHaveBeenLastCalledWith(expect.stringContaining('run-1'),
     expect.objectContaining({ ...target, scoring: 'scores-1' }))
-  click(container, '基于第 2 版另拟训练方案')
-  expect(draft).toHaveBeenCalledWith(expect.stringContaining('第 2 版 run-2'), expect.objectContaining(second.target))
+  click(container, '基于这次训练另拟方案')
+  expect(draft).toHaveBeenCalledWith(expect.stringContaining('run-2'), expect.objectContaining(second.target))
   publication.snapshot = address => address.endsWith('/2/run-2') ? result(2) : result(1, undefined, 'other')
   render()
   expect(container.textContent).toContain(zh.conditionsDiffer)
-  expect(container.textContent).not.toContain('查看第 1 版的模型与服务')
+  expect(container.textContent).not.toContain('查看run-1的模型与服务')
   expect(container.querySelector('textarea')).toBeNull()
   expect(metrics()).toBeNull()
 })
 
 it('names the selected trial even when the reference has since been deployed', () => {
-  const { publication, render, draft } = open()
+  const { publication, render, draft } = openReceipts()
   publication.other = [second]
   publication.snapshot = address => address.endsWith('/2/run-2') ? result(2) : result(1, address.includes('/commit/') ? undefined : served)
   render()
   click(container.querySelector('article')!, zh.canvasDetail)
-  click(container, '查看第 1 版的模型与服务')
+  click(container, '查看run-1的模型与服务')
   expect(container.textContent).toContain(zh.previewInvoke)
   expect(container.textContent).not.toContain(zh.previewTrial)
   expect(draft).not.toHaveBeenCalled()
-  click(container.querySelector('[role="group"][aria-label="run-2 · 第 2 版"]')!, '试用或发布第 2 版')
+  click(container.querySelector('[role="group"][aria-label="run-2"]')!, '试用或发布模型')
   click(container, zh.previewTrial)
-  expect(draft).toHaveBeenLastCalledWith(expect.stringContaining('第 2 版 run-2'),
+  expect(draft).toHaveBeenLastCalledWith(expect.stringContaining('run-2'),
     expect.objectContaining({ ...second.target, scoring: 'scores-2' }))
 })
 
 it.each(['trial', 'deploy'] as const)('explains when to wait and offers only a stop request until a %s result arrives', action => {
-  const { publication, render, draft } = open()
+  const { publication, render, draft } = openReceipts()
   let receipt: Receipt = { ...served, action, state: 'unknown' }
   publication.snapshot = address => address.includes('/commit/') ? result(1) : result(1, receipt)
   render()
   click(container.querySelector('article[aria-label="' + zh.independentAssessment + '"]')!, zh.canvasDetail)
-  click(container, '核对第 1 版状态')
+  click(container, '核对运行状态')
   expect(container.textContent).toContain('尚未收到结果')
   expect(container.textContent).toContain('仍在执行，请等待结果')
   expect(container.textContent).toContain('若操作已中断，请核对函数名并申请停用，不要重复提交')
@@ -1381,20 +1502,20 @@ it.each(['trial', 'deploy'] as const)('explains when to wait and offers only a s
 })
 
 it('names the version to check before it has independent results', () => {
-  const { publication, render, draft } = open(undefined, false, { current: { status: 'done' } })
+  const { publication, render, draft } = openReceipts(undefined, false, { current: { status: 'done' } })
   const first = result(1)
   publication.snapshot = () => ({ ...first, record: { ...first.record, latestVersion: 1, versions: [1] }, learning: {
     model: 'teacher', sourceDigest: 'data', callDigest: 'call', gate: { field: 'status', falsePositive: 'paid', maxErrors: 5 },
   } })
   render()
   click(container.querySelector('article')!, zh.reviewResults)
-  expect(container.textContent).not.toContain('试用或发布第 1 版')
-  click(container, '检查第 1 版复测条件')
-  expect(draft).toHaveBeenLastCalledWith(expect.stringContaining('第 1 版 run-1'), expect.objectContaining(target))
+  expect(container.textContent).not.toContain('试用或发布模型')
+  click(container, '检查复测条件')
+  expect(draft).toHaveBeenLastCalledWith(expect.stringContaining('run-1'), expect.objectContaining(target))
 })
 
 it('offers review and training on separate turns from a saved revision and hides both after submission', () => {
-  const { publication, render, draft } = open()
+  const { publication, render, draft } = openReceipts()
   const brief = briefs[0]!
   publication.other = [brief]
   const { selected, ...untrained } = result(2)
@@ -1407,7 +1528,7 @@ it('offers review and training on separate turns from a saved revision and hides
   click(goalCard, zh.canvasDetail)
   expect(container.textContent).not.toContain(zh.requestTraining)
   click(container, zh.learningAllow)
-  expect(draft).toHaveBeenLastCalledWith(expect.stringContaining('第 2 版'), expect.objectContaining({ target: brief.target }))
+  expect(draft).toHaveBeenLastCalledWith(expect.stringContaining('所选教师标注'), expect.objectContaining({ target: brief.target }))
   publication.snapshot = address => address.includes('/commit/') ? untrained : {
     ...untrained, learning: { ...untrained.learning, review: { decision: 'accept', reason: 'Reviewed', sampleSize: 3 } },
   }
@@ -1455,7 +1576,7 @@ it('opens the referenced internal error on its original page and returns to the 
   await act(async () => { click(container, zh.canvasReveal) })
   expect(reveal).toHaveBeenCalledWith(occurrence, 'evaluation', expect.any(AbortSignal))
   click(container, zh.canvasBack)
-  expect(container.querySelector('article[data-selected=true]')?.textContent).toContain(zh.canvasScore)
+  expect(container.querySelector('article[data-kind=evaluation]')?.textContent).toContain(zh.canvasScore)
 })
 
 it('does not offer a nearby self-test example when the cited record is missing', () => {

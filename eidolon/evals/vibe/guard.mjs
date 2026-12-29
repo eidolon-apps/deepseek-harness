@@ -12,7 +12,8 @@ export function permitted(root, name, args) {
   const local = path => typeof path === 'string' && !path.includes('\0')
     && (resolve(root, path) === root || resolve(root, path).startsWith(root + sep))
     && !path.split(/[\\/]/u).some(part => part.startsWith('.') && part.length > 1)
-  if (name === 'read' && args.file_path === resolve(root, '../profiles/sdk/node_modules/@eidolon-apps/dsh-infra/skills/eidolon-training/classification.md')) return true
+  const guides = ['classification.md', 'execution.md']
+  if (name === 'read' && guides.some(file => args.file_path === resolve(root, '../profiles/sdk/node_modules/@eidolon-apps/dsh-infra/skills/eidolon-training', file))) return true
   if (name === 'skill') return args.name === 'eidolon-training'
   if (training.has(name)) {
     if (args.file && !local(args.file)) return false

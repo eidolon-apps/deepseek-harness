@@ -7,7 +7,8 @@ import { parseArgs } from 'node:util'
 import { DeepSeekHarness } from '../../../packages/sdk/client/lib/index.js'
 import { latestPersistedSessionPaths } from '../../../packages/test-support/session-snapshot/lib/index.js'
 import { profileFor } from '../replay/profile.mjs'
-import { cases, blind } from './suite.mjs'
+import { blind } from './suite.mjs'
+import { scenarios } from './research.mjs'
 import { materials } from './materials.mjs'
 import { grade } from './grade.mjs'
 
@@ -20,7 +21,7 @@ const out = resolve(values.out)
 const parallel = Number(values.parallel)
 assert(Number.isInteger(parallel) && parallel > 0 && parallel <= 4)
 const pending = positionals.map(id => {
-  const row = cases.find(item => item.id === id)
+  const row = scenarios.find(item => item.id === id)
   assert(row, 'Unknown case ' + id)
   assert(!blind(row).turns.some(turn => turn.setup), 'Requires an existing record fixture: ' + id)
   assert(!existsSync(join(out, id + '.json')), 'Results already exist for ' + id)

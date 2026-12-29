@@ -1,15 +1,16 @@
 /** Read-only suggestions for a single decision. The model supplies intent, the Host supplies trusted state. */
+import { citedAttempt, researchIndex, researchKey } from '../shared/research.ts'
 import type { EidolonPlan, EidolonWorkItem } from '../shared/training.ts'
 
-const goals = ['discuss', 'design', 'implement', 'criteria', 'prepare', 'evaluate', 'fit', 'reproduce', 'compare', 'diagnose', 'trial', 'status', 'stop', 'retry'] as const
+const goals = ['discuss', 'inspect', 'design', 'implement', 'criteria', 'prepare', 'evaluate', 'fit', 'reproduce', 'compare', 'diagnose', 'trial', 'status', 'stop', 'retry'] as const
 const evidence = ['table', 'table-audit', 'exact-match', 'text-input', 'reference', 'predictions', 'program', 'model', 'examples', 'measurements', 'attached-model', 'custom-method', 'requires-network', 'restricted'] as const
 
 /** Model observations are hints only. They never establish a permission, path, measurement or execution. */
 export const adviceParameter = {
   type: 'object', additionalProperties: false, description: 'Read only. Supply alone to recover current work or choose a route. Omit unknown facts. Pin a saved item with id and version.',
   properties: {
-    goal: { type: 'string', enum: goals, required: true, description: 'Use implement for a request to write a new experiment program, design for a plan alone.' },
-    evidence: { type: 'array', items: { type: 'string', enum: evidence }, description: 'Only observed evidence. text-input means one field to classify, table-audit means duplicate or conflict checks, exact-match means count identical predictions and references.' },
+    goal: { type: 'string', enum: goals, required: true, description: 'Use inspect for local material checks alone, prepare for a requested report task, implement for a request to write a new experiment program, design for a plan alone.' },
+    evidence: { type: 'array', items: { type: 'string', enum: evidence }, description: 'Only observed evidence. Use program only for a verified runnable entry. text-input means one field to classify, table-audit means duplicate or conflict checks, exact-match means count identical predictions and references.' },
     execute: { type: 'boolean', description: 'The current user explicitly requested execution. This is never approval.' },
     id: { type: 'string' }, version: { type: 'integer' }, run: { type: 'string' },
   },
@@ -32,6 +33,7 @@ function position(item: EidolonWorkItem) {
   const { id, version, title, status, run, missing, deliverable, selected } = item
   return {
     id, version, title, status, deliverable, selected, ...run && { run }, ...missing.length && { missing },
+    ...item.decision && { decision: item.decision },
     ...item.result && { verifiedFiles: item.result.files.length, missingOutputs: item.result.missing },
   }
 }
@@ -49,22 +51,28 @@ export function advise(request: Request, { plan, specialist }: State) {
   const open = items.filter(row => row.status === 'pending' || row.status === 'running')
   const target = id !== undefined ? items.find(row => row.id === id && row.version === version)
     : run !== undefined ? items.find(row => row.run === run) : undefined
+  const check = plan?.observations?.find(row => row.id === id && row.version === version)
   const current = target && latest.get(target.id) === target
   const context = {
     revision: plan?.revision ?? 0, ...plan && { goal: plan.goal },
+    ...check && { check: { id: check.id, version: check.version } },
     ...target && { target: position(target), current, sources: target.sources },
     ...specialist && { specialist }, ...open.length && { open: open.map(position) },
     selectedIds: [...latest.values()].filter(row => row.selected).map(row => row.id),
     ...plan && { changed: plan.changedIds?.map(key => latest.get(key)).filter(row => !!row).map(position) },
   }
   const hint = (route: string, next: string) => ({ ...context, route, next })
-  if ((id === undefined) !== (version === undefined) || (id !== undefined && !target)
+  if ((id === undefined) !== (version === undefined) || (id !== undefined && !target && !check)
     || (run !== undefined && (target ? target.run !== run : id !== undefined || specialist?.run !== run))) {
     return hint('resolve', 'Read the exact plan version or training run. Do not substitute the latest one.')
   }
   if (has.has('restricted') && goal !== 'status' && goal !== 'stop') {
     return hint('blocked', 'Leave restricted inputs untouched. Explain the access or evaluation constraint.')
   }
+  if (check && (goal === 'status' || goal === 'stop' || goal === 'retry' || goal === 'inspect')) {
+    return hint('read', 'Read this check with train_plan lookup. It has no execution attempt.')
+  }
+  if (goal === 'inspect') return hint('inspect', 'Use authorized read-only evidence or a supported local check. Report its scope and limits, then stop. If a necessary input is missing ask for that input only.')
   if (goal === 'discuss') return hint('discuss', 'Answer from available evidence. Do not edit or request compute.')
   if (goal === 'design') return hint('proposal', 'Save a discussable question, method, controls and missing evidence with train_plan. Stop there.')
   if (goal === 'status' || goal === 'stop' || goal === 'retry') {
@@ -86,6 +94,7 @@ export function advise(request: Request, { plan, specialist }: State) {
     return goal === 'stop' && specialist?.active ? hint('stop-training', 'Use train_stop for the active run and check release.')
       : hint('status', 'Read train_status. Reconcile the original run before changing anything.')
   }
+  if (target?.decision) return hint('analyze', 'Review the pinned judgment and its uncertainty. Only new evidence or a changed constraint justifies another decision. This is not an executable item.')
   if (target?.result?.missing.length) {
     return hint('analyze', 'Only partial output is verified. Identify the missing files. Do not claim completion or retry automatically.')
   }
@@ -122,4 +131,48 @@ export function advise(request: Request, { plan, specialist }: State) {
   }
   if (!has.has('program')) return hint('proposal', 'Save the decision and unknowns. Design a program around the requested evidence, metric and constraints. Do not invent inputs.')
   return hint('experiment', 'Prepare a distinct train_plan experiment with explicit files, entry, dependencies, outputs and limits. Preserve earlier sources. Review before any execution.')
+}
+
+/**
+ * Supply direct evidence with normal reads and edits, even when the caller never requests routing advice.
+ * @param plan - current authorized plan, including earlier versions.
+ * @param focus - items changed together, a single lookup, or the current branch tips on resume.
+ * @returns decision context, excluding raw inputs, unrelated history and execution rights.
+ */
+export function researchReview(plan: EidolonPlan, focus?: readonly EidolonWorkItem[]) {
+  const { records, successors } = researchIndex(plan)
+  const seen = new Set<string>()
+  const tips = focus ?? plan.items.filter(item => {
+    if (seen.has(item.id)) return false
+    seen.add(item.id)
+    return !successors.has(researchKey(item))
+  })
+  const review = tips.flatMap(item => {
+    if (!item.decision && !item.criteria && !item.sources?.length) return []
+    const sources = item.sources?.map(ref => {
+      const key = researchKey(ref)
+      const source = records.get(key)
+      if (!source) return { key, kind: 'unavailable' }
+      if ('measurements' in source) return { key, kind: 'observation', measurements: source.measurements }
+      if (ref.run) {
+        const receipt = citedAttempt(source, ref.run)
+        return { key, kind: 'attempt', run: ref.run, status: receipt?.status ?? 'unavailable',
+          ...receipt?.result && { missing: receipt.result.missing, metricCount: receipt.result.metrics.length } }
+      }
+      if (source.decision) return { key, kind: 'judgment', action: source.decision.action }
+      // The full agreement is available by lookup, including for a superseded design.
+      return { key, kind: 'design', ...source.criteria && { criteria: { id: source.id, version: source.version } } }
+    })
+    return [{
+      key: researchKey(item), ...sources?.length && { sources },
+      ...item.decision && { action: item.decision.action, ...item.decision.verdict && { verdict: item.decision.verdict } },
+      ...item.missing.length && { unresolved: item.missing },
+    }]
+  })
+  if (!review.length) return {}
+  const reviewing = tips.some(item => item.decision)
+  const scope = reviewing
+    ? 'A judgment is a recommendation only. Check cited facts and remaining constraints. Stop at the requested deliverable.'
+    : 'Use agreed criteria, not proposed additions. Assess the claim separately from the value of another check. Cite exact evidence. A plan grants no execution rights.'
+  return { review: { scope, items: review } }
 }

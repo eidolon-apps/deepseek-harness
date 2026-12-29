@@ -50,7 +50,7 @@ async function setup() {
   await ctx.plugin(resources)
   const connection = ctx.get('connection') as ConnectionHandle
   const feeds = registerCanvas(ctx, connection)
-  const actions = canvasFor(ctx, sessionId, connection, feeds)
+  const actions = canvasFor(ctx, sessionId, feeds)
   onTestFinished(async () => { await ctx.fiber.dispose() })
   return { ctx, actions, artifacts, followBoard }
 }

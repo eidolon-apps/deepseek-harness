@@ -421,7 +421,15 @@ describe('DSH approval cards', () => {
     const ask = vi.fn(async () => 'allowed-once')
     ctx.provide('approval', { request: ask })
     await call('train_inspect', { file, input: ['request'], answer: 'label', rows: [29, 40] })
-    expect(logs[0]?.message.content).toMatchInlineSnapshot(`
+    const part = logs[0]!.message.content[0]!
+    if (part.type !== 'text') throw new Error('Missing source report')
+    const { check, ...counts } = JSON.parse(part.text)
+    expect(check).toEqual({ id: expect.stringMatching(/^check-[a-f0-9-]{36}$/u), version: 1, digest: expect.stringMatching(/^[a-f0-9]{64}$/u) })
+    expect(logs[0]?.meta).toMatchObject({
+      eidolonTraining: { ownerId: local.sessionId, itemId: check.id, version: 1 },
+      eidolonArtifacts: { kinds: ['report'], commitId: expect.any(String) },
+    })
+    expect([{ type: part.type, text: JSON.stringify(counts) }]).toMatchInlineSnapshot(`
       [
         {
           "text": "{"on":"source","rows":40,"filtered":0,"columns":[{"name":"request","empty":0,"distinct":40,"longest":60},{"name":"label","empty":0,"distinct":4,"longest":21},{"name":"date","empty":0,"distinct":40,"longest":10},{"name":"current","empty":0,"distinct":1,"longest":4}],"instruction_count":1,"rows_with_instructions":[],"shown":[],"labels":{"repeated_inputs":0,"conflicts":0,"conflict_examples":[]}}",
@@ -429,6 +437,7 @@ describe('DSH approval cards', () => {
         },
       ]
     `)
+    local = local.reopen()
     const record = alteredBrief()
     await record.commit()
     expect((await call('train_run', { version: 2 })).error?.info).toMatchObject({ code: 'BRIEF_OUTDATED' })
@@ -451,8 +460,8 @@ describe('DSH approval cards', () => {
     expect(JSON.stringify(logs.at(-1)?.message.content)).not.toContain('eidolonTraining')
     expect(approvalText(record.brief!, infra.identity)).toMatchInlineSnapshot(`
       {
-        "en": "Train version 1: Classification. CPU only, at most 5 minutes for training and acceptance. Sends 40 rows of requests.jsonl and the training code to Eidolon Infra (https://test.invalid / team / test-user / dev).",
-        "zh": "训练第 1 版：Classification。只用 CPU，训练加验收最多 5 分钟。会把 requests.jsonl 里的 40 条数据和训练代码传到 Eidolon Infra（https://test.invalid / team / test-user / dev）。",
+        "en": "Train Classification. CPU only, at most 5 minutes for training and acceptance. Sends 40 rows of requests.jsonl and the training code to Eidolon Infra (https://test.invalid / team / test-user / dev).",
+        "zh": "训练目标为 Classification。只用 CPU，训练加验收最多 5 分钟。会把 requests.jsonl 里的 40 条数据和训练代码传到 Eidolon Infra（https://test.invalid / team / test-user / dev）。",
       }
     `)
     await jobs.outcomes[0]

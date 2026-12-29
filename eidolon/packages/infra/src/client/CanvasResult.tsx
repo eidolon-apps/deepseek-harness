@@ -9,7 +9,7 @@ import type { EidolonTrainingRunDetail, EidolonTrainingSnapshot } from '../share
 import type { ResultCard } from './canvas-layout.ts'
 import type { PrepareDraft } from './draft.ts'
 import type { NS } from './locales.ts'
-import { planItems, workState } from './Plan.tsx'
+import { CheckSummary, Judgment, planItems, workState } from './Plan.tsx'
 import { DraftReview } from './Playground.tsx'
 import { IterationAction } from './Iteration.tsx'
 import { TrainingLoss } from './TrainingLoss.tsx'
@@ -116,7 +116,7 @@ function CurrentProgress({ t, card, sessionId, directory, useResource, run, valu
   return render(undefined, <><span className={css.context}>{t('canvasMessage')}</span><Progress t={t} run={run} value={source} /></>)
 }
 
-function Summary({ card, value, t, review }: Copy & { card: ResultCard; value: Content; review?: (() => void) | undefined }) {
+function Summary({ card, value, t, review, compactPlan }: Copy & { compactPlan: boolean; card: ResultCard; value: Content; review?: (() => void) | undefined }) {
   const { kind, itemId, version } = card.address
   if (kind === 'plan' && value.plan) {
     const { latest, describe } = planItems(value.plan)
@@ -124,8 +124,12 @@ function Summary({ card, value, t, review }: Copy & { card: ResultCard; value: C
     const added = latest.filter(item => changed.has(item.id))
     if (added.length && added.every(item => item.deliverable === 'proposal')) {
       const one = added.length === 1 ? added[0] : undefined
+      if (compactPlan && one?.decision) return <>
+        <div className={css.summary}>{one.title}</div>
+        <div className={css.context}>{one.decision.conclusion}</div>
+      </>
       return <>
-        <div className={css.metadata}>{t('researchProposal')}</div>
+        {one?.decision ? <Judgment t={t} decision={one.decision} /> : <div className={css.metadata}>{t('researchProposal')}</div>}
         <div className={css.summary}>{added.map(item => item.title).join(' · ')}</div>
         <div className={css.context}>{one?.question ?? value.plan.goal}</div>
         {one?.missing.length ? <div className={css.context}>{t('guideGap', { items: one.missing.join(' · ') })}</div> : null}
@@ -138,6 +142,8 @@ function Summary({ card, value, t, review }: Copy & { card: ResultCard; value: C
     </>
   }
   if (kind === 'report') {
+    const check = value.plan?.observations?.find(row => row.id === itemId && row.version === version)
+    if (check) return <CheckSummary t={t} check={check} compact />
     const item = value.plan?.items.find(row => row.id === itemId && row.version === version)
     if (!item) return <span>{t('noReport')}</span>
     const { report } = item
@@ -217,9 +223,9 @@ function Summary({ card, value, t, review }: Copy & { card: ResultCard; value: C
   if (kind === 'brief') {
     const gate = learning?.gate
     return <>
-      {record.basedOn !== undefined && <span className={css.metadata}>{t('iterationReuse', { version: record.basedOn })}</span>}
+      {record.basedOn !== undefined && <span className={css.metadata}>{t('iterationReuse')}</span>}
       <div className={css.goal}>{record.goal}</div>
-      <span className={css.cardContext}>{t('standard', { version: record.standardVersion })}</span>
+      <span className={css.cardContext}>{t('standard')}</span>
       {gate && <span>{t('learningGate', { field: gate.field, value: gate.falsePositive, limit: gate.maxErrors })}</span>}
       {record.method && <span className={css.context} title={record.method}>{record.method}</span>}
     </>
@@ -227,7 +233,7 @@ function Summary({ card, value, t, review }: Copy & { card: ResultCard; value: C
   const { train, dev, test } = record
   return <>
     {kind === 'data' && record.sourceRun && record.basedOn !== undefined &&
-      <span className={css.metadata}>{t('iterationLineage', { version: record.basedOn })}</span>}
+      <span className={css.metadata}>{t('iterationLineage')}</span>}
     {kind === 'data' && learning
       ? <span className={css.context} title={learning.model}>{t('learningTeacher')} · {learning.model}</span>
       : <div className={css.cardContext}>{record.method ?? record.goal}</div>}
@@ -243,9 +249,9 @@ function Summary({ card, value, t, review }: Copy & { card: ResultCard; value: C
  * @param props - confirmed source, Session resource reader and local draft actions.
  * @returns a versioned summary and actions with no direct submission capability.
  */
-export function CanvasResult({ card, completion, overview, title, deliveryHeader, sessionId, directory, useResource, t, prepareDraft, detail, reveal, refresh }:
+export function CanvasResult({ card, completion, compactPlan = false, title, deliveryHeader, sessionId, directory, useResource, t, prepareDraft, detail, reveal, refresh }:
   Copy & {
-    card: ResultCard; completion: string | undefined; overview: boolean; title: string; sessionId: SessionId; directory: string; useResource: UseResource
+    card: ResultCard; completion: string | undefined; compactPlan?: boolean; title: string; sessionId: SessionId; directory: string; useResource: UseResource
     deliveryHeader?: ((action?: Delivery['action']) => ReactNode) | undefined
     prepareDraft: PrepareDraft; detail(requested?: 'evaluation' | 'models'): void; reveal(part?: 'predictions'): void; refresh(address: string): void
   }) {
@@ -258,7 +264,6 @@ export function CanvasResult({ card, completion, overview, title, deliveryHeader
   const receipt = status === 'live' && kind === 'delivery' && value?.state === 'ready' ? verifiedDelivery(target, value) : undefined
   if (status !== 'live' || (value?.state !== 'ready' && value?.state !== 'empty') ||
     (kind === 'delivery' ? !receipt : !matchesTarget(target, value))) {
-    if (overview) return <>{deliveryHeader?.()}<span className={css.content}>{t('canvasMissing')}</span></>
     return <>{deliveryHeader?.()}<div className={css.content}>
       <FailureNotice message={t('canvasMissing')} retryLabel={t('retry')} onRetry={() => { refresh(address) }} />
       <Button size="sm" onClick={() => { reveal() }}>{t('canvasReveal')}</Button>
@@ -291,10 +296,10 @@ export function CanvasResult({ card, completion, overview, title, deliveryHeader
       <div className={css.content}>
         {kind !== 'brief' && kind !== 'plan' && kind !== 'data' && <span className={css.cardContext} title={goal ?? record.title}>{goal ?? record.title}</span>}
         {receipt ? <DeliverySummary t={t} receipt={receipt} />
-          : source ? <Summary t={t} review={overview ? undefined : () => detail('evaluation')} card={card} value={source.value} /> : fallback}
-        {!overview && <DraftReview t={t} draft={draft} report={report} />}
+          : source ? <Summary t={t} compactPlan={compactPlan} review={() => detail('evaluation')} card={card} value={source.value} /> : fallback}
+        {<DraftReview t={t} draft={draft} report={report} />}
       </div>
-      {!overview && <div className={css.footer}>
+      {<div className={css.footer}>
         {predictions && <Button className={css.lead} size="sm" variant="outline"
           onClick={() => { reveal('predictions') }}>{t('predictionsInChat')}</Button>}
         <Button size="sm" className={predictions ? undefined : css.lead} variant={predictions ? 'ghost' : 'outline'}

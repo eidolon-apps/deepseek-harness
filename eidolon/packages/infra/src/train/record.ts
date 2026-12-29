@@ -70,7 +70,7 @@ type Without<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never
 type WorkEntry = z.infer<typeof workEntries[number]>
 /** Select only work plan decisions and report receipts. */
 export const isWork = (event: Entry): event is WorkEntry =>
-  event.kind === 'plan' || event.kind === 'standard' || event.kind === 'report' || event.kind === 'report-end'
+  event.kind === 'observation' || event.kind === 'plan' || event.kind === 'standard' || event.kind === 'report' || event.kind === 'report-end'
 
 /** One training run with everything recorded about it. */
 export interface Run {

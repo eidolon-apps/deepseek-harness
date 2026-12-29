@@ -139,7 +139,7 @@ function register(ctx: Context, connection: ConnectionHandle): void {
       chooseAsset: () => { chooseAsset(sessionId) },
       ...assetActions(ctx, sessionId),
       refreshTraining: () => { directory.refresh(sessionId) },
-      ...canvasFor(ctx, sessionId, connection, board),
+      ...canvasFor(ctx, sessionId, board),
       refresh: address => { source.refresh(address) },
       retryPage: address => { pages.retry(address) },
       appendFeedback: feedbackFor(ctx, sessionId, connection.generation),
@@ -171,6 +171,9 @@ function register(ctx: Context, connection: ConnectionHandle): void {
       name: 'conversation.user.text.node', key: SENT, locale: NS,
       inject: (sessionId): SentArtifactInjected => ({
         openEvidence: evidence(sessionId),
+        openResearch: (research, citation) => {
+          if (currentBinding(scope, sessionId)) sidebar.openTab(KIND, { params: { sessionId, research, citation } })
+        },
         openArtifact: (record, kind, error) => { openArtifact(scope, sessionId, record, kind, error) },
         openProposal: (version, citation) => { openProposal(scope, sessionId, version, citation) },
       }),

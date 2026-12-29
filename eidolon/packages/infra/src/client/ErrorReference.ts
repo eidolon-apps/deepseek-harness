@@ -54,9 +54,9 @@ export function errorSelection(line: string) {
  * @returns the full human-readable part of the reference, shared by preview and serialization.
  */
 export function errorSummary(t: Translate, source: ArtifactOccurrence, selected: readonly MarkedRow[], examples?: readonly EidolonTrainingErrorRow[]) {
-  const { version, runId } = source.target
+  const { runId } = source.target
   const rows = selected.map(item => item.row).join(', ')
-  const lines = [t('errorSource', { version, id: runId!, rows }), t('errorDiscuss')]
+  const lines = [t('errorSource', { id: runId!, rows }), t('errorDiscuss')]
   if (!examples) lines.push(t('errorNoExamples'))
   else {
     lines.push(t('errorUntrusted'))
@@ -80,7 +80,7 @@ export function errorChip(t: Translate, source: ArtifactOccurrence, selected: re
   const summary = errorSummary(t, source, selected, examples)
   const body = [marker, '[self-test:' + mode + ':' + positions + ']', summary].join('\n')
   const clipboardText = '\n> ' + body.replaceAll('\n', '\n> ') + '\n'
-  const label = t('errorLabel', { version: source.target.version, count: selected.length })
+  const label = t('errorLabel', { count: selected.length })
   return { source: SOURCE, label, ref: encodeURIComponent(source.target.ownerId) + clipboardText, clipboardText }
 }
 

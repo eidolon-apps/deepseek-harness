@@ -89,25 +89,29 @@ export function CompareRuns(props: Runs) {
   const { value: { selected, runs, record }, t } = props
   const [choice, choose] = useState<string>()
   const candidates = runs.filter(row => row.id !== selected?.id && row.status === 'done')
-  const source = record.sourceRun ? candidates.find(row => row.id === record.sourceRun)
-    : candidates.find(row => row.version === record.basedOn)
-  const earlier = candidates.find(row => row.id === choice) ?? source ?? candidates[0]
-  if (!selected || !earlier) return null
+  const source = candidates.find(row => row.id === record.sourceRun)
+  const earlier = choice ? candidates.find(row => row.id === choice) : source
+  if (!selected || !candidates.length) return null
   const labels = selected.adjustments?.map(key => t(adjustments[key]))
-  const caption = ({ id, version }: RecordView['runs'][number]) => earlier.version === selected.version
-    ? t('run', { id, version }) : t('canvasVersion', { version })
+  const caption = ({ id }: RecordView['runs'][number]) => t('run', { id })
   return <section className={css.report}>
     <div className={css.reportTitle}>
       <h3 className={css.heading}>{t('runComparison')}</h3>
-      <span className={css.label}>{caption(earlier)} → {caption(selected)}</span>
+      {earlier && <span className={css.label}>{caption(earlier)} → {caption(selected)}</span>}
     </div>
-    {record.basedOn && labels?.length && earlier === source ? <div className={css.label}>
+    {record.basedOn && labels?.length && source && earlier === source ? <div className={css.label}>
       {t('adjustedFrom', { version: record.basedOn, fields: labels.join(' · ') })}
     </div> : null}
-    {candidates.length > 1 && <Picker label={t('compareFrom')} value={earlier.id} change={choose}
-      options={candidates.map(({ id, version }) => ({ id, name: t('run', { id, version }) }))} />}
-    <RunEvidence key={earlier.id} {...props} runId={earlier.id} version={earlier.version} current={selected.id}
-      label={caption(earlier)} candidate={caption(selected)} />
+    {earlier ? <>
+      {candidates.length > 1 && <Picker label={t('compareFrom')} value={earlier.id} change={choose}
+        options={candidates.map(row => ({ id: row.id, name: caption(row) }))} />}
+      <RunEvidence key={earlier.id} {...props} runId={earlier.id} version={earlier.version} current={selected.id}
+        label={caption(earlier)} candidate={caption(selected)} />
+    </> : <div className={css.actions}>
+      {choice && <span role="status">{t('canvasMissing')}</span>}
+      <span>{t('compareFrom')}</span>
+      {candidates.map(row => <Button size="sm" key={row.id} onClick={() => choose(row.id)}>{caption(row)}</Button>)}
+    </div>}
   </section>
 }
 

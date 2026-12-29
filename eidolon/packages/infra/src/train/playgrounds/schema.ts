@@ -69,6 +69,7 @@ const event = z.strictObject({
   assetVersionId: assetId.nullable(),
 })
 const asset = z.discriminatedUnion('kind', [
+  z.strictObject({ ...owner, kind: z.literal('observation'), decision: facts('observation') }),
   z.strictObject({ ...owner, kind: z.literal('baseline'), decision: facts('baseline') }),
   z.strictObject({ ...owner, kind: z.literal('standard'), taskVersionId: taskId, decision: facts('standard') }),
   z.strictObject({ ...owner, kind: z.literal('review'), taskVersionId: taskId, decision: facts('review') }),
@@ -92,7 +93,7 @@ export type TrialDomain = Domain<typeof trialDomain>
 
 /** Published heads point to immutable training facts. */
 export const trainingDomain = defineDomain({
-  name: 'eidolon_playgrounds', version: 4, compatibleVersions: [1, 2, 3], tables: {
+  name: 'eidolon_playgrounds', version: 5, compatibleVersions: [1, 2, 3, 4], tables: {
     heads: domainTable<SessionId, z.infer<typeof head>>(head),
     commits: domainTable<z.infer<typeof commitId>, z.infer<typeof commit>>(commit),
     plan_versions: domainTable<z.infer<typeof planId>, z.infer<typeof plan>>(plan),

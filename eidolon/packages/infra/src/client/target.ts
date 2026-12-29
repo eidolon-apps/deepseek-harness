@@ -1,5 +1,6 @@
 /** Training result references are opaque outside this plugin and never come from tool text. */
 import type { SidebarRightNavigationParams } from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
+import { citedAttempt } from '../shared/research.ts'
 import { readTarget, type ArtifactKind, type ArtifactOccurrence, type ArtifactCitation } from '../shared/artifacts.ts'
 import type { ProposalVersionId } from '../shared/board.ts'
 import type { ReusableAsset } from '../shared/assets.ts'
@@ -12,7 +13,13 @@ export { readTarget }
 /** Same-Session navigation only. The board verifies membership before displaying a card. */
 export type EvidenceTarget = { resultSeq: SessionSeq } | { assetId: ReusableAsset['id']; messageSeq: SessionSeq }
 
+/** A sent quote points at authorized work or an exact earlier tool result. */
+export type ResearchLink =
+  | { key: string; run?: string }
+  | { token: string; resultSeq: SessionSeq; kind: ArtifactKind }
+
 export type CanvasTarget =
+  | { sessionId: SessionId; research: ResearchLink; citation: ArtifactCitation }
   | { sessionId: SessionId; evidence: EvidenceTarget }
   | { sessionId: SessionId; occurrence: ArtifactOccurrence; kind: ArtifactKind; error?: MarkedRow }
   | { sessionId: SessionId; versionId: ProposalVersionId; citation?: ArtifactCitation }
@@ -52,6 +59,7 @@ export function matchesTarget(target: EidolonTrainingTarget, value: EidolonTrain
     if (value.state !== 'ready' && value.state !== 'empty') return false
     if (value.plan?.ownerId !== target.ownerId) return false
     if (target.plan) return value.plan.revision === target.version
+    if (value.plan.observations?.some(row => row.id === target.itemId && row.version === target.version)) return true
     return value.plan.items.some(item => item.id === target.itemId && item.version === target.version)
   }
   if (value.state !== 'ready') return false
@@ -63,4 +71,20 @@ export function matchesTarget(target: EidolonTrainingTarget, value: EidolonTrain
 /** @param id - identifier parsed from a resource address. @returns whether it is a publication UUID. */
 export function isCommitId(id: string): boolean {
   return /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/u.test(id)
+}
+
+/**
+ * @param selection - the named result and optional terminal attempt chosen in the research view.
+ * @param value - current authorized snapshot.
+ * @returns whether both the result and the requested attempt remain available.
+ */
+export function matchesSelection(selection: { target: EidolonTrainingTarget; attempt?: string; delivery?: true }, value: EidolonTrainingSnapshot) {
+  const { target, attempt } = selection
+  if (!matchesTarget(target, value)) return false
+  if (selection.delivery && (value.state !== 'ready' || !target.runId
+    || (value.learning?.delivery ?? value.textRelease?.delivery)?.run !== target.runId)) return false
+  if (!attempt) return true
+  if (value.state !== 'ready' && value.state !== 'empty') return false
+  const item = value.plan?.items.find(row => row.id === target.itemId && row.version === target.version)
+  return !!item && !!citedAttempt(item, attempt)
 }

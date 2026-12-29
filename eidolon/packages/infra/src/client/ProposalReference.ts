@@ -56,7 +56,7 @@ export function preferencePrompt(t: Translate, choices: Exploration): string {
  */
 export function proposalOrigin(t: Translate, target: EidolonTrainingTarget): string {
   if (target.runId) return t('proposalSourceRun', { run: target.runId.slice(4), version: target.version })
-  return t(target.plan ? 'proposalSourcePlan' : target.itemId ? 'proposalSourceReport' : 'proposalSourceBrief', { version: target.version })
+  return t(target.plan ? 'proposalSourcePlan' : target.itemId ? 'proposalSourceReport' : 'proposalSourceBrief')
 }
 
 /** @param t - active locale. @param version - saved proposal with an optional pinned source.
@@ -67,7 +67,7 @@ export function proposalPrompt(t: Translate, version: SavedProposal, revise = fa
   const target = version.source?.target
   const { choices } = version
   const method = explorationCatalog.method.find(row => row.id === choices.method)
-  const summary = [t(revise ? 'proposalRequest' : 'proposalDiscussion', { version: version.revision })]
+  const summary = [t(revise ? 'proposalRequest' : 'proposalDiscussion')]
   if (target) summary.push(proposalOrigin(t, target))
   summary.push(...describe(t, choices))
   if (choices.stage === 'compare') {
@@ -88,7 +88,7 @@ const SOURCE = 'eidolon-proposal'
  * @returns a removable reference containing precisely the previewed summary.
  */
 export function proposalChip(t: Translate, version: SavedProposal, revise = false): ReferenceInsert {
-  const label = t(revise ? 'proposalRevise' : 'proposalVersion', { version: version.revision })
+  const label = t(revise ? 'proposalRevise' : 'proposalVersion')
   const request = revise ? '\n[revise-proposal]' : ''
   const ref = '\n' + proposalReference(version.versionId) + request + '\n' + proposalPrompt(t, version, revise) + '\n'
   return { source: SOURCE, label, ref, clipboardText: ref }

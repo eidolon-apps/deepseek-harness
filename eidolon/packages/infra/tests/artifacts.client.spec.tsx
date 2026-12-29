@@ -107,7 +107,7 @@ it('restores both destinations on one Chat node when history loads the missing c
   const { openArtifact, buttons } = actions(restored)
   expect(buttons[0]!.closest('[role="group"]')?.getAttribute('aria-label')).toBe('在训练场查看')
   expect(buttons.map(button => button.dataset.chatFocusKey)).toEqual(['brief', 'data'])
-  expect(buttons.map(button => button.textContent)).toEqual(['训练目标 第 1 版', '训练数据 第 1 版'])
+  expect(buttons.map(button => button.textContent)).toEqual(['训练目标', '训练数据'])
   act(() => { buttons[1]!.click() })
   expect(openArtifact).toHaveBeenCalledWith(restored[0]!.data, 'data')
 })
@@ -151,9 +151,9 @@ it('collapses repeated reads without losing the retest or its location in the sa
   ])
   const { buttons } = actions(displayed)
   expect(buttons.map(button => button.textContent)).toEqual([
-    '训练结果 第 1 版', '验收结果 第 1 版', '独立复测 第 1 版',
-    '训练结果 第 1 版', '验收结果 第 1 版',
-    '服务记录 第 1 版 查看记录',
+    '训练结果 run-1', '验收结果 run-1', '独立复测 run-1',
+    '训练结果 run-1', '验收结果 run-1',
+    '服务记录 run-1 查看记录',
   ])
 })
 
@@ -195,7 +195,7 @@ it('shows predictions only on the original authorized delivery result and keeps 
   const input = JSON.stringify(body)
   render(input)
   const label = () => host.querySelector('[data-chat-focus-key="delivery"]')?.textContent
-  expect(label()).toBe('试用结果 第 1 版 查看记录')
+  expect(label()).toBe('试用结果 run-1 查看记录')
   const results = host.querySelector<HTMLDetailsElement>('[data-chat-focus-key="predictions"]')!
   const summary = results.querySelector('summary')!
   expect(results.tabIndex).toBe(-1)
@@ -227,7 +227,7 @@ it('shows predictions only on the original authorized delivery result and keeps 
   for (const [action, title] of [['deploy', '发布记录'], ['invoke', '调用结果']] as const) {
     const record = { ...delivery, action, state: 'ready' }
     render(JSON.stringify({ ...body, ...record }), true, true, record)
-    expect(label()).toBe(title + ' 第 1 版 查看记录')
+    expect(label()).toBe(title + ' run-1 查看记录')
     expect(host.querySelector('details')?.open).toBe(false)
   }
   const stop = { ...delivery, action: 'stop', state: 'stopped', rows: 0 }
@@ -238,7 +238,7 @@ it('shows predictions only on the original authorized delivery result and keeps 
   render(publishedBody, true, true, published, stop)
   expect(host.querySelector('a')).toBeNull()
   render(JSON.stringify({ ...stop, version: 1, weights: body.weights }), true, true, stop)
-  expect(label()).toMatchInlineSnapshot('"服务已停用 第 1 版 查看记录"')
+  expect(label()).toMatchInlineSnapshot('"服务已停用 run-1 查看记录"')
   openArtifact.mockClear()
   act(() => { host.querySelector<HTMLButtonElement>('[data-chat-focus-key="delivery"]')!.click() })
   expect(openArtifact).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ commitId, target }), 'delivery')
@@ -517,4 +517,21 @@ it('opens the original conversation only after rechecking the version and both S
   mounted.set(undefined)
   expect(await attempt).toBe(false)
   expect(openSession).toHaveBeenCalledOnce()
+})
+
+it('recognizes both sources in a sent comparison without converting ordinary code or discussion into links', () => {
+  const facts = { read: () => undefined }
+  const first = '> [train_plan input@1 run first]'
+  const second = '> [train_plan sample@3]'
+  const result = '[artifact:00000000-0000-4000-8000-000000000010/10/run]'
+  for (const [a, b] of [[first, second], [first, '> ' + result], ['> ' + result, second]] as const) {
+    const quote = a + '\n' + b
+    expect(referenceRule.match(quote + '\n\nPlease compare.', 0, facts)).toMatchObject({
+      start: 0, end: quote.length,
+      data: { links: [a === first ? { key: 'input@1', run: 'first' } : { token: result },
+        b === second ? { key: 'sample@3' } : { token: result }] },
+    })
+  }
+  expect(referenceRule.match('[train_plan input@1]', 0, facts)).toBeUndefined()
+  expect(referenceRule.match('> [train_plan input@0]', 0, facts)).toBeUndefined()
 })
