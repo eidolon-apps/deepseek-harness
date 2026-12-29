@@ -120,6 +120,7 @@ export function ConversationContent(props: ConversationContentProps) {
       <WorkspaceChip
         buttonRef={pickerAnchor}
         label={chipTitle}
+        selected={workspaces.phase === 'ready' && sessionWorkspace !== undefined && pendingWorkspace === undefined}
         renderSlot={renderSlot}
         // A mark describes this Session, so it shows only while the control names this Session's workspace: not on
         // the placeholder, and not while a picked workspace is waiting for its own Session.

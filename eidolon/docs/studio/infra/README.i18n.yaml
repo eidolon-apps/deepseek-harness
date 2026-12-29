@@ -1,0 +1,52 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write eidolon/docs/studio/infra/README.md
+/infra-requirements-and-changes-for-eidolon-studio:
+  en: 5527c19285fc1a54
+  zh: 807bdcb520ac6dcb
+/infra-requirements-and-changes-for-eidolon-studio/summary:
+  en: 832ceb6bb2e12044
+  zh: 475b43f8564daa0a
+/infra-requirements-and-changes-for-eidolon-studio/table-of-contents:
+  en: c49f6bab3c370eb5
+  zh: fbf1ae5c6c0c81ca
+/infra-requirements-and-changes-for-eidolon-studio/console-and-resource-binding:
+  en: a272b4da700acd62
+  zh: 19f2bdc92d026d42
+/infra-requirements-and-changes-for-eidolon-studio/choosing-between-the-modal-sdk-and-infra-rest:
+  en: 527696a99b99fb1f
+  zh: 74296b42ef233de1
+/infra-requirements-and-changes-for-eidolon-studio/choosing-between-the-modal-sdk-and-infra-rest/volume-policy-example:
+  en: ead6e6d1848ef4f6
+  zh: 51d75c68f653e309
+/infra-requirements-and-changes-for-eidolon-studio/image-distribution:
+  en: 3e4c93935c8bc070
+  zh: 79abac30c59819eb
+/infra-requirements-and-changes-for-eidolon-studio/reclamation-and-deletion-protection:
+  en: cdff3fef0317859a
+  zh: 164154ed83210989
+/infra-requirements-and-changes-for-eidolon-studio/single-writer-and-generation-handoff:
+  en: c8c15d6a72eed1bc
+  zh: 6e1be49ae79b5d68
+/infra-requirements-and-changes-for-eidolon-studio/synchronization-and-durability:
+  en: 920a68f5eba5d2d3
+  zh: 162598ddfc95e7b3
+/infra-requirements-and-changes-for-eidolon-studio/backup-recovery-and-export:
+  en: 53f52ed58b3f1675
+  zh: 173f2c62e990eb39
+/infra-requirements-and-changes-for-eidolon-studio/runtime-lifecycle-and-inactivity:
+  en: 5f62ce379acb47ac
+  zh: 07d2e5e4ee228e74
+/infra-requirements-and-changes-for-eidolon-studio/sandbox-connect-and-browser-sessions:
+  en: e0fcbf5041c4fcd2
+  zh: 63bdf62be20bf4f7
+/infra-requirements-and-changes-for-eidolon-studio/oauth-connect-and-resource-delegation:
+  en: ff2b4dfb4eb3ff90
+  zh: 2312e45f4388586d
+/infra-requirements-and-changes-for-eidolon-studio/sizes-entitlements-and-metering:
+  en: 2faf44cc623354ee
+  zh: 39e93626e5510f12
+/infra-requirements-and-changes-for-eidolon-studio/guarantees-to-verify-together:
+  en: f6021900ad81c845
+  zh: 44b8759fbf821257

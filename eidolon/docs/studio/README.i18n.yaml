@@ -1,0 +1,40 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write eidolon/docs/studio/README.md
+/eidolon-studio-architecture-review:
+  en: 42dfbb7366cd33cb
+  zh: e06ece26ed33a32a
+/eidolon-studio-architecture-review/summary:
+  en: fa6a059849255954
+  zh: c4e80765820a7b1b
+/eidolon-studio-architecture-review/table-of-contents:
+  en: 7aa0b78861043e58
+  zh: 6bd1ce76acb4a06d
+/eidolon-studio-architecture-review/console-entry-and-resource-ownership:
+  en: 7dceb943c711ee2c
+  zh: ea419a7132466f6c
+/eidolon-studio-architecture-review/studio-service-and-api-responsibilities:
+  en: fe2b35da375be40a
+  zh: 80f830e6bd8d1785
+/eidolon-studio-architecture-review/image-and-runtime:
+  en: 4476d82002bed883
+  zh: d687adfbabc9f885
+/eidolon-studio-architecture-review/where-data-lives:
+  en: 80c2e0171a7d1f83
+  zh: 806d785ef6e7c715
+/eidolon-studio-architecture-review/reclamation-deletion-and-recovery:
+  en: e642e6bb2556b439
+  zh: 0f8614e7c4b1bdea
+/eidolon-studio-architecture-review/startup-shutdown-and-task-recovery:
+  en: c4b8ce6dbff8b132
+  zh: 612312277bbbae92
+/eidolon-studio-architecture-review/sign-in-and-connect-authorization:
+  en: 2325a7d6b0871796
+  zh: 7611c8bbd7f86dd2
+/eidolon-studio-architecture-review/compute-selection-and-metering:
+  en: 4cdc78fbf9b36249
+  zh: ec338fb9fcca2ea7
+/eidolon-studio-architecture-review/decisions-and-conditions-to-verify:
+  en: 3c664ca21264ae22
+  zh: a62319ae8dd5ea44

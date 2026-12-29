@@ -34,15 +34,17 @@ export function workspaceLabel(cwd: string): string {
  * marks the button is the same element it is without them.
  * @param props.label - chip label (see {@link workspaceLabel}); omitted → placeholder.
  * @param props.renderSlot - authorized renderer, which renders the marks inside the button.
+ * @param props.selected - the displayed workspace already owns this Session.
  * @param props.marked - true while a mark is registered, which the caller derives; the button renders the list then.
  * @param props.menuOpen - menu expansion echo.
  * @param props.onClick - menu toggle.
  * @returns the chip button element.
  */
-export function WorkspaceChip({ buttonRef, label, renderSlot, marked = false, menuOpen = false, onClick, t }: {
+export function WorkspaceChip({ buttonRef, label, renderSlot, selected = false, marked = false, menuOpen = false, onClick, t }: {
   buttonRef?: Ref<HTMLButtonElement>
   label?: string | undefined
   renderSlot: ConversationContentProps['renderSlot']
+  selected?: boolean
   marked?: boolean
   menuOpen?: boolean
   onClick?: () => void
@@ -55,6 +57,7 @@ export function WorkspaceChip({ buttonRef, label, renderSlot, marked = false, me
       ref={buttonRef}
       type="button"
       className={css.workspace}
+      data-workspace-selected={selected && !marked && !menuOpen || undefined}
       aria-label={t('hero.chooseWorkspace')}
       // The name reads the marks and then the button's own label; a list whose marks render nothing adds nothing.
       {...marked ? { id, 'aria-labelledby': `${markId} ${id}` } : {}}

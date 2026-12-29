@@ -6,6 +6,8 @@ Check what the agent chooses to do as the user changes goals or supplies evidenc
 
 Real model collection runs separately. See the [P3 blind evaluation](blind/README.md) for cost, isolation, findings and limitations.
 
+Use the [classification framework](framework/README.md) to find contrasts by task, method and evidence.
+
 ## Run from the repository root
 
 ```sh

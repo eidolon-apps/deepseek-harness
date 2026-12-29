@@ -3,8 +3,8 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write eidolon/evals/vibe/README.md
 /offline-vibe-training-cases:
-  en: e4609b7baf2f8ab4
-  zh: 6304d92b8be8a3f8
+  en: 5709d26a7014a041
+  zh: 3200b480b743e398
 /offline-vibe-training-cases/run-from-the-repository-root:
   en: 0db498071c1d98c1
   zh: eae0fdd3113d3021

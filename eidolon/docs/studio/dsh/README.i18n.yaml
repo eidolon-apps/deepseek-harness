@@ -1,0 +1,37 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write eidolon/docs/studio/dsh/README.md
+/dsh-requirements-and-changes-for-eidolon-studio:
+  en: 2abc6f9ed93c2590
+  zh: 9c21a941babc528f
+/dsh-requirements-and-changes-for-eidolon-studio/summary:
+  en: 1da4632270b33eec
+  zh: f5416fc814708f10
+/dsh-requirements-and-changes-for-eidolon-studio/table-of-contents:
+  en: ee354e038d7e42b5
+  zh: 65a813465bb15320
+/dsh-requirements-and-changes-for-eidolon-studio/image-startup-and-upgrades:
+  en: 62c77f6f4b4ebf09
+  zh: 7d7b08d3215ca3ed
+/dsh-requirements-and-changes-for-eidolon-studio/durable-paths-and-filesystem:
+  en: 96c085a820957d35
+  zh: 0469fdce19f4f7df
+/dsh-requirements-and-changes-for-eidolon-studio/save-acknowledgments-and-browser-state:
+  en: acd7d5db01e08b61
+  zh: fb5ca26263e37acb
+/dsh-requirements-and-changes-for-eidolon-studio/readiness-activity-and-shutdown:
+  en: 05f04bff03267244
+  zh: 99b62eb8c55abeb1
+/dsh-requirements-and-changes-for-eidolon-studio/task-state-and-recovery:
+  en: a9fa94cc2e5c0661
+  zh: b2dcabe1033cd759
+/dsh-requirements-and-changes-for-eidolon-studio/browser-identity-and-web-access:
+  en: 07aa43412477ca76
+  zh: 6d33ec59de9b99ce
+/dsh-requirements-and-changes-for-eidolon-studio/calling-infra-on-behalf-of-the-user:
+  en: 1780fa6e6ef47485
+  zh: b95b37e5386b25f7
+/dsh-requirements-and-changes-for-eidolon-studio/recovery-and-access-checks:
+  en: 2e3fab39dbd949ec
+  zh: a3651650feee3527
