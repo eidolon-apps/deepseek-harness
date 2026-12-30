@@ -113,15 +113,22 @@ function Starters({ t, prepareDraft, chooseAsset, beginExploration, useInput, us
   const ongoing = useSession(state => !state.blank)
   const chips = references.filter(row => !row.invalid && row.source.startsWith('eidolon-'))
   const kinds = chips.map(draftMaterial).filter(kind => !!kind)
-  const hint = chips.length ? materialHint(kinds) : files ? 'guideFiles' : writing ? 'guideDraft'
-    : busy ? 'guidePending' : ongoing ? 'guideChat' : 'canvasIntro'
+  const hasMaterials = chips.length > 0 || files > 0
+  const emptyHeading = writing || busy || ongoing ? 'guideResumeChat' : 'canvasEmpty'
+  const hint = () => {
+    if (chips.length) return materialHint(kinds)
+    if (files) return 'guideFiles'
+    if (writing) return 'guideDraft'
+    if (busy) return 'guidePending'
+    return ongoing ? 'guideChat' : 'canvasIntro'
+  }
   return <>
-    <h2 className={css.welcome}>{t(chips.length || files ? 'draftMaterials' : 'canvasEmpty')}</h2>
-    {(chips.length > 0 || files > 0) && <ul className={css.materials}>
+    <h2 className={css.welcome}>{t(hasMaterials ? 'draftMaterials' : emptyHeading)}</h2>
+    {hasMaterials && <ul className={css.materials}>
       {chips.map(chip => <li key={chip.occurrenceId}>{chip.label}</li>)}
       {files > 0 && <li>{t('fileCount', { count: files })}</li>}
     </ul>}
-    <span>{t(hint)}</span>
+    <span>{t(hint())}</span>
     <div className={css.inline}>
       <Button size="sm" variant="outline" aria-haspopup="dialog" icon={<IconLayersOutlineRegular size={15} />}
         onClick={chooseAsset}>{t('reuse')}</Button>
@@ -232,6 +239,13 @@ function Board(props: Props & {
     props.refreshBoard()
     props.refreshTraining()
   }
+  const showRequest = (citation: Parameters<typeof props.revealCitation>[0]) => {
+    const signal = controller.current?.signal
+    if (!signal || signal.aborted) return
+    void props.revealCitation(citation, signal).then(result => {
+      if (!signal.aborted && result !== 'cancelled') warn(result === 'landed' ? undefined : 'canvasRevealError')
+    })
+  }
   const reveal = async (card: Extract<Card, { type: 'proposal' }> | {
     type: 'result'; occurrence: ArtifactOccurrence; address: { kind: ArtifactKind }
   }, part?: 'predictions') => {
@@ -313,12 +327,8 @@ function Board(props: Props & {
               requested={!!location || (!follow && !!request && !evidence)}
               resume={() => { resume(true); locate(undefined); props.select() }}
               linked={!follow && !location && link && 'key' in link ? link : undefined}
-              back={request && 'research' in request && !follow && !location ? () => {
-                const signal = controller.current?.signal
-                if (signal) void props.revealCitation(request.citation, signal).then(result => {
-                  if (!signal.aborted && result !== 'cancelled') warn(result === 'landed' ? undefined : 'canvasRevealError')
-                })
-              } : undefined}
+              showRequest={showRequest}
+              back={request && 'research' in request && !follow && !location ? () => showRequest(request.citation) : undefined}
               receipt={receipt} fallback={props.children}
               reveal={(occurrence, kind) => { void reveal({ type: 'result', occurrence, address: { kind } }) }}
               t={t} head={head} sessionId={sessionId} directory={props.directory} useResource={useResource} prepareDraft={prepareDraft} />}

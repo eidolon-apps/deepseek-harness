@@ -1,12 +1,71 @@
 /** Read-only relationships between records already authorized for one conversation. */
 import { citedAttempt, researchIndex, researchKey } from '../shared/research.ts'
-import type { EidolonPlan, EidolonWorkItem, PlaygroundHistory, ResearchObservation } from '../shared/training.ts'
+import type {
+  EidolonBranch, EidolonPlan, EidolonPlanSource, EidolonPrerequisite, EidolonResearchTarget, EidolonWorkItem,
+  PlaygroundHistory, ResearchObservation,
+} from '../shared/training.ts'
 import { cardKey, selectionKey, type Card } from './canvas-layout.ts'
 
 export type ResearchPoint = { key: string } & (
   | { item: EidolonWorkItem | ResearchObservation }
   | { card: Card; sourceRun?: string }
 )
+
+/** One pair of node keys. Branch origins and citations can name different attempts.
+ * A prerequisite names a work version, never a consumed file or attempt.
+ */
+export interface ResearchLink {
+  source: string
+  target: string
+  branch?: EidolonBranch
+  citations?: EidolonPlanSource[]
+  prerequisite?: EidolonPrerequisite
+}
+
+function incoming(
+  item: EidolonWorkItem, records: ReadonlyMap<string, EidolonWorkItem | ResearchObservation>, missing: Set<string>,
+) {
+  const target = researchKey(item)
+  const links = new Map<string, ResearchLink>()
+  const resolve = (ref: EidolonResearchTarget) => {
+    const source = researchKey(ref)
+    const record = records.get(source)
+    if (!record || (ref.run && (!('deliverable' in record) || !citedAttempt(record, ref.run)))) {
+      missing.add(target)
+      return
+    }
+    let link = links.get(source)
+    if (!link) {
+      link = { source, target }
+      links.set(source, link)
+    }
+    return link
+  }
+  for (const ref of item.sources ?? []) {
+    const link = resolve(ref)
+    if (link) (link.citations ??= []).push(ref)
+  }
+  if (item.branch) {
+    const link = resolve(item.branch.from)
+    if (link) link.branch = item.branch
+  }
+  if (item.dependsOn.length && !item.prerequisites) missing.add(target)
+  for (const ref of item.prerequisites ?? []) {
+    const link = resolve(ref)
+    if (link) link.prerequisite = ref
+  }
+  return links.values()
+}
+
+function visible(link: ResearchLink, branch: EidolonBranch | undefined, change: EidolonPlanSource | undefined) {
+  if (link.citations?.some(ref => ref.relation === 'compare' || ref.relation === 'revise')) return true
+  // Revisions retain the original branch declaration, but extend the explicitly revised version.
+  if (branch && change?.relation === 'revise') return false
+  if (branch?.intent === 'continue') return !!link.branch
+  if (!link.citations?.some(ref => ref.relation === 'use')) return false
+  // A replacement can name the shared input as its origin. A parallel option can cite its peer.
+  return !branch || change?.relation === 'replace' || link.source !== researchKey(branch.from)
+}
 
 /**
  * @param card - a verified receipt or saved proposal.
@@ -23,30 +82,31 @@ export function cardPoint(card: Card) {
  * @param plan - the authorized work history for the current Session.
  * @param cards - published results and saved proposals in that Session.
  * @param history - authorized publication identities for the same Session.
- * @returns one point per decision or distinct result. Replaced inputs remain inspectable in the decision detail.
+ * @returns directed overview edges and all resolved plan relations, including alternative origins,
+ * replaced inputs and execution prerequisites. The missing set names targets with unresolved sources.
  */
 export function researchGraph(plan: EidolonPlan | undefined, cards: readonly Card[], history?: PlaygroundHistory) {
   const points = new Map<string, ResearchPoint>()
-  const edges: { source: string; target: string }[] = []
+  const edges: ResearchLink[] = []
+  const relations: ResearchLink[] = []
   const missing = new Set<string>()
+  if (plan) {
+    const { records } = researchIndex(plan)
+    for (const [key, item] of records) points.set(key, { key, item })
+    for (const item of plan.items) {
+      const change = item.sources?.find(ref => ref.relation === 'replace' || ref.relation === 'revise')
+      for (const link of incoming(item, records, missing)) {
+        relations.push(link)
+        if (visible(link, item.branch, change)) edges.push(link)
+      }
+    }
+  }
   const seen = new Set<string>()
   const connect = (source: string, target: string) => {
     const key = JSON.stringify([source, target])
     if (source === target || !points.has(source) || !points.has(target) || seen.has(key)) return
     seen.add(key)
     edges.push({ source, target })
-  }
-  if (plan) {
-    const { records } = researchIndex(plan)
-    for (const [key, item] of records) points.set(key, { key, item })
-    for (const item of plan.items) {
-      for (const ref of item.sources ?? []) {
-        const source = records.get(researchKey(ref))
-        if (!source || (ref.run && (!('deliverable' in source) || !citedAttempt(source, ref.run)))) {
-          missing.add(researchKey(item))
-        } else if (ref.relation !== 'replace') connect(researchKey(ref), researchKey(item))
-      }
-    }
   }
   const versions = history?.state === 'ready' ? history.versions : []
   const briefs = new Map(versions.filter(row => row.kind === 'brief').map(row => [row.commitId, row]))
@@ -126,5 +186,5 @@ export function researchGraph(plan: EidolonPlan | undefined, cards: readonly Car
       else missing.add(key)
     }
   }
-  return { points, edges, missing, resolve: (key: string) => aliases.get(key) ?? points.get(key) }
+  return { points, edges, relations, missing, resolve: (key: string) => aliases.get(key) ?? points.get(key) }
 }

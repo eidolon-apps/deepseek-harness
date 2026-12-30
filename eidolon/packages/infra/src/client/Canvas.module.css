@@ -693,12 +693,17 @@ button.trailLink {
 }
 
 .diagram {
-  height: clamp(300px, 49vh, 560px);
-  margin-block: 10px;
+  box-sizing: content-box;
+  max-height: clamp(260px, 49vh, 560px);
+  margin-block: 6px;
   border: 1px solid var(--dsw-alias-border-l3);
   border-radius: var(--dsw-radius-lg);
   overflow: hidden;
   background: var(--dsw-alias-bg-layer-1);
+}
+
+.diagram :global(.react-flow__controls) {
+  margin: 8px;
 }
 
 .diagram :global(.react-flow) {
@@ -716,6 +721,7 @@ button.trailLink {
 
 .point {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   align-content: center;
   height: 100%;
   text-align: start;
@@ -725,17 +731,41 @@ button.trailLink {
 
 .point strong {
   display: -webkit-box;
-  -webkit-line-clamp: 1;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+  -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
 
+.point strong:only-child {
+  -webkit-line-clamp: 3;
+}
+
 .point span {
-  font-size: 12px;
+  font-size: 13px;
+  line-height: 18px;
   color: var(--dsw-alias-label-secondary);
   white-space: nowrap;
   text-overflow: ellipsis;
   overflow: hidden;
+}
+
+.point span[data-status='blocked'] {
+  color: var(--dsw-alias-state-warn-label);
+}
+
+.point span[data-status='failed'] {
+  color: var(--dsw-alias-state-error-primary);
+}
+
+.diagram :global(.react-flow__node.selectable):focus-visible {
+  outline: 2px dashed var(--dsw-alias-label-primary);
+  outline-offset: 4px;
+}
+
+.diagram :global(.react-flow__node.selectable)[aria-current='false']:focus {
+  box-shadow: none;
 }
 
 .diagram :global(.react-flow__attribution) {

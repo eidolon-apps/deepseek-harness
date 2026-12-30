@@ -115,21 +115,26 @@ export function apply(ctx: Context, config: Config): void {
       throw new TrainingError('Open the record on this Host to plan or run a report.', 'BRIEF_NOT_READY')
     }
     return folderOf(agent)
-  })
+  }, () => activeLocations)
   registerApproval(ctx, runs, folderOf)
   ctx.inject(['webServer', 'eidolonPlaygrounds', 'workspaceRegistry', 'sessions'], scope => registerPages(scope, runs.delivery))
   keepFolder(ctx, home)
   if (holdoutFile) keepFolder(ctx, holdoutFile)
-  ctx.inject(['remoteAccess', 'sessions', 'sessionProjections'], async (scope) => {
-    const locations = await ArtifactLocations.register(scope)
+  ctx.inject(['sessions', 'sessionProjections'], async (scope) => {
+    const ready = ArtifactLocations.register(scope)
+    scope.inject(['remoteAccess'], async remote => {
+      const locations = await ready
+      if (remote.fiber.uid === null) return
+      new EidolonTraining(remote, runs, maxViewBytes, reports, locations)
+      new EidolonBoard(remote, locations)
+      registerRevision(remote, locations)
+    })
+    const locations = await ready
     if (scope.fiber.uid === null) return
     scope.effect(() => {
       activeLocations = locations
       return () => { if (activeLocations === locations) activeLocations = undefined }
     }, 'eidolon: verify current model selections')
-    new EidolonTraining(scope, runs, maxViewBytes, reports, locations)
-    new EidolonBoard(scope, locations)
-    registerRevision(scope, locations)
   })
 
   const path = join(SKILL, 'SKILL.md')

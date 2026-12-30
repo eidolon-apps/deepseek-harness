@@ -14,12 +14,15 @@ import type { TrainingRecord } from './record.ts'
 export async function observe(
   record: TrainingRecord, selectors: readonly unknown[], reading: Omit<ResearchObservation, 'id' | 'version'>,
 ): Promise<ResearchObservation> {
-  const scope = createHash('sha256').update(JSON.stringify(selectors)).digest('hex')
+  const population = reading.inspection
+  const identity = population?.on === 'training' ? [...selectors, population.trainingDigest] : selectors
+  const scope = createHash('sha256').update(JSON.stringify(identity)).digest('hex')
   const previous = record.work.observations.findLast(entry => entry.scope === scope)?.check
   if (previous?.digest === reading.digest && isDeepStrictEqual(previous.measurements, reading.measurements)) return previous
   const check = {
     id: previous?.id ?? brandString<EidolonWorkId>('check-' + randomUUID()),
     version: (previous?.version ?? 0) + 1, title: reading.title, digest: reading.digest, measurements: [...reading.measurements],
+    ...population && { inspection: population },
   }
   record.append({ kind: 'observation', scope, check })
   await record.commit()

@@ -13,6 +13,7 @@ import type { ResourceSnapshot } from '@deepseek-ai/dsh-client-resources/client'
 import type { ResourceProtocolMap } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { RemoteError, type RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
+import { researchChip, researchSource, workTitles } from '../src/client/ResearchReference.ts'
 import { errorChip, errorSource, errorSummary } from '../src/client/ErrorReference.ts'
 import { type ArtifactOccurrence } from '../src/shared/artifacts.ts'
 import { ErrorPages, errorsAddress, feedbackFor, type AppendFeedback } from '../src/client/feedback.ts'
@@ -305,7 +306,8 @@ describe('Training page', () => {
     click('检查复测条件')
     expect(prepareDraft.mock.calls[0]?.[0]).toContain('单独授权')
     click(zh.quoteReport)
-    expect(prepareDraft.mock.calls[1]?.[1]).toMatchObject({ ...firstTarget, quote: expect.stringContaining('8/89') })
+    expect(prepareDraft.mock.calls[1]?.[1]).toMatchObject({ ...firstTarget, reportSummary: expect.stringContaining('8/89') })
+    expect(prepareDraft.mock.calls[1]?.[1]).not.toHaveProperty('quote')
     const baseline = { ...selected.baseline, of: 88 }
     renderTab(() => live({ ...record, selected: { ...selected, baseline }, learning: teacher }), options)
     expect(container.textContent).not.toContain('个百分点')
@@ -528,6 +530,7 @@ const plan: EidolonPlan = {
     {
       id: next, version: 1, title: 'Compare results', question: 'Does this match?', criteria: 'Same references',
       unit: 'example', files: [], deliverable: 'baseline', selected: true, status: 'blocked', missing: ['files'], dependsOn: [first],
+      prerequisites: [{ id: first, version: 2 }],
     },
     {
       id: first, version: 1, title: 'Original check', question: 'What changed?', unit: 'case', files: [],
@@ -859,8 +862,9 @@ describe('Playground', () => {
     expect(container.textContent).toContain('Initial input')
     expect(prepareDraft).not.toHaveBeenCalled()
     click(zh.planDiscuss)
-    expect(prepareDraft).toHaveBeenCalledWith(expect.stringContaining('input_check'),
-      expect.objectContaining({ target: { itemId: first, version: 1, ownerId } }))
+    expect(prepareDraft).toHaveBeenCalledWith(expect.stringContaining('Initial input'),
+      expect.objectContaining({ target: { itemId: first, version: 1, ownerId }, quote: '[train_plan input_check@1]' }))
+    expect(prepareDraft.mock.calls[0]![0]).not.toContain('input_check')
   })
 
   it.each([
@@ -878,12 +882,26 @@ describe('Playground', () => {
       if (label !== other) expect(container.textContent).not.toContain(other)
     }
     click(label)
-    expect(prepareDraft).toHaveBeenCalledWith(expect.stringContaining('input_check'),
-      expect.objectContaining({ target: { itemId: first, version: 2, ownerId } }))
-    if (status !== 'ready') expect(prepareDraft.mock.calls[0]![0]).toContain('original-42')
+    const quote = status === 'ready' ? '[train_plan input_check@2]' : '[train_plan input_check@2 run original-42]'
+    expect(prepareDraft).toHaveBeenCalledWith(expect.stringContaining('Check script'),
+      expect.objectContaining({ target: { itemId: first, version: 2, ownerId }, quote }))
+    const [request] = prepareDraft.mock.calls[0]!
+    expect(request).not.toMatch(/input_check|original-42/u)
+    expect(request).toContain(status === 'pending' ? '不要重新提交' : '审批')
   })
 
-  it('keeps scope edits through a refresh, previews only ids and resets them on revision changes', () => {
+  it('shows the prerequisite as published and never borrows the new name when its source disappears', () => {
+    const dependent = { ...plan.items[1]!, prerequisites: [{ id: first, version: 1 }], missing: [first] }
+    const items = [plan.items[0]!, dependent, plan.items[2]!]
+    renderTab(() => live({ state: 'empty', plan: { ...plan, items } }))
+    expect(container.textContent).toContain('需要 Original check')
+    expect(container.textContent).not.toContain('需要 Check the inputs')
+    renderTab(() => live({ state: 'empty', plan: { ...plan, items: items.slice(0, 2) } }))
+    expect(container.textContent).toContain('需要 ' + zh.canvasMissing)
+    expect(container.textContent).not.toContain('需要 Check the inputs')
+  })
+
+  it('keeps scope edits through refresh, previews names with pinned references and resets on revision changes', () => {
     const confirm = vi.fn(() => 'added' as const)
     const prepareDraft = vi.fn<PrepareDraft>(prompt => ({ prompt, confirm }))
     const read = () => live(structuredClone(currentPlan))
@@ -900,10 +918,11 @@ describe('Playground', () => {
     expect(container.textContent).toContain(zh.willSelect)
     expect(container.textContent).toContain(zh.willRemove)
     click(zh.previewScope)
-    const [prompt] = prepareDraft.mock.calls[0]!
+    const [prompt, selection] = prepareDraft.mock.calls[0]!
+    expect(selection).toMatchObject({ revision: 3, quote: '[train_plan revision 3] input_check@2' })
     expect(prompt).toMatchInlineSnapshot(`
-      "请只更新当前方案的选择，保留以下任务编号和记录，取消其余选择。如记录已变，请先和我核对。仅更新方案，不执行、不训练、不发布。
-      input_check"
+      "请只选中以下任务，取消其余选择并保留全部记录。如果方案已变，先和我核对。只更新选择，不执行、不训练、不发布。
+      Check the inputs"
     `)
     click(zh.cancel, page.current?.document)
     expect(confirm).not.toHaveBeenCalled()
@@ -913,6 +932,26 @@ describe('Playground', () => {
     renderTab(() => live({ state: 'empty', plan: { ...plan, revision: 4 } }), { prepareDraft })
     expect(boxes().map(box => box.checked)).toEqual([false, true])
     expect(container.textContent).not.toContain(zh.willSelect)
+  })
+
+  it('labels the inspected rows when two checks of the same file share a name and a digest', () => {
+    const params = { sessionId: SESSION, training: { ownerId, itemId: first, version: 1 } }
+    const table = { id: first, version: 1, title: 'input.csv', digest: 'a'.repeat(64), measurements: [{ name: 'rows', value: 100 }] }
+    const research: EidolonPlan = {
+      ...plan, items: [], observations: [
+        { ...table, inspection: { on: 'source', filters: 0 } },
+        { ...table, id: next, measurements: [{ name: 'rows', value: 60 }],
+          inspection: { on: 'training', filters: 1, briefVersion: 1, trainingDigest: 'b'.repeat(64) } },
+      ],
+    }
+    renderTab(() => live({ state: 'empty', plan: research }), { params })
+    expect(container.textContent).toContain(zh.checkSource)
+    expect(container.textContent).toContain(zh.canvasRows + ' · 100')
+    const training = { sessionId: SESSION, training: { ownerId, itemId: next, version: 1 } }
+    renderTab(() => live({ state: 'empty', plan: research }), { params: training, revision: 2 })
+    expect(container.textContent).toContain(zh.checkFilteredTraining)
+    expect(container.textContent).toContain(zh.canvasRows + ' · 60')
+    expect(container.textContent).not.toContain(zh.canvasRows + ' · 100')
   })
 
   it('follows exact evidence links in both directions without editing the chat or starting a run', () => {
@@ -953,7 +992,11 @@ describe('Playground', () => {
     expect(record.querySelector('summary')?.textContent).not.toContain(item.id)
     expect(prepareDraft).not.toHaveBeenCalled()
     click(zh.analyzeReport)
-    expect(prepareDraft.mock.calls[0]?.[1]).toMatchObject({ revision: latest.revision, ownerId, quote: expect.stringContaining(item.id) })
+    expect(prepareDraft.mock.calls[0]?.[1]).toMatchObject({
+      target: { ownerId, itemId: item.id, version: item.version }, attempt: item.report!.run,
+      quote: '[train_plan ' + item.id + '@' + item.version + ' run ' + item.report!.run + ']',
+      reportSummary: expect.stringContaining('600'),
+    })
     renderTab(() => live(currentPlan), { prepareDraft, params })
     expect(container.textContent).not.toContain(zh.analyzeReport)
   })
@@ -1193,7 +1236,8 @@ describe('Self-test review', () => {
       list: observable({ byId: {} }),
     })
     ctx.provide('slots', { registerFactory: noop, inject: noop, subscribe: noop, entries: () => [] })
-    ctx.provide('uiSession', { provide: noop })
+    const pendingInteractions = observable(new Map<SessionId, { kind: string }>())
+    ctx.provide('uiSession', { provide: noop, pendingInteractions })
     ctx.provide('locale', { register: noop, bind: () => String, subscribe: noop })
     ctx.provide('configForms', { get: () => undefined, developerTools: { enabled: observable(false) } })
     try {
@@ -1338,6 +1382,17 @@ describe('Self-test review', () => {
       expect(changed.confirm()).toBe('draftBlocked')
       binding = current
       const selection = { ownerId, revision: plan.revision, address: 'scope' }
+      const runRequest = { ...selection, requestExecution: true as const }
+      const earlier = prepare('Request execution', runRequest)
+      if (typeof earlier === 'string') throw new Error('No request preview')
+      pendingInteractions.set(new Map([[SESSION, { kind: 'approval' }]]))
+      expect(earlier.confirm()).toBe('approvalInChat')
+      expect(prepare('Request execution', runRequest)).toBe('approvalInChat')
+      expect(prepare('Continue discussing', selection)).toMatchObject({ prompt: 'Continue discussing' })
+      pendingInteractions.set(new Map([[OTHER, { kind: 'approval' }]]))
+      expect(prepare('Request execution', runRequest)).toMatchObject({ prompt: 'Request execution' })
+      pendingInteractions.set(new Map())
+      expect(editor.state.getSnapshot().draft).not.toContain('Request execution')
       const refreshed = prepare('Select first item', selection)
       const outdated = prepare('Remove every selection', selection)
       if (typeof refreshed === 'string' || typeof outdated === 'string') throw new Error('No plan preview')
@@ -1346,6 +1401,60 @@ describe('Self-test review', () => {
       scope.set({ status: 'live', value: { ...currentPlan, plan: { ...plan, revision: plan.revision + 1 } } })
       expect(outdated.confirm()).toBe('draftBlocked')
       expect(editor.state.getSnapshot().draft).not.toContain('Remove every selection')
+      editor.setDraft('Existing draft')
+      const snapshot = vi.fn(async (): Promise<RemoteResult<ResourceProtocolMap['eidolon-training']>> =>
+        ({ ok: true, value: currentPlan }))
+      Object.assign(ctx.remote.eidolonTraining, { snapshot })
+      scope.set({ status: 'live', value: currentPlan })
+      const pair = prepare('Compare these inputs', {
+        research: true, ownerId, address: 'scope', target: { ownerId, itemId: next, version: 1 },
+        compare: { address: 'scope', target: { ownerId, itemId: plan.items[0]!.id, version: 2 } },
+        quote: '[train_plan input_check@2]\n[train_plan review@1]', quoteSummary: { body: 'Check inputs · Compare results' },
+      })
+      if (typeof pair === 'string') throw new Error('Missing comparison')
+      expect(pair.confirm()).toBe('added')
+      const comparison = editor.state.getSnapshot().occurrences[0]!
+      const directory = { refresh: vi.fn() }
+      const research = researchSource(ctx, generation, directory).codec!
+      expect(await research.serialize(comparison.ref, signal)).toBe('\n> [train_plan input_check@2]\n> [train_plan review@1]\n')
+      snapshot.mockResolvedValueOnce({ ok: true, value: { state: 'empty', plan: { ...plan, items: [plan.items[1]!] } } })
+      await expect(research.serialize(comparison.ref, signal)).rejects.toThrow()
+      expect(directory.refresh).not.toHaveBeenCalled()
+      const denied = new RemoteError('remote-access/denied', 'private', { action: 'eidolonTraining/snapshot', reason: 'no-allow' })
+      for (const frame of [
+        { ok: true, value: { state: 'forbidden' } },
+        { ok: false, error: denied },
+        { ok: true, value: { state: 'mismatch' } },
+      ] as const) {
+        directory.refresh.mockClear()
+        snapshot.mockResolvedValueOnce(frame)
+        await expect(research.serialize(comparison.ref, signal)).rejects.toThrow()
+        expect(directory.refresh).toHaveBeenCalledExactlyOnceWith(ownerId)
+      }
+      expect(await research.serialize(comparison.ref, signal)).toBe(comparison.clipboardText)
+      expect(editor.state.getSnapshot().draft).toContain('Existing draft')
+      expect(editor.state.getSnapshot().draft).toContain('Compare these inputs')
+      expect(editor.state.getSnapshot().occurrences[0]?.ref).toBe(comparison.ref)
+      const revised = { ...plan.items[0]!, title: 'Compare results', run: 'follow', status: 'pending' as const }
+      const sameName = { ...plan, items: [revised, plan.items[1]!] }
+      const names = workTitles(sameName, translate(zh))
+      expect(names.get('input_check@2')).toContain('Audit')
+      expect(names.get('review@1')).toBe('Compare results')
+      expect(names.get('input_check@2')).not.toContain('private.csv')
+      const submit = (quote: string) => {
+        editor.setDraft('Follow exactly this run')
+        const chip = researchChip(ownerId, quote, 'Selected inputs')
+        expect(editor.addReferences([chip])).toBe(true)
+        snapshot.mockResolvedValueOnce({ ok: true, value: { state: 'empty', plan: sameName } })
+        return research.serialize(chip.ref, signal)
+      }
+      await expect(submit('[train_plan input_check@2 run follow]')).resolves.toContain('run follow')
+      await expect(submit('[train_plan input_check@2 run follow]\n[train_plan review@1]')).rejects.toThrow()
+      await expect(submit('[train_plan input_check@2 run vanished]')).rejects.toThrow()
+      await expect(submit('[train_plan revision 3] input_check@2, review@1')).resolves.toContain('input_check@2, review@1')
+      await expect(submit('[train_plan revision 3] review@1, review@1')).rejects.toThrow()
+      await expect(submit('[train_plan revision 3] input_check@1')).rejects.toThrow()
+      await expect(submit('[train_plan revision 2] review@1')).rejects.toThrow()
       editor.setDraft('Existing draft')
       const add = feedbackFor(ctx, SESSION, generation)
       expect(editor.addAttachments([attachment])).toBe(true)
@@ -1596,7 +1705,7 @@ it('tracks the active Host training plugin and clears even a held tab on hot dis
     expect(changes.listeners.size).toBe(0)
     expect(unmount).toHaveBeenCalledOnce()
     for (const dispose of [unregisterType, unregisterLocale]) expect(dispose).toHaveBeenCalledTimes(2)
-    expect(unregisterTurn).toHaveBeenCalledTimes(6)
+    expect(unregisterTurn).toHaveBeenCalledTimes(10)
   } finally {
     await ctx.fiber.dispose()
   }

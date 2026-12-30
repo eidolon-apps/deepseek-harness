@@ -11,14 +11,14 @@ import { afterAll, expect, it, onTestFinished, vi } from 'vitest'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import { REVISION_NODE, revisionAction } from '../src/client/ProposalSuggestion.tsx'
 import { REVISION_TOOL } from '../src/shared/revision.ts'
-import { ArtifactAction, artifactAction } from '../src/client/ArtifactAction.tsx'
+import { APPROVAL_NODE, ApprovalResult, approvalAction, ArtifactAction, artifactAction } from '../src/client/ArtifactAction.tsx'
 import { assetActions } from '../src/client/Assets.tsx'
 import type { ReusableAsset } from '../src/shared/assets.ts'
-import { trainingTurn } from '../src/client/training-turn.ts'
+import { approvalAudit, trainingTurn } from '../src/client/training-turn.ts'
 import { openArtifact } from '../src/client/canvas.ts'
 import { RESULT_NODE, returnToMessage } from '../src/client/artifact-navigation.ts'
 import { referenceRule, SentArtifact } from '../src/client/SentArtifact.tsx'
-import { zh } from '../src/client/locales.ts'
+import { en, zh } from '../src/client/locales.ts'
 import { artifactReference, type ArtifactCitation, type ArtifactOccurrence } from '../src/shared/artifacts.ts'
 import { clientModules } from './client-modules.ts'
 
@@ -54,6 +54,8 @@ async function conversation() {
   const end = entries.findIndex(({ event }) => event.type === 'tool/result')
   expect(end).toBeGreaterThan(start)
   registry.register(trainingTurn)
+  registry.register(approvalAudit)
+  registry.register(approvalAction)
   registry.register(artifactAction)
   registry.register(revisionAction)
   const model = new lib.ConversationNodeAssembler(registry, { entries: () => [definitions] })
@@ -87,6 +89,122 @@ function actions(nodes: readonly ConversationViewNode[]) {
   })
   return { openArtifact, buttons: [...host.querySelectorAll<HTMLButtonElement>('[data-chat-focus-key]')] }
 }
+
+function noticeText(nodes: readonly ConversationViewNode[], copy: Record<string, string> = zh) {
+  type Props = ComponentProps<typeof ApprovalResult>
+  const { root, host } = mount()
+  const t: Props['t'] = key => copy[key]!
+  act(() => {
+    root.render(nodes.filter(node => node.kind === APPROVAL_NODE).map(node =>
+      <ApprovalResult key={node.key} {...{ node, t } as Props} />))
+  })
+  expect(host.querySelector('button,details')).toBeNull()
+  return host.textContent
+}
+
+it('keeps the label and training refusals visible at their own positions alongside later results', async () => {
+  const { model, entries } = await conversation()
+  model.replaceWindow(entries, false)
+  model.activateTarget('chat')
+  const nodes = model.snapshot('chat') as readonly ConversationViewNode[]
+  expect(nodes.filter(node => node.kind === APPROVAL_NODE)).toMatchObject([
+    { data: { name: 'train_review', outcome: 'rejected' }, groupTree: 'turn', visibility: 'visible' },
+    { data: { name: 'train_run', outcome: 'rejected' }, groupTree: 'turn', visibility: 'visible' },
+  ])
+  const text = noticeText(nodes)
+  expect(text).toContain('标注审核 · 本次申请未获批准。 本次未记录标注决定。')
+  expect(text).toContain('模型训练 · 本次申请未获批准。 未提交新作业。')
+  expect(nodes.filter(node => node.kind === RESULT_NODE).map(node => node.id)).toEqual(['write', 'reject', 'accept'])
+})
+
+function failedRequest(seq: number, {
+  name = 'train_report', args = { id: 'batch', version: 2, action: 'start' }, outcome = 'allowed-once',
+  error, ask, decisionId = 'approval', source = seq, step = 1, isError = true,
+}: {
+  name?: string; args?: object; outcome?: string; error?: { name: string; code: string }; ask?: object
+  decisionId?: string; source?: number; step?: number; isError?: boolean
+} = {}) {
+  const callId = 'request'
+  const message = { role: 'tool', source: { kind: 'tool', callId }, toolCallId: callId, id: 'message', isError,
+    content: [{ type: 'text', text: 'Error: the user rejected tool or BRIEF_OUTDATED' }] }
+  return [
+    { type: 'tool/call', data: { turn: 1, step: 1, name, callId, arguments: JSON.stringify(args) } },
+    { type: 'approval/asked', data: { id: 'approval', toolName: name, callId, reason: 'private details', ...ask } },
+    { type: 'approval/decided', data: { id: decisionId, outcome } },
+    { type: 'tool/result', surfaceOp: 'append', sourceEventSeqs: [source], data: { turn: 1, step, message, ...error && { error } } },
+  ].map((event, i) => ({ type: 'event' as const, event: { ...event, seq: seq + i, time: seq + i } as SessionEvent }))
+}
+
+it('shows the same failed approval on live append, reopening and loading earlier history', async () => {
+  const { model, entries, start } = await conversation()
+  const stream = [...entries.slice(0, start), ...failedRequest(start)]
+  const end = stream.length - 1
+  model.replaceWindow(stream.slice(0, end), false)
+  model.activateTarget('chat')
+  expect(model.snapshot('chat')).toEqual([])
+  model.append(stream[end]!)
+  model.flush()
+  const live = model.snapshot('chat') as readonly ConversationViewNode[]
+  expect(live).toMatchObject([{ kind: APPROVAL_NODE, anchorSeq: end, visibility: 'visible', groupTree: 'turn', data: { outcome: 'unknown' } }])
+  expect(noticeText(live)).toBe('执行任务 · 已允许一次，但本次操作报错。 提交情况未知，请先核对运行记录，避免重复提交。')
+  expect(noticeText(live, en)).toBe('Run task · Approved once, but the operation returned an error. Submission is unconfirmed. Check the run history before submitting again.')
+  model.replaceWindow(stream.slice(end), true)
+  model.flush()
+  expect(model.snapshot('chat')).toEqual([])
+  model.prepend(stream.slice(0, end), false)
+  model.flush()
+  expect(model.snapshot('chat')).toEqual(live)
+  model.replaceWindow(stream, false)
+  model.flush()
+  expect(model.snapshot('chat')).toEqual(live)
+})
+
+it('distinguishes decisions and rejects incomplete or conflicting evidence without reading tool text', async () => {
+  const { model, entries, start } = await conversation()
+  const show = (options: Parameters<typeof failedRequest>[1]) => {
+    model.replaceWindow([...entries.slice(0, start), ...failedRequest(start, options)], false)
+    model.activateTarget('chat')
+    model.flush()
+    return model.snapshot('chat') as readonly ConversationViewNode[]
+  }
+  const outdated = { name: 'TrainingError', code: 'BRIEF_OUTDATED' }
+  const denied = { name: 'ApprovalError', code: 'APPROVAL_REJECTED' }
+  const abort = { name: 'AbortError', code: 'ABORTED_BEFORE_DISPATCH' }
+  expect(noticeText(show({ error: abort }))).toContain('已允许一次，随后在执行前取消。 未提交新作业。')
+  expect(noticeText(show({ outcome: 'cancelled', error: abort }))).toContain('本次申请已取消。 未提交新作业。')
+  expect(noticeText(show({ error: { name: 'AbortError', code: 'ABORTED' } }))).toContain('提交情况未知')
+  expect(noticeText(show({ error: outdated }))).toContain('已允许一次，但申请已失效。 未提交新作业。')
+  expect(noticeText(show({ outcome: 'rejected', error: denied }))).toContain('本次申请未获批准。 未提交新作业。')
+  expect(noticeText(show({ outcome: 'cancelled', args: {
+    id: 'batch', version: 2, action: 'retry', retryOf: 'report-00000000-0000-4000-8000-000000000001',
+  } }))).toBe('重试任务 · 本次申请已取消。 未提交新作业。')
+  const stop = show({ name: 'train_deliver', args: { action: 'stop', run: 'run-1' }, outcome: 'rejected' })
+  expect(noticeText(stop)).toBe('停用服务 · 本次申请未获批准。 本次未执行该操作。')
+  expect(noticeText(stop, en)).toBe('Stop service · This request was rejected. This operation did not run.')
+  expect(noticeText(show({ name: 'train_verify', args: { action: 'evaluate', run: 'run-1' }, error: outdated })))
+    .toContain('提交情况未知')
+  for (const options of [
+    { error: denied }, { outcome: 'rejected', error: outdated },
+    { ask: { callId: 'other' } }, { ask: { toolName: 'train_run' } }, { decisionId: 'another' },
+    { step: 2 }, { source: start - 1 }, { isError: false }, { outcome: 'unexpected' },
+    { args: { id: 'batch', version: 2, action: 'retry' } }, { args: { id: 'batch', version: 2, action: 'read' } },
+    { name: 'train_verify', args: { action: 'check', run: 'run-1' } },
+  ]) expect(show(options), JSON.stringify(options)).toEqual([])
+})
+
+it('uses only an explicit native refusal for a root call without approval audit events', async () => {
+  const { model, entries, start } = await conversation()
+  for (const code of ['APPROVAL_REJECTED', 'APPROVAL_CANCELLED', 'APPROVAL_UNAVAILABLE', 'BRIEF_OUTDATED']) {
+    const request = failedRequest(start, { error: { name: 'ApprovalError', code } })
+    const event = { ...request.at(-1)!.event, seq: start + 1 } as SessionEvent
+    model.replaceWindow([...entries.slice(0, start), request[0]!, { type: 'event', event }], false)
+    model.activateTarget('chat')
+    model.flush()
+    const result = model.snapshot('chat')
+    if (code === 'BRIEF_OUTDATED') expect(result).toEqual([])
+    else expect(result).toMatchObject([{ data: { outcome: code.slice('APPROVAL_'.length).toLowerCase() } }])
+  }
+})
 
 it('restores both destinations on one Chat node when history loads the missing call', async () => {
   const { model, entries, end } = await conversation()
@@ -534,4 +652,12 @@ it('recognizes both sources in a sent comparison without converting ordinary cod
   }
   expect(referenceRule.match('[train_plan input@1]', 0, facts)).toBeUndefined()
   expect(referenceRule.match('> [train_plan input@0]', 0, facts)).toBeUndefined()
+  expect(referenceRule.match(first + '\n' + first, 0, facts)).toBeUndefined()
+  for (const marker of ['```', '~~~~']) {
+    const example = [marker + 'md', first, '> ' + result, marker].join('\n')
+    expect(referenceRule.match(example, 0, facts)).toBeUndefined()
+    expect(referenceRule.match(example + '\n' + second, 0, facts)).toMatchObject({
+      start: example.length + 1, data: { links: [{ key: 'sample@3' }] },
+    })
+  }
 })

@@ -4,8 +4,12 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { defineTool, ToolContextUnavailableError, type ToolExecution } from '@deepseek-ai/dsh-tools'
 import type { EidolonWorkItem } from '../shared/training.ts'
+import { pinnedWork } from '../shared/research.ts'
 import { advise, adviceParameter, researchReview } from './advice.ts'
 import { TrainingError } from './error.ts'
+import { findFactMessages } from './fact-locations.ts'
+import { requireFactReader, visiblePlan } from './fact-view.ts'
+import type { ArtifactLocations } from './artifacts.ts'
 import { json, locatedOutput, navigate } from './output.ts'
 import { criteriaLimit, readyItem, revisePlan } from './plan.ts'
 import { toolRecord } from './tool-record.ts'
@@ -17,6 +21,23 @@ const reference = {
   id: { type: 'string', required: true },
   version: { type: 'integer', required: true, description: 'Exact item version from an earlier plan in this conversation.' },
 } as const
+const attempt = {
+  ...reference,
+  run: { type: 'string', description: 'Pin an exact finished attempt. Omit for the design alone.' },
+} as const
+const fact = {
+  type: 'object', additionalProperties: false,
+  properties: {
+    field: { type: 'string', required: true, enum: ['question', 'criteria', 'why', 'method', 'decision.conclusion', 'decision.uncertainty'] },
+    message: {
+      type: 'object', required: true, additionalProperties: false,
+      properties: {
+        turnSeq: { type: 'integer', required: true }, messageSeq: { type: 'integer', required: true },
+        messageId: { type: 'string', required: true },
+      },
+    },
+  },
+} as const
 const change = {
   type: 'object', additionalProperties: false,
   properties: {
@@ -24,11 +45,11 @@ const change = {
     title: { type: 'string' },
     question: { type: 'string', description: 'One decision this work can inform.' },
     unit: { type: 'string', description: 'Required for data, baseline and standard. What counts as one example and what was available at the time.' },
-    criteria: { type: 'string', description: `Agreed decision criteria or a requested written standard, up to ${criteriaLimit} characters. Keep proposed methods separate.` },
-    deliverable: { type: 'string', enum: ['proposal', 'experiment', 'standard', 'data', 'baseline'], description: 'Use proposal for any research design, alternative or comparison before execution. For a runnable program use experiment with explicit files and outputs. For reports use standard for written criteria, data for preparation, baseline for recorded predictions against references.' },
+    criteria: { type: 'string', description: `Keep an existing agreement here on an unselected proposal. Use standard only to deliver a separate guide. Up to ${criteriaLimit} characters. Keep proposed methods separate.` },
+    deliverable: { type: 'string', enum: ['proposal', 'experiment', 'standard', 'data', 'baseline'], description: 'Use proposal for any research design, alternative or comparison before execution. For a runnable program use experiment with explicit files and outputs. A material choice remains a proposal. Use data only for a requested preparation report task, standard for a standalone written guide, baseline for a report on recorded predictions against references.' },
     decision: {
       type: 'object', additionalProperties: false,
-      description: 'Record a judgment as a new proposal with exact sources. Include why on the item.',
+      description: 'Record a judgment once as a separate proposal. Cite sources or bind the user statement to decision.conclusion in facts. Put why beside decision. For a correction cite the earlier judgment with revise.',
       properties: {
         verdict: { type: 'string', required: true, enum: ['supported', 'refuted', 'unresolved'], description: 'How the evidence bears on the original claim, independently of further work.' },
         conclusion: { type: 'string', required: true }, uncertainty: { type: 'string', required: true },
@@ -37,23 +58,34 @@ const change = {
       },
     },
     experiment: {
-      type: 'object', additionalProperties: false, description: 'Approved remote Python program. The working directory contains only files you list. Write declared files under outputs/. No network at runtime.',
+      type: 'object', additionalProperties: false, description: 'Proposed remote Python program. Saving a manifest neither freezes file contents nor authorizes execution. The working directory contains only files you list. Write declared files under outputs/. No network at runtime.',
       properties: {
-        entry: { type: 'string', required: true, description: 'Relative Python script in files.' },
+        entry: { type: 'string', required: true, description: 'Workspace-relative .py path listed exactly in files. Keep all inputs outside outputs/.' },
         outputs: { ...strings, required: true, description: 'Paths relative to outputs/. Optional metrics.json contains only a map of finite scalar numbers.' },
         seconds: { type: 'integer', required: true, description: 'Maximum runtime in seconds within the configured budget.' },
         gpus: { type: 'integer', required: true, description: 'GPU count. Use zero for CPU.' },
         packages: { ...strings, description: 'Only exact registry package==version requirements for the worker image.' },
       },
     },
+    branch: {
+      type: 'object', additionalProperties: false,
+      description: 'Only for a stated starting point. Alternative keeps another option open. Continue extends the selected work. Keep evidence, prerequisites and execution files separate. Omit if unclear.',
+      properties: {
+        intent: { type: 'string', required: true, enum: ['alternative', 'continue'] },
+        from: { type: 'object', required: true, additionalProperties: false, properties: attempt },
+      },
+    },
+    facts: {
+      type: 'array', items: fact,
+      description: 'Bind a field to the exact human message that supplied it. Use positions from locate, never the later save request or a guessed position. For measurements use sources instead.',
+    },
     sources: {
       type: 'array', description: 'Pin exact earlier decision or train_inspect check versions. A check grants no file access. New choice: use shared design. Replacement: use shared parent and replace old choice. Editing a proposal\'s files, method or model requires revise pinned to its current version. Comparison: compare each candidate. Sources grant no permission.',
       items: {
         type: 'object', additionalProperties: false, properties: {
-          ...reference,
-          run: { type: 'string', description: 'Pin the exact finished attempt for a result. Omit for the design alone. Never substitute a later retry.' },
+          ...attempt,
           role: { type: 'string', required: true, description: 'Purpose of the reference, up to 120 characters.' },
-          relation: { type: 'string', required: true, enum: ['use', 'replace', 'revise', 'compare'], description: 'Use for shared context. Replace names the discarded choice, revise the material being edited. Compare at least two distinct versions.' },
+          relation: { type: 'string', required: true, enum: ['use', 'replace', 'revise', 'compare'], description: 'Use for shared context. Replace names the discarded choice, revise the material being edited. Compare distinct sources. For two attempts of one item, include each exact run.' },
         },
       },
     },
@@ -65,7 +97,7 @@ const change = {
     answer: { type: 'string', description: 'Reference column for conflicts and comparisons.' },
     current: { type: 'string', description: 'Existing prediction column for baseline comparison.' },
     missing: { ...strings, description: 'Unresolved evidence needed for this deliverable. Clear with an empty array.' },
-    dependsOn: { ...strings, description: 'Other item ids whose results are prerequisites.' },
+    dependsOn: { ...strings, description: 'Execution prerequisites by item id. Does not transfer their files or imply a branch.' },
     renew: { type: 'boolean', description: 'Create a new version even with unchanged settings, for example to handle a replaced file.' },
   },
 } as const
@@ -95,9 +127,13 @@ function evidence(item: EidolonWorkItem): string {
  * @param ctx - plugin context owning the registrations and pre-execution check.
  * @param reports - verified order, approval and job owner.
  * @param folderOf - current directory of the calling Agent.
+ * @param locations - current projection owner used to verify cited human statements.
  */
-export function registerWorkTools(ctx: Context, reports: Reports, folderOf: (agent: Agent) => string): void {
-  const read = (exec: ToolExecution, folder: string) => toolRecord(ctx, exec, folder)
+export function registerWorkTools(
+  ctx: Context, reports: Reports, folderOf: (agent: Agent) => string, locations?: () => ArtifactLocations | undefined,
+): void {
+  const read = (exec: ToolExecution, folder: string) => toolRecord(ctx, exec, folder, locations)
+  const summary = (record: TrainingRecord, agent: Agent) => visiblePlan(reports.summary(record), agent.session, locations?.())
   const recordFor = (exec: ToolExecution) => requireRecord(read(exec, folderOf(requireAgent(exec))))
   ctx.on('tools/pre-execute', async (exec, next) => {
     const decision = await next()
@@ -116,7 +152,13 @@ export function registerWorkTools(ctx: Context, reports: Reports, folderOf: (age
     description: 'Read with {}. To save a decision include revision (0 on first edit) and items. Pin earlier versions in items[].sources. Put judgments in items[].decision. Never select proposals. For review only use lookup or advise. Never executes.',
     parameters: {
       advise: adviceParameter,
-      lookup: { type: 'object', additionalProperties: false, properties: reference },
+      locate: {
+        type: 'string',
+        description: 'Read only. Find the positions of human messages containing this exact phrase in the current conversation. Supply only locate. Resolve ambiguity before citing a message.',
+      },
+      lookup: { type: 'object', additionalProperties: false, properties: {
+        ...attempt,
+      } },
       revision: { type: 'integer', description: 'Required for every edit. Copy the plan revision from the latest result, including 0 for a new plan. Distinct from item version.' },
       goal: { type: 'string', description: 'Required on creation. Omit on follow-up unless the goal changes. A change revises plans, preserving past judgments.' },
       items: { type: 'array', items: change, description: 'New items require id, title, question and deliverable. Table reports and standards require unit and criteria. Experiments require files and experiment.' },
@@ -127,26 +169,44 @@ export function registerWorkTools(ctx: Context, reports: Reports, folderOf: (age
       ? { card: 'generic', kind: 'read', title: args.advise ? 'Review the next step' : 'Read the work plan' }
       : { card: 'generic', kind: 'edit', title: 'Update the work plan' },
     execute: async (args, exec) => {
-      const folder = folderOf(requireAgent(exec))
+      const agent = requireAgent(exec)
+      const folder = folderOf(agent)
       const record = read(exec, folder)
+      if (args.locate !== undefined) {
+        if (Object.keys(args).length !== 1 || !args.locate.trim()) {
+          throw new TrainingError('No change saved. Use locate alone with an exact phrase from a human message.', 'BRIEF_INVALID')
+        }
+        const messages = findFactMessages(agent.session, args.locate, requireFactReader(locations?.()))
+        return json({ messages, ...messages.length > 1 && { ambiguous: true } })
+      }
       if (args.advise) {
         if (Object.keys(args).length !== 1) throw new TrainingError('Request advice separately from edits or lookup.', 'BRIEF_INVALID')
         const last = record.active ?? record.runs.at(-1)
-        return json(advise(args.advise, {
-          plan: reports.summary(record),
+        const plan = summary(record, agent)
+        const request = args.advise
+        const blocked = request.execute && plan?.items.some(item => item.inputBlock && (request.id !== undefined
+          ? item.id === request.id && item.version === request.version : !!request.run && item.run === request.run))
+        return json(advise(blocked ? { ...request, evidence: [...request.evidence ?? [], 'restricted'] } : request, {
+          plan,
           ...record.brief && { specialist: { version: last?.version ?? record.brief.version,
             ...last && { run: last.id }, active: !!last && !last.end } },
         }))
       }
       if (args.lookup) {
         if (Object.keys(args).length !== 1) throw new TrainingError('Read the historical item separately from edits.', 'BRIEF_INVALID')
-        const { id, version } = args.lookup
+        const { id, version, run } = args.lookup
         const check = record.work.observations.find(entry => entry.check.id === id && entry.check.version === version)?.check
-        if (check) return navigate(exec, record, { ownerId: record.sessionId, itemId: check.id, version }, { revision: record.work.revision, check })
+        if (check && run === undefined) return navigate(exec, record, { ownerId: record.sessionId, itemId: check.id, version }, { revision: record.work.revision, check })
         const saved = record.work.versions.find(entry => entry.item.id === id && entry.item.version === version)
-        const view = reports.summary(record)
+        const view = summary(record, agent)
         const item = view?.items.find(entry => entry.id === id && entry.version === version)
-        if (!saved || !item || !view) throw new TrainingError('No such item version in this conversation.', 'BRIEF_OUTDATED')
+        if (!saved || !item || !view) throw new TrainingError('No such item version in this conversation. Read train_plan with {}. Do not create a substitute.', 'BRIEF_OUTDATED')
+        if (run !== undefined) {
+          const receipt = pinnedWork(item, run)
+          if (!receipt) throw new TrainingError('No final receipt for this attempt. Check the exact item with lookup. Do not substitute, start or retry a run.', 'BRIEF_OUTDATED')
+          // An item-level link would open the latest attempt. This read creates no new publication.
+          return json({ revision: view.revision, goal: saved.goal, item: receipt })
+        }
         return navigate(exec, record, { ownerId: view.ownerId, itemId: item.id, version }, { revision: record.work.revision, goal: saved.goal, item, ...researchReview(view, [item]) })
       }
       if (Object.keys(args).length > 0) {
@@ -155,11 +215,14 @@ export function registerWorkTools(ctx: Context, reports: Reports, folderOf: (age
         record.append(update)
         await record.commit()
       }
-      const plan = reports.summary(record)
-      const create = 'First save needs revision 0, goal and items. Save independent choices separately from their later conclusions. Use unselected proposals for a study, including its decision criteria.'
+      const plan = summary(record, agent)
+      const create = 'First save needs revision 0, goal and items. Save independent choices separately from their later conclusions. Keep existing agreements and material choices on unselected proposals. A standalone written guide is a different deliverable.'
       if (!plan) return json({ revision: 0, items: [], create })
       const { revision, goal, ownerId } = plan
-      const observations = plan.observations?.map(({ id, version, title }) => ({ id, version, title }))
+      const observations = plan.observations?.map(({ id, version, title, inspection, measurements }) => {
+        const rows = measurements.find(row => row.name === 'rows')?.value
+        return { id, version, title, ...inspection && { inspection }, ...rows !== undefined && { rows } }
+      })
       if (!revision) return json({ revision, items: [], observations, create })
       const latest = record.work.latest
       const items = plan.items.filter(item => latest.get(item.id)?.item.version === item.version)
@@ -222,7 +285,7 @@ export function registerWorkTools(ctx: Context, reports: Reports, folderOf: (age
         if (after.sessionId !== record.sessionId) throw new TrainingError('The working directory changed. Check the original record.', 'BRIEF_OUTDATED')
         record = after
       }
-      const item = reports.summary(record)?.items.find(entry => entry.id === id && entry.version === version)
+      const item = summary(record, requireAgent(exec))?.items.find(entry => entry.id === id && entry.version === version)
       if (!item) throw new TrainingError('The report version is missing.', 'RECORD_DAMAGED')
       return navigate(exec, record, { ownerId: record.sessionId, version, itemId: item.id }, {
         goal: value.goal, item, evidence: evidence(item), ...job ? { job } : {},

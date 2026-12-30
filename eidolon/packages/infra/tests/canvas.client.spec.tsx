@@ -241,13 +241,17 @@ function open(request?: CanvasTarget, failed = false, tracking?: { current: Part
     retained: new Map<string, readonly ArtifactOccurrence[]>(),
     reports: [] as PlaygroundVersion[], layout: { revision: 3, items: [] } as BoardLayout,
     snapshot: undefined as ((address: string) => EidolonTrainingSnapshot) | undefined,
+    input: { attachmentIds: [] as string[], draft: '', occurrences: [] as object[] },
+    blank: true, canTrain: false,
   }
   const appendFeedback = vi.fn(async (_draft: object) => 'added')
   const fromMessage = request && 'occurrence' in request && request.error ? request.occurrence : undefined
   const reveal = vi.fn(async () => 'landed')
   const draft = vi.fn<PrepareDraft>(() => 'duplicate')
   const read = vi.fn((address: string) => {
-    if (address.startsWith('dsh-resource://eidolon-playgrounds/')) return { state: 'ready', head: publication.current }
+    if (address.startsWith('dsh-resource://eidolon-playgrounds/')) {
+      return { state: 'ready', head: publication.current, canTrain: publication.canTrain }
+    }
     if (address.startsWith('dsh-resource://eidolon-board/')) return { state: 'ready', artifactSeq: publication.stamp, versions: publication.versions, layout: publication.layout }
     if (address.startsWith('dsh-resource://eidolon-history/')) return { state: 'ready', versions: [
       ...publication.reports,
@@ -302,8 +306,8 @@ function open(request?: CanvasTarget, failed = false, tracking?: { current: Part
     t: (key: keyof typeof zh, params: Record<string, unknown> = {}) =>
       zh[key].replace(/\{(\w+)\}/gu, (_match, name: string) => String(params[name])),
     useResource: (address: string) => publication.loading.has(address) ? { status: 'loading' } : { status: 'live', value: read(address) },
-    useInput: (select: (state: object) => unknown) => select({ attachmentIds: [], draft: '', occurrences: [] }),
-    useSession: (select: (state: object) => unknown) => select({ blank: true }),
+    useInput: (select: (state: object) => unknown) => select(publication.input),
+    useSession: (select: (state: object) => unknown) => select({ blank: publication.blank }),
     useProjection: () => null,
     useTabInfo: () => ({ tab: { visible: true, navigation: { revision: 1, params: request } } } as ReturnType<ComponentProps<typeof TrainingTab>['useTabInfo']>),
   } as ComponentProps<typeof TrainingTab>
@@ -323,6 +327,36 @@ function click(scope: ParentNode, label: string) {
   if (!button) throw new Error('Missing button ' + label)
   act(() => { button.click() })
 }
+
+it('continues a discussion with the available materials without assuming a comparison or creating a draft', () => {
+  const { publication, render, draft } = open()
+  publication.current = { ...record, revision: 0 }
+  publication.canTrain = true
+  publication.blank = false
+  publication.retained.set(artifactAddress(sessionId, 1, undefined, publication.stamp), [])
+  render()
+  expect(container.querySelector('h2')?.textContent).toBe(zh.guideResumeChat)
+  expect(container.textContent).toContain(zh.guideChat)
+  const asset = (kind: 'model' | 'evaluation', letter: string) => {
+    const id = letter.repeat(64)
+    const clipboardText = '\n[eidolon-asset:' + id + ']\n{"kind":"' + kind + '"}\n{"private":"secret"}\n'
+    return { source: 'eidolon-asset', label: kind, occurrenceId: id, ref: id + clipboardText, clipboardText }
+  }
+  const evaluation = asset('evaluation', 'a')
+  const model = asset('model', 'b')
+  publication.input.occurrences = [evaluation, model]
+  render()
+  expect(container.querySelector('h2')?.textContent).toBe(zh.draftMaterials)
+  expect(container.textContent).toContain(zh.guideMixedMaterials)
+  expect(container.textContent).not.toContain(zh.guideCompare)
+  expect(container.textContent).not.toContain('secret')
+  publication.input.occurrences = [evaluation, { ...model, invalid: true }]
+  render()
+  expect(container.textContent).toContain(zh.guideResults)
+  expect(container.textContent).not.toContain(zh.guideMixedMaterials)
+  expect(container.querySelector('textarea,input')).toBeNull()
+  expect(draft).not.toHaveBeenCalled()
+})
 
 it('enters a historical professional result from chat and keeps its exact origin on the graph', async () => {
   const { reveal, draft } = open({ sessionId, occurrence: start, kind: 'run' })
@@ -362,11 +396,14 @@ it('does not infer the latest decision from an expired lookup with the same name
     items: [{ ...input, version: 2, question: 'What changed?' }, input], changedIds: [reportItem] } })
   publication.retained.set(address, [prior])
   render()
-  expect(container.textContent).toContain('Which source?')
-  expect(container.textContent).not.toContain('What changed?')
+  const active = () => container.querySelector('[aria-current="true"]')
+  expect(active()?.textContent).toContain('Which source?')
+  expect(active()?.textContent).not.toContain('What changed?')
+  expect(container.querySelector('strong[aria-live="polite"]')?.textContent).toContain('Which source?')
   publication.retained.set(address, [{ ...prior, target: { ...prior.target, version: 2 } }])
   render()
   expect(container.textContent).toContain(zh.canvasMissing)
+  expect(active()).toBeNull()
   expect(container.textContent).not.toContain('What changed?')
   expect(draft).not.toHaveBeenCalled()
 })
@@ -1014,9 +1051,11 @@ it('keeps a cited attempt separate from its successful retry through refresh and
   expect(trail().textContent).toContain('progress · 14')
   click(trail(), zh.compareHere)
   click(trail(), zh.researchVersion)
-  click(trail(), zh.done + ' · retry')
+  const failure = zh.researchAttempt.replace('{number}', '1').replace('{state}', zh.runFailed)
+  const retry = zh.researchAttempt.replace('{number}', '2').replace('{state}', zh.done)
+  click(trail(), retry)
   expect(trail().textContent).toContain('progress · 99')
-  click(trail(), '与「Run study · first」对比')
+  click(trail(), zh.compareWith.replace('{name}', 'Run study · ' + failure))
   expect(draft).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({
     attempt: 'retry', compare: expect.objectContaining({ attempt: 'first' }),
     quote: '[train_plan compare@1 run first]\n[train_plan compare@1 run retry]',
@@ -1024,12 +1063,14 @@ it('keeps a cited attempt separate from its successful retry through refresh and
   draft.mockClear()
   click(trail(), zh.cancelCompare)
   click(trail(), zh.researchVersion)
-  click(trail(), zh.runFailed + ' · first')
+  click(trail(), failure)
   publication.snapshot = () => snapshot(false)
   render()
-  expect(trail().textContent).toContain(zh.canvasMissing)
-  expect(trail().textContent).not.toContain('progress · 99')
-  click(trail(), zh.researchVersion)
+  expect(container.textContent).toContain(zh.canvasMissing)
+  expect(container.textContent).not.toContain('progress · 99')
+  expect(container.textContent).not.toContain(zh.branchHere)
+  click(container, zh.researchLatest)
+  act(() => { trail().querySelector<HTMLElement>('[data-id="compare@1"]')!.click() })
   click(trail(), zh.canvasDetail)
   expect(trail().textContent).toContain('progress · 99')
   publication.snapshot = () => ({ state: 'forbidden' })

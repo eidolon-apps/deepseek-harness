@@ -6,7 +6,6 @@ import { randomUUID } from 'node:crypto'
 import { cpSync, existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { DatabaseSync } from 'node:sqlite'
 import { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { SessionEventMap } from '@deepseek-ai/dsh-session/types'
@@ -199,7 +198,7 @@ it('plans before code exists and binds one approval to the actual files and comp
   ask.mockResolvedValueOnce('rejected')
   expect((await report()).error?.info?.code).toBe('APPROVAL_REJECTED')
   const card = ask.mock.calls[0]![0].reason
-  for (const name of ['main.py', 'src/model.py', 'example==1.2', 'model.bin', '1 GPU', '45 s']) expect(card).toContain(name)
+  for (const name of ['main.py', 'src/model.py', 'example==1.2', 'model.bin', '1 GPU', '45 s', 'Cost unknown']) expect(card).toContain(name)
   ask.mockImplementationOnce(async () => {
     writeFileSync(join(folder, 'main.py'), 'changed')
     return 'allowed-once'
@@ -233,7 +232,7 @@ it('reattaches after reopening SQLite, rejects duplicate dispatch and indexes ve
 })
 
 it.each(['partial', 'stopped'])('keeps a %s attempt, accepts only an unchanged approved retry and pins both runs', async reason => {
-  const { report, plan, item, jobs, control, ask, store, sessionId } = await host()
+  const { report, plan, item, jobs, control, ask, store, sessionId, nextStep, record } = await host()
   inputs()
   control.mismatch = reason
   control.hold = reason === 'stopped'
@@ -267,6 +266,29 @@ it.each(['partial', 'stopped'])('keeps a %s attempt, accepts only an unchanged a
   expect((await finding('report-' + randomUUID())).isError).toBe(true)
   expect((await finding(previous.run!)).isError).toBeFalsy()
   expect(item('first-attempt')?.sources?.[0]?.run).toBe(previous.run)
+  const latest = item('policy')!.run!
+  const compare = (runs: string[]) => plan({ revision: 2, items: [
+    design('compare', 'Compare attempts', runs.map(run => ({
+      id: 'policy', version: 1, relation: 'compare', role: 'output', run,
+    }))),
+  ] })
+  expect((await compare([latest, latest])).isError).toBe(true)
+  expect((await compare([previous.run!, latest])).isError).toBeFalsy()
+  expect(item('compare')?.sources?.map(row => row.run)).toEqual([previous.run, latest])
+  const exact = { id: 'policy', version: 1, run: previous.run }
+  for (const goal of ['stop', 'retry']) {
+    expect(await nextStep({ goal, ...exact, execute: true })).toMatchObject({ route: 'resolve', current: false, target: { run: previous.run } })
+  }
+  const isolated = await plan({ lookup: exact })
+  expect(isolated.isError).toBeFalsy()
+  expect(JSON.stringify(isolated.content)).toContain(previous.run)
+  expect(JSON.stringify(isolated.content)).not.toContain(latest)
+  expect((await plan({ lookup: { ...exact, run: 'unavailable' } })).isError).toBe(true)
+  const old = await nextStep({ goal: 'status', ...exact })
+  expect(old).toMatchObject({ route: 'read', current: false, target: { status: previous.status, run: previous.run } })
+  if (reason === 'partial') expect(old.target.missingOutputs).toEqual(['model.bin'])
+  const reopened = record()
+  expect(reopened.work.latest.get('compare')?.item.sources?.map(row => row.run)).toEqual([previous.run, latest])
   expect(ask).toHaveBeenCalledTimes(2)
 })
 
@@ -302,6 +324,23 @@ it.each(['extra', 'reload', 'release', 'binding'])('withholds a custom receipt w
   expect(item('policy')?.result).toBeUndefined()
 })
 
+it.each([
+  ['outputs/', ['main.py'], 'Check items.1.experiment.entry'],
+  ['script.py', ['script.py', 'outputs/'], 'Check items.1.files.1'],
+  ['outputs/script.py', ['outputs/script.py'], 'Check policy. Move experiment.entry outside outputs/'],
+  ['script.py', ['script.py', 'outputs/data.csv'], 'Check policy. Move files[1] outside outputs/'],
+  ['main.py', ['src/main.py'], 'Check policy. Include the exact experiment.entry path in files'],
+] as const)('locates the invalid field for %s without saving any part of the edit', async (entry, files, hint) => {
+  const { plan, record, ask } = await host()
+  await plan(custom)
+  const head = record().commitId
+  const result = await plan({ revision: 1, items: [review, { id: experiment.id, files, experiment: { ...experiment.experiment, entry } }] })
+  expect(result.error?.info).toEqual({ name: 'TrainingError', code: 'BRIEF_INVALID' })
+  expect(result.content).toEqual([{ type: 'text', text: expect.stringContaining(`No change saved. ${hint}`) }])
+  expect(record().commitId).toBe(head)
+  expect(ask).not.toHaveBeenCalled()
+})
+
 it('rejects unsafe paths, ambiguous filenames, unpinned packages and resource overruns before asking', async () => {
   const { plan, report, commands, ask } = await host()
   inputs()
@@ -316,6 +355,18 @@ it('rejects unsafe paths, ambiguous filenames, unpinned packages and resource ov
 
 const design = (id: string, title: string, sources?: object[]) => ({
   id, title, question: 'How will we compare the candidates?', deliverable: 'proposal', sources,
+})
+
+it('keeps the inspected population and its zero row count in the plan summary', async () => {
+  const { plan, record, logs } = await host()
+  const inspection = { on: 'source', filters: 1 } as const
+  await observe(record(), ['sample'], {
+    title: 'sample.csv', digest: 'a'.repeat(64), inspection, measurements: [{ name: 'rows', value: 0 }],
+  })
+  await plan()
+  const part = logs.at(-1)!.message.content[0]!
+  if (part.type !== 'text') throw new Error('Expected summary')
+  expect(JSON.parse(part.text)).toMatchObject({ observations: [{ inspection, rows: 0 }] })
 })
 
 it('pins a judgment to an exact measurement across reopen without granting execution rights', async () => {
@@ -369,6 +420,32 @@ it('pins a judgment to an exact measurement across reopen without granting execu
   expect(record().work.latest.get(result.id)?.item.version).toBe(1)
   expect(ask).not.toHaveBeenCalled()
   expect(commands).toEqual([])
+})
+
+it('keeps a corrected judgment linked to its original and rejects duplicate publications', async () => {
+  const { plan, item, record, commands, ask } = await host()
+  const agreement = { ...design('terms', 'Agreed terms'), criteria: 'Retain the baseline when evidence is incomplete.' }
+  await plan({ revision: 0, goal: 'Review', items: [agreement] })
+  const terms = { id: 'terms', version: 1, relation: 'use', role: 'criteria' }
+  const first = {
+    ...design('conclusion', 'Conclusion', [terms]), why: 'The evidence is incomplete.',
+    decision: { verdict: 'unresolved', action: 'stop', conclusion: 'Missing both records', uncertainty: 'No record' },
+  }
+  await plan({ revision: 1, items: [first] })
+  const edit = await plan({ revision: 2, items: [first] })
+  expect(edit.content).toEqual([{ type: 'text', text: expect.stringContaining('lookup') }])
+  expect((await plan({ revision: 2, items: [{ ...first, id: 'copy' }] })).isError).toBe(true)
+  expect(record().work.revision).toBe(2)
+  const correction = { ...first, id: 'clarification', sources: [terms,
+    { id: first.id, version: 1, relation: 'revise', role: 'corrected evidence count' }],
+    decision: { ...first.decision, conclusion: 'Missing one record', uncertainty: 'Only one record' } }
+  expect((await plan({ revision: 2, items: [correction] })).isError).toBeFalsy()
+  const read = await plan({ lookup: { id: first.id, version: 1 } })
+  expect(read.content).toEqual([{ type: 'text', text: expect.stringContaining('"correctedBy":["clarification@1"]') }])
+  expect(item(first.id)?.decision).toEqual(first.decision)
+  expect(record().work.selectedIds).toEqual([])
+  expect(commands).toEqual([])
+  expect(ask).not.toHaveBeenCalled()
 })
 
 it('locates misplaced properties, preserves the plan and never echoes rejected content', async () => {
@@ -573,28 +650,6 @@ it('serializes competing plan edits and rejects copying a reference into a Sessi
   expect(store.get(sessionId)?.revision).toBe(2)
 })
 
-it.each([1, 2, 3, 4])('reads domain v%d before upgrading its stamp on the first write', async original => {
-  const first = await host()
-  await first.plan({ revision: 0, goal: 'Check scope', items: [task] })
-  await ctx.fiber.dispose()
-  const file = join(root, 'playgrounds.sqlite')
-  const db = new DatabaseSync(file)
-  try {
-    db.prepare("UPDATE units SET version = ? WHERE name = 'eidolon_playgrounds'").run(original)
-    const version = () => db.prepare("SELECT version FROM units WHERE name = 'eidolon_playgrounds'").get()?.version
-    ctx = new Context()
-    const next = await host()
-    expect(next.item('scope')?.criteria).toEqual(task.criteria)
-    expect(version()).toBe(original)
-    expect((await next.plan({ revision: 1, items: [{ ...design('research', 'Run design'), files: ['inputs/example.csv'] }] })).error).toBeUndefined()
-    expect(version()).toBe(5)
-    expect(next.item('research')?.files).toEqual(['example.csv'])
-    expect(next.item('scope')?.criteria).toEqual(task.criteria)
-  } finally {
-    db.close()
-  }
-})
-
 it('accepts a complete written standard in one edit and explains rejected fields before creating a revision', async () => {
   const { plan, report, item, commands, ask, record } = await host()
   const edit = (criteria: string) => plan({ revision: 0, goal: 'Review music comments', selectedIds: ['scope'], items: [{ ...task, criteria }] })
@@ -645,6 +700,7 @@ it('finishes selected work independently and retains the original reports when a
   expect((await report()).isError).toBeFalsy()
   expect(await jobs.outcomes[0]).toMatchObject({ status: 'completed' })
   const order = JSON.parse(readFileSync(orderPath(), 'utf8'))
+  expect(ask.mock.calls[0]![0].reason).toContain('Cost unknown')
   expect(order).toMatchObject({ kind: 'report', gpus: 0, input: ['request'], identity: account, files: [{ file: 'file-1.csv' }, { file: 'file-2.jsonl' }] })
   expect(Buffer.from(order.files[0].content, 'base64').toString()).toBe(source)
   expect(item('policy')).toMatchObject({ status: 'done', report: { ...scores, correct: 1, wrong: 1, compared: 2 } })
@@ -730,6 +786,89 @@ async function routingBrief(count = 100, input = routing.input) {
   await record.commit()
 }
 
+it('refuses a check for the wrong input, version or retry and a clearance without a block', async () => {
+  const { plan, item, record } = await host()
+  await routingBrief()
+  await plan(custom)
+  const { id, version } = item('policy')!
+  const check = { kind: 'report-check', id, version, digests: ['a'.repeat(64), 'b'.repeat(64)],
+    block: { reason: 'reserved', fileIndex: 0 } } as const
+  const head = record().commitId
+  for (const change of [{ version: 2 }, { retryOf: 'report-' + randomUUID() }, { block: null },
+    { block: { ...check.block, fileIndex: 2 } }, { digests: ['a'.repeat(64)] }]) {
+    const copy = record()
+    copy.append({ ...check, digests: [...check.digests], ...change })
+    await expect(copy.commit()).rejects.toMatchObject({ code: 'PLAYGROUND_DAMAGED' })
+    expect(record().commitId).toBe(head)
+  }
+})
+
+it('retains a partial receipt when a newly protected input blocks the exact retry', async () => {
+  const { report, plan, item, jobs, control, commands, ask, record } = await host()
+  inputs()
+  writeFileSync(join(folder, 'copy.csv'), 'ticket,expected,route\nT90,yes,no')
+  control.mismatch = 'partial'
+  await plan({ ...custom, items: [{ ...experiment, files: ['main.py', 'copy.csv'] }] })
+  await report()
+  await jobs.outcomes[0]
+  const first = item('policy')!
+  expect(first.result?.missing).toEqual(['model.bin'])
+  await routingBrief()
+  expect((await report({ ...start, action: 'retry', retryOf: first.run })).error?.info?.code).toBe('DATA_UNREADABLE')
+  expect(item('policy')).toMatchObject({ ...first, inputBlock: { reason: 'reserved', fileIndex: 1 } })
+  expect(item('policy')?.attempts).toBeUndefined()
+  const receipt = await plan({ lookup: { id: first.id, version: first.version, run: first.run } })
+  expect(receipt.isError).toBeFalsy()
+  expect(JSON.stringify(receipt.content)).not.toContain('inputBlock')
+  expect(record().work.open.size).toBe(0)
+  expect(ask).toHaveBeenCalledOnce()
+  expect(commands).toEqual(['start'])
+})
+
+it('reopens a protected experiment without a card or attempt, then rechecks changed bytes before a fresh decision', async () => {
+  const first = await host()
+  inputs()
+  await routingBrief()
+  const copy = join(folder, 'copy.csv')
+  cpSync(join(folder, 'routing.csv'), copy)
+  await first.plan({ ...custom, items: [{ ...experiment, files: ['main.py', 'copy.csv'] }, review], selectedIds: ['policy', 'handoff'] })
+  const refusal = await first.report()
+  expect(refusal.error?.info).toEqual({ name: 'TrainingError', code: 'DATA_UNREADABLE' })
+  expect(refusal.content).toEqual([{ type: 'text', text: expect.stringContaining('No approval was requested. Check files[1]') }])
+  expect(first.ask).not.toHaveBeenCalled()
+  expect(first.commands).toEqual([])
+  const head = first.record().commitId
+  await ctx.fiber.dispose()
+  ctx = new Context()
+  const { item, report, plan, record, ask, commands, nextStep, logs } = await host()
+  const blocked = item('policy')!
+  expect(blocked).toMatchObject({ status: 'blocked', inputBlock: { reason: 'reserved', fileIndex: 1 } })
+  expect(blocked.run).toBeUndefined()
+  expect(blocked.attempts).toBeUndefined()
+  expect(item('handoff')?.status).toBe('ready')
+  expect((await nextStep({ goal: 'evaluate', id: 'policy', version: 1, execute: true })).route).toBe('blocked')
+  expect((await report()).error?.info?.code).toBe('DATA_UNREADABLE')
+  expect(record().commitId).toBe(head)
+  expect(record().work.revision).toBe(1)
+  expect(ask).not.toHaveBeenCalled()
+  writeFileSync(copy, 'ticket,expected,route\nindependent,yes,no')
+  ask.mockResolvedValueOnce('rejected')
+  expect((await report()).error?.info?.code).toBe('APPROVAL_REJECTED')
+  expect(ask).toHaveBeenCalledOnce()
+  expect(item('policy')?.inputBlock).toBeUndefined()
+  expect(item('policy')?.status).toBe('ready')
+  expect(record().work.open.size).toBe(0)
+  expect(commands).toEqual([])
+  writeFileSync(copy, 'ticket,expected,route\nT90,yes,no')
+  expect((await report()).error?.info?.code).toBe('DATA_UNREADABLE')
+  expect(ask).toHaveBeenCalledOnce()
+  expect((await plan({ revision: 1, items: [{ id: 'policy', files: experiment.files }] })).isError).toBeFalsy()
+  expect(item('policy', 2)?.inputBlock).toBeUndefined()
+  expect(item('policy', 2)?.status).toBe('ready')
+  expect(item('policy', 1)?.inputBlock?.reason).toBe('reserved')
+  expect(JSON.stringify(logs)).not.toMatch(/T90|private-do-not-run/u)
+})
+
 it.each([
   ['unchanged source', { ...projected, files: ['routing.csv'] }, ''],
   ['projected acceptance', projected, 'ticket,expected,route\nT90,yes,no'],
@@ -782,12 +921,13 @@ it('checks the full input tuple across reordered columns and report rows', async
 })
 
 it('requires the missing original for matching fields without blocking an unrelated report', async () => {
-  const { plan, report, ask, commands } = await host()
+  const { plan, report, ask, commands, item } = await host()
   await routingBrief()
   rmSync(join(folder, 'routing.csv'))
   writeFileSync(join(folder, 'copy.csv'), 'ticket,expected,route\nT90,yes,no')
   await plan({ ...data, items: [projected, { ...measured, id: 'other' }], selectedIds: ['policy', 'other'] })
   expect((await report()).error?.info?.code).toBe('DATA_UNREADABLE')
+  expect(item('policy')).toMatchObject({ status: 'blocked', inputBlock: { reason: 'unverified', fileIndex: 0 } })
   expect(ask).not.toHaveBeenCalled()
   ask.mockResolvedValueOnce('rejected')
   expect((await report({ ...start, id: 'other' })).error?.info?.code).toBe('APPROVAL_REJECTED')

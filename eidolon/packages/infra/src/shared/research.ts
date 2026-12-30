@@ -25,7 +25,14 @@ export function researchIndex(plan: EidolonPlan) {
       successors.set(key, list)
     }
   }
-  return { records, successors }
+  const corrections = new Map<string, EidolonWorkItem[]>()
+  for (const [key, links] of successors) {
+    const prior = records.get(key)
+    if (!prior || !('decision' in prior) || !prior.decision) continue
+    const edits = links.filter(link => link.source.relation === 'revise' && link.item.decision).map(link => link.item)
+    if (edits.length) corrections.set(key, edits)
+  }
+  return { records, successors, corrections }
 }
 
 /**
@@ -36,5 +43,31 @@ export function researchIndex(plan: EidolonPlan) {
 export function citedAttempt(item: EidolonWorkItem, run: string) {
   if (item.run !== run) return item.attempts?.find(attempt => attempt.run === run)
   if (item.status !== 'done' && item.status !== 'failed' && item.status !== 'stopped') return
-  return { run, status: item.status, result: item.result }
+  return { run, status: item.status, result: item.result, approvedInputs: item.approvedInputs }
+}
+
+/**
+ * @param item - exact work record in an authorized snapshot.
+ * @param run - request to follow an open run, never evidence of an outcome.
+ * @returns whether the run can still be followed on this item.
+ */
+export function followsRun(item: EidolonWorkItem, run: string): boolean {
+  return item.run === run && (item.status === 'pending' || item.status === 'running')
+}
+
+/**
+ * @param item - recorded work, potentially including a later successful retry.
+ * @param run - exact terminal attempt.
+ * @returns only that attempt's evidence, without live controls or any later result.
+ */
+export function pinnedWork(item: EidolonWorkItem, run: string): EidolonWorkItem | undefined {
+  const receipt = citedAttempt(item, run)
+  if (!receipt) return
+  const { result, report, stage, attempts, inputBlock, approvedInputs, ...spec } = item
+  return {
+    ...spec, selected: false, run, status: receipt.status,
+    ...receipt.approvedInputs && { approvedInputs: receipt.approvedInputs },
+    ...receipt.result && { result: receipt.result },
+    ...report?.run === run && { report },
+  }
 }

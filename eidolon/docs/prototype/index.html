@@ -14,35 +14,70 @@ button:hover,.action{background:var(--tint)}textarea{font:inherit;width:100%;box
 form{position:sticky;bottom:0;background:Canvas;padding:8px}#thread>button{display:block}
 @media(max-width:740px){main{grid-template-columns:1fr}}
 </style>
-<aside>离线交互稿 · 只模拟对话与审批。这里用可访问的来源列表演示关系，实际节点布局见 DSH 右栏。</aside>
+<aside>离线交互稿 · 载入示例对话，用来源列表查看关系。操作按所选按钮模拟，不解析自由文本，不连接站点。刷新后重置。</aside>
 <main><section><h2>主对话</h2>
-<button id="compareExample">比较两个已有模型</button>
+<div id="examples"><button id="compareExample">比较两个已有模型</button><button id="codeExample">已有代码，换一种方法</button></div>
 <div id="blankHistory" hidden><div id="thread"></div>
-<form><small id="ref"></small><textarea aria-label="主对话草稿" rows="2"></textarea><button class="action">模拟发送</button></form>
+<form>
+  <small id="ref" role="status"></small>
+  <textarea aria-label="主对话草稿" aria-describedby="ref" rows="3"></textarea>
+  <button class="action">模拟发送</button>
+  <button type="button" id="cancelDraft" hidden>取消草稿</button>
+</form>
 </div></section>
 <section><h2>训练场</h2><aside>点来源回看依据，或把选中的工作带回主对话。</aside><div id="world"></div></section></main>
 <script>
 const byId=id=>document.getElementById(id),world=byId('world'),sheets=[];
-let serial=0,selection;
+let serial=0,alternatives=0,selection;
 function element(tag,text,cls){const node=document.createElement(tag);if(text)node.textContent=text;if(cls)node.className=cls;return node}
 function action(text,fn,cls){const b=element('button',text,cls);b.onclick=fn;return b}
 function select(card){for(const sheet of sheets)sheet.toggleAttribute('data-active',sheet===card)}
 function reply(text){byId('thread').append(element('p',text))}
 const composer=document.querySelector('textarea');
-function draft(item,text,origin,peer){
-  if(selection && composer.value.trim())return composer.focus();
-  selection={item,origin,peer};
-  byId('ref').textContent='引用 · '+[peer?.title,item.title].filter(Boolean).join(' · ');
-  composer.value=[composer.value,text].filter(Boolean).join('\n');
+const cancelDraft=byId('cancelDraft');
+function selectedSources({peer,item}){
+  return [peer?.title,item.title].filter(Boolean).join(' · ');
+}
+function draft(item,text,options={}){
+  if(!selection){
+    selection={item,previous:composer.value,...options};
+    composer.value=[composer.value,text].filter(Boolean).join('\n');
+    cancelDraft.hidden=false;
+  }
+  const intent=selection.kind==='evaluate'?'申请评测 · 发送后仍需审批':'引用';
+  byId('ref').textContent=intent+' · '+selectedSources(selection);
   composer.focus();
 }
+function clearDraft(value){
+  selection=undefined;
+  composer.value=value;
+  byId('ref').textContent='';
+  cancelDraft.hidden=true;
+}
+cancelDraft.onclick=()=>{
+  clearDraft(selection.previous);
+  composer.focus();
+};
 document.querySelector('form').onsubmit=event=>{
   event.preventDefault();
-  if(!composer.value.trim()||!selection)return;
-  const {item,origin,peer}=selection;
   const message=composer.value.trim();
-  reply(item.title+' · '+message);
-  composer.value='';selection=undefined;byId('ref').textContent='';
+  if(!message)return;
+  if(!selection){
+    reply(message);
+    clearDraft('');
+    return;
+  }
+  const {item,origin,peer,kind}=selection;
+  reply(selectedSources(selection)+' · '+message);
+  clearDraft('');
+  if(kind==='evaluate')return requestComparison(item);
+  if(kind==='fork'){
+    alternatives++;
+    const title=alternatives===1?'备选方法':'备选方法 '+alternatives;
+    const alternative=exampleCard(title,message,[],'建议',item.inputs);
+    alternative.footer.prepend(action('分叉起点 · '+item.title,()=>revealExample(item)));
+    return;
+  }
   if(peer){
     exampleCard('评测条件对比','两次采用不同的数据。可以分别查看结果，不能据此断言模型有所改善。',[peer,item],'两份报告');
     return;
@@ -69,7 +104,7 @@ function chatExample(node) {
   node.scrollIntoView({block:'nearest'});
   node.focus({preventScroll:true});
 }
-function exampleCard(title, description, sources, label) {
+function exampleCard(title, description, sources, label, inputs=[]) {
   const card = element('article',undefined,'sheet proposal');
   card.id = 'example-'+(++serial);
   card.setAttribute('aria-label',title);
@@ -78,8 +113,8 @@ function exampleCard(title, description, sources, label) {
   handle.append(element('h3',title),element('small',label));
   const links = element('div',undefined,'choices');
   const footer = element('footer');
-  const item = {title,card,footer};
-  for (const source of sources) links.append(action(source.title,()=>revealExample(source)));
+  const item = {title,card,footer,inputs};
+  for (const source of [...sources,...inputs]) links.append(action(source.title,()=>revealExample(source)));
   const jump = action('查看'+title,()=>revealExample(item),'action');
   jump.dataset.target = card.id;
   jump.setAttribute('aria-controls',card.id);
@@ -89,20 +124,20 @@ function exampleCard(title, description, sources, label) {
   card.append(handle,element('p',description),links,footer);
   sheets.push(card);
   world.append(card);
-  footer.append(action('从这里分叉',()=>draft(item,'从这里分叉，保留原结果，另试一种方法。')),action('重新做',()=>draft(item,'重新做这项工作，先核对原条件。')));
+  footer.append(action('从这里分叉',()=>draft(item,'从这里分叉，保留原结果，另试一种方法。',{kind:'fork'})),action('重新做',()=>draft(item,'重新做这项工作，先核对原条件。')));
   select(card);
   chatExample(jump);
   return item;
 }
 function requestComparison(item) {
-  if (pendingComparison?.item === item) return chatExample(pendingComparison);
   pendingComparison?.expire();
   const request = element('div',undefined,'outputExample');
   request.tabIndex = -1;
   request.item = item;
   pendingComparison = request;
   const status = item.card.querySelector('small');
-  status.textContent = '等待对话确认';
+  status.textContent = '等待模拟审批';
+  item.start.textContent = '查看模拟审批';
   request.append(element('strong','确认评测 · '+item.title),
     element('p','固定模型甲、乙和同一评分规则。只在所选数据上评测一次，不训练、不发布。本次为离线模拟。'));
   const controls = element('div',undefined,'choices');
@@ -111,14 +146,20 @@ function requestComparison(item) {
     pendingComparison = null;
     controls.remove();
     status.textContent = approved ? '模拟评测完成' : '未执行';
-    request.append(element('p',approved?'已确认模拟评测':approved === false?'已取消，保留原方案。':'数据已变更。原确认已失效，请从所需数据重新开始。'));
-    if (!approved) return chatExample(request);
+    let outcome = '评测输入已变更。原确认已失效，请从所需数据重新申请。';
+    if (approved === false) outcome = '已取消，保留原方案。';
+    if (approved) outcome = '已批准模拟评测。未向站点提交作业。';
+    request.append(element('p',outcome));
+    if (!approved) {
+      item.start.textContent = '申请评测';
+      return chatExample(request);
+    }
     item.start.remove();
     const report = exampleCard(item.title+' · 报告','模拟评测已结束。两个模型使用同一份输入，未启动训练。',[item],'模拟结果');
     comparisons.push(report);
     for (const other of comparisons.slice(0,-1)) {
       const compare = action('与'+other.title+'对比',()=>{
-        draft(report,'请对比这两份报告。先核对条件，再说明可以得出哪些结论。',undefined,other);
+        draft(report,'请对比这两份报告。先核对条件，再说明可以得出哪些结论。',{peer:other});
       });
       report.footer.prepend(compare);
     }
@@ -139,20 +180,30 @@ function comparisonChoice(origin, prior) {
   const item = exampleCard(title,description,[prior || origin],'未执行');
   item.name = name;
 
-  item.start = action('开始评测',()=>requestComparison(item));
-  item.footer.prepend(item.start,action('换一份数据',()=>draft(item,'另用一份数据',origin)),action('修订数据',()=>draft(item,'修正这份数据',origin)));
-
-
+  item.start = action('申请评测',()=>{
+    if (pendingComparison?.item === item) return chatExample(pendingComparison);
+    draft(item,'请只用「'+item.title+'」比较模型甲和乙一次，先让我审批。不训练、不发布。',{kind:'evaluate'});
+  });
+  item.footer.prepend(item.start,action('换一份数据',()=>draft(item,'另用一份数据',{origin})),action('修订数据',()=>draft(item,'修正这份数据',{origin})));
 }
-byId('compareExample').onclick = () => { byId('blankHistory').hidden=false; byId('compareExample').hidden=true; compareModels() };
-function compareModels() {
-
+function loadExample(){
+  byId('blankHistory').hidden=false;
+  byId('examples').hidden=true;
+}
+byId('codeExample').onclick = () => {
+  loadExample();
+  reply('保留已有代码和原方案。从原方案分叉，可以只讨论另一种方法。');
+  const code=exampleCard('已有代码','沿用同一份代码和评测条件。',[],'示例材料');
+  exampleCard('原方案','先用现有方法作对照。',[],'已保存',[code]);
+};
+byId('compareExample').onclick = () => {
+  loadExample();
   reply('先固定模型甲、乙和评分规则，再选择评测集。可以随时换数据或修订标注。');
   const origin = exampleCard('模型对比方案','比较甲和乙在相同输入上的结果，列出表现不同的样本。无需重新训练。',[],'未执行');
   origin.choices = 0;
   origin.revisions = 0;
-  origin.footer.prepend(action('换一份数据',()=>draft(origin,'另用一份数据',origin)));
+  origin.footer.prepend(action('换一份数据',()=>draft(origin,'另用一份数据',{origin})));
   comparisonChoice(origin);
-}
+};
 </script>
 </html>

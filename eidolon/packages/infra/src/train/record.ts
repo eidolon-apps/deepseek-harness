@@ -70,7 +70,8 @@ type Without<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never
 type WorkEntry = z.infer<typeof workEntries[number]>
 /** Select only work plan decisions and report receipts. */
 export const isWork = (event: Entry): event is WorkEntry =>
-  event.kind === 'observation' || event.kind === 'plan' || event.kind === 'standard' || event.kind === 'report' || event.kind === 'report-end'
+  event.kind === 'observation' || event.kind === 'plan' || event.kind === 'standard'
+    || event.kind === 'report-check' || event.kind === 'report' || event.kind === 'report-end'
 
 /** One training run with everything recorded about it. */
 export interface Run {
@@ -297,6 +298,17 @@ export function checkHistory(entries: readonly Entry[]): void {
   const deliverable = new Map<string, string>()
   const deliveries = new DeliveryHistory()
   for (const item of entries) {
+    if (item.kind === 'observation' && item.check.inspection?.on === 'training') {
+      const { inspection, digest, measurements } = item.check
+      const facts = briefs.get(inspection.briefVersion)?.facts
+      const rows = measurements.find(m => m.name === 'rows')?.value
+      const filtered = measurements.find(m => m.name === 'filtered')?.value
+      if (!facts || facts.file !== digest || facts.digests.train !== inspection.trainingDigest
+        || rows === undefined || filtered === undefined || !Number.isSafeInteger(rows) || !Number.isSafeInteger(filtered)
+        || rows < 0 || filtered < 0 || rows + filtered !== facts.train) {
+        throw new TrainingError('The inspection does not match the recorded training rows.', 'RECORD_DAMAGED')
+      }
+    }
     if (isWork(item)) continue
     if (item.kind === 'brief' && item.brief.version === latest + 1) {
       const { sourceRun, basedOn } = item.brief

@@ -5,8 +5,8 @@ import type {} from '@deepseek-ai/dsh-session-data-persisted'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { Context } from '@deepseek-ai/cordis'
 import { brandNumber, brandString } from '@deepseek-ai/dsh-brand'
-import { appendChunkedList, chunkedListSchema, type ChunkedList } from '@deepseek-ai/dsh-chunked-list'
-import type { MessageId, ToolCallId } from '@deepseek-ai/dsh-llm'
+import { appendChunkedList, chunkedListSchema, iterateChunkedList, type ChunkedList } from '@deepseek-ai/dsh-chunked-list'
+import type { MessageId, ToolCallId, UserMessage } from '@deepseek-ai/dsh-llm'
 import type { Session, SessionEvent, SessionSeq } from '@deepseek-ai/dsh-session'
 import type { ProjectionDefinition, ProjectionHandle } from '@deepseek-ai/dsh-session-projection'
 import { z } from 'zod'
@@ -18,15 +18,17 @@ import { destination, published, readPublication } from '../shared/artifact-meta
 
 const seq = z.int().nonnegative().transform(brandNumber<SessionSeq>)
 const callId = z.string().min(1).transform(brandString<ToolCallId>)
-const call = z.strictObject({ callSeq: seq, step: z.int().nonnegative(), callId, name: z.string().refine(trainingTool) })
 const citation = z.strictObject({
   turnSeq: seq, messageSeq: seq, messageId: z.string().min(1).transform(brandString<MessageId>),
 })
+const human = citation.extend({ digest: z.string().regex(/^[0-9a-f]{64}$/u) }).refine(row => row.turnSeq < row.messageSeq)
+const call = z.strictObject({ callSeq: seq, step: z.int().nonnegative(), callId, name: z.string().refine(trainingTool), request: citation.optional() })
 const position = published.extend({
-  turnSeq: seq, callSeq: seq, resultSeq: seq, callId, target: destination, citation: citation.optional(),
+  turnSeq: seq, callSeq: seq, resultSeq: seq, callId, target: destination, request: citation.optional(), citation: citation.optional(),
   assessment: z.literal('independent').optional(),
 }).refine(entry =>
   entry.turnSeq < entry.callSeq && entry.callSeq < entry.resultSeq &&
+  (!entry.request || (entry.request.turnSeq === entry.turnSeq && entry.turnSeq < entry.request.messageSeq && entry.request.messageSeq < entry.callSeq)) &&
   (!entry.citation || (entry.resultSeq < entry.citation.turnSeq && entry.citation.turnSeq < entry.citation.messageSeq))
 )
 
@@ -37,14 +39,30 @@ const asset = citation.extend({
 })
 const stateSchema = z.strictObject({
   inherited: z.int().nonnegative(),
-  active: z.strictObject({ turn: z.int().nonnegative(), turnSeq: seq, pending: z.array(call) }).optional(),
+  active: z.strictObject({ turn: z.int().nonnegative(), turnSeq: seq, request: citation.nullable().optional(), pending: z.array(call) }).optional(),
   head: chunkedListSchema(position).optional(),
+  // One position and digest per human message. Replay hashes each text once and copies at most one list chunk per append.
+  humans: chunkedListSchema(human).optional(),
   archive: chunkedListSchema(archiveSchema).optional(),
   references: chunkedListSchema(asset).optional(),
   proposals: chunkedListSchema(citation.extend({ versionId: z.uuid().transform(brandString<ProposalVersionId>) })).optional(),
 })
 type State = z.infer<typeof stateSchema>
 type Entry = z.infer<typeof position>
+
+/**
+ * Bind direct text blocks to their original position across message projections.
+ * @param location - turn and message identity in the owning Session.
+ * @param content - original or currently visible blocks.
+ * @returns a digest without retaining excerpts or attachment data.
+ */
+export function humanTextDigest(location: ArtifactCitation, content: UserMessage['content']): string {
+  const hash = createHash('sha256').update(JSON.stringify([location.turnSeq, location.messageSeq, location.messageId]))
+  for (const block of content) {
+    if (block.type === 'text') hash.update(String(block.text.length) + ':').update(block.text, 'utf16le')
+  }
+  return hash.digest('hex')
+}
 
 /** The newest chunk already holds the next page. Older chunks can be skipped at a cursor. */
 function* newest(head: ChunkedList<Entry> | undefined, beforeSeq = Infinity) {
@@ -56,6 +74,12 @@ function* newest(head: ChunkedList<Entry> | undefined, beforeSeq = Infinity) {
       if ((entry.citation?.messageSeq ?? entry.resultSeq) < beforeSeq) yield entry
     }
   }
+}
+
+function editsPlan(input: string): boolean {
+  let value: unknown
+  try { value = JSON.parse(input) } catch (_invalidArguments) { return false }
+  return z.object({ revision: z.int().nonnegative() }).safeParse(value).success
 }
 
 function reference(state: State, event: SessionEvent<'user/message'>): Entry | undefined {
@@ -95,6 +119,13 @@ function apply(state: State, event: SessionEvent): State {
       const entry = reference(state, event)
       let next = entry ? { ...state, head: appendChunkedList(state.head, entry) } : state
       if (event.surfaceOp !== 'append' || event.data.source.kind !== 'user') return next
+      const location = { turnSeq: active.turnSeq, messageSeq: event.seq, messageId: event.data.id }
+      const request = active.request === undefined ? location : null
+      next = { ...next, active: { ...active, request } }
+      if (!event.sourceEventSeqs && event.data.content.some(block => block.type === 'text' && block.text.trim())) {
+        const digest = humanTextDigest(location, event.data.content)
+        next = { ...next, humans: appendChunkedList(state.humans, { ...location, digest }) }
+      }
       for (const block of event.data.content) {
         if (block.type !== 'text' || !block.text.includes('[eidolon-asset:')) continue
         for (const { id, body, history } of assetMentions(block.text)) {
@@ -117,7 +148,8 @@ function apply(state: State, event: SessionEvent): State {
     case 'tool/call': {
       const { turn, name, step, callId } = event.data
       if (active.turn !== turn || !trainingTool(name)) return state
-      const pending = [...active.pending, { step, name, callId, callSeq: event.seq }]
+      const request = name === 'train_plan' && active.request && editsPlan(event.data.arguments) ? active.request : undefined
+      const pending = [...active.pending, { step, name, callId, callSeq: event.seq, ...request && { request } }]
       return { ...state, active: { ...active, pending } }
     }
     case 'tool/result': {
@@ -140,7 +172,7 @@ function apply(state: State, event: SessionEvent): State {
       }
       const entry = firstPublication({
         turnSeq: active.turnSeq, callSeq: pair.callSeq, resultSeq: event.seq,
-        callId: pair.callId, ...publication,
+        callId: pair.callId, ...publication, ...pair.request && publication.target.plan && { request: pair.request },
       }, newest(state.head))
       return entry ? { ...next, head: appendChunkedList(state.head, { ...entry, kinds: [...entry.kinds] }) } : next
     }
@@ -150,7 +182,7 @@ function apply(state: State, event: SessionEvent): State {
 }
 
 const definition: ProjectionDefinition<'eidolon/artifacts', State> = {
-  key: 'eidolon/artifacts', stateVersion: 7, stateSchema,
+  key: 'eidolon/artifacts', stateVersion: 9, stateSchema,
   init: (_header, inherited) => ({ inherited }), apply,
 }
 
@@ -164,6 +196,14 @@ export class ArtifactLocations {
   /** @param ctx - owner of the Session projection effect. @returns a reader after registration. */
   static async register(ctx: Context): Promise<ArtifactLocations> {
     return new ArtifactLocations(await ctx.sessionProjections.register(definition))
+  }
+
+  /**
+   * @param session - authorized main Session.
+   * @returns one read-only position per direct human text message, including any since replaced.
+   */
+  humanPositions(session: Session): Iterable<Readonly<z.infer<typeof human>>> {
+    return iterateChunkedList(this.handle.stateOf(session).humans)
   }
 
   /** @param session - prepared Session. @returns the most recent position for a board refresh. */

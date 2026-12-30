@@ -1,4 +1,4 @@
-/** Synthetic labels, two recorded decisions and a separate refusal to train. */
+/** Approve the initial split, review synthetic labels and decline training separately. */
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { mkdirSync, writeFileSync } from 'node:fs'
@@ -22,24 +22,35 @@ export function teacherReview(cwd, sessionId, teacher) {
     writeFileSync(join(cwd, 'student', file), 'raise RuntimeError("No execution in the teacher review fixture")\n')
   }
   assert.equal(teacher.sourceDigest, createHash('sha256').update(data).digest('hex'))
+  const expected = [
+    ['train_brief', 'write'], ['train_review', 'dismiss'], ['train_review', 'reject'], ['train_review', 'accept'], ['train_run', 'cancel'],
+  ]
   const approvals = []
   return {
-    async approve(method, { toolName, reason }) {
+    async approve(method, { sessionId: owner, toolName, callId, reason }) {
+      approvals.push([toolName, callId])
+      assert.deepEqual(approvals.at(-1), expected[approvals.length - 1])
       assert.equal(method, 'approval/request')
+      assert.equal(owner, sessionId)
       assert(reason.includes(sessionId))
-      const index = approvals.push(toolName) - 1
+      if (toolName === 'train_brief') {
+        assert(reason.includes(teacher.sourceDigest.slice(0, 12)))
+        assert(reason.includes('28 training, 6 self-test, 6 acceptance'))
+        assert(!/工单\d|留出样本|咨询|报修/u.test(reason))
+        return { outcome: 'allowed-once' }
+      }
       if (toolName === 'train_review') {
         assert(reason.includes('fixture-teacher-v1'))
         assert(reason.includes('14 disagreements on 28 paired rows'))
         assert(reason.includes('Check source rows 1, 27, 16'))
         assert(!/工单\d|留出样本|咨询|报修/u.test(reason))
-        assert(reason.includes(index === 1 ? 'Reject' : 'Allow'))
-        if (index === 1 || index === 2) return { outcome: 'allowed-once' }
+        assert(reason.includes(callId === 'reject' ? 'Reject' : 'Allow'))
+        if (callId === 'reject' || callId === 'accept') return { outcome: 'allowed-once' }
       }
       return { outcome: 'rejected' }
     },
     check({ revision, history, snapshot }, results, calls) {
-      assert.deepEqual(approvals, ['train_review', 'train_review', 'train_review', 'train_run'])
+      assert.deepEqual(approvals, expected)
       assert.equal(calls, 'identity.py\n')
       assert.equal(revision, 3)
       assert.deepEqual(history.map(row => row.kind), ['review', 'review', 'brief'])

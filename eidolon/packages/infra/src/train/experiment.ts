@@ -12,6 +12,18 @@ export function validPaths(paths: string[]): boolean {
     && !name.split('/').some((_, index, parts) => index && names.has(parts.slice(0, index).join('/'))))
 }
 
+/**
+ * @param entry - Python entry relative to the workspace.
+ * @param files - complete list staged for the program.
+ * @returns the field to correct, without reflecting path contents.
+ */
+export function inputIssue(entry: string, files: readonly string[]): string | undefined {
+  if (entry.startsWith('outputs/')) return 'Move experiment.entry outside outputs/ and list its new path in files. Only results go in outputs/.'
+  const reserved = files.findIndex(file => file === 'outputs' || file.startsWith('outputs/'))
+  if (reserved >= 0) return `Move files[${reserved}] outside outputs/. Declare results in experiment.outputs relative to outputs/.`
+  if (!files.includes(entry)) return 'Include the exact experiment.entry path in files, relative to the workspace.'
+}
+
 /** Only named files enter the job. Packages use exact registry versions, without shell or index options. */
 export const experimentSpec = z.strictObject({
   entry: path.refine(name => name.endsWith('.py')),

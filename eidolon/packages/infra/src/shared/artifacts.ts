@@ -85,6 +85,8 @@ export interface ArtifactOccurrence {
   readonly resultSeq: SessionSeq
   readonly callId: ToolCallId
   readonly assessment?: 'independent' | undefined
+  /** Sole user request preceding this plan call. It does not certify the resulting claims. */
+  readonly request?: ArtifactCitation | undefined
   readonly citation?: ArtifactCitation | undefined
 }
 

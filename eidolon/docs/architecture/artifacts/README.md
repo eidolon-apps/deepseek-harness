@@ -75,6 +75,8 @@ Keep two assessments from one run separate by their result identifiers. Each lin
 <a id="navigation"></a>
 ## Navigation and drafts
 
+**Round-trip checks.** Send single and paired references alongside an existing draft. Compare the submitted text, model input, saved references and return destinations. Revoke access before insertion, after insertion but before submission, and after reopen. Sent messages remain part of chat history. A historical reference grants no new read access. Questions, cancellation and browsing never dispatch a job.
+
 **From chat.** The [sidebar](../../../packages/infra/src/client/index.ts) checks the mounted Session and passes a one-time target to `sidebarRight.openTab`. Resolve a cited item or attempt from that Session. For a publication that introduced several decisions, offer the matching nodes. A missing link never selects a nearby result. Keep a verified report open when a sample has disappeared. Cancel obsolete navigation on a new request or Session switch.
 
 Opening a training submission follows the unique completion of that run and version in the same Session for both the card and its detail view. Returning to chat still targets the original message. Missing results never fall back to another experiment. Preselect only an explicitly named comparison run. Otherwise let the user choose. Never substitute the first available run for an expired choice.

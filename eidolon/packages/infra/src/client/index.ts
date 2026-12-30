@@ -22,12 +22,13 @@ import {
   type ComposerCommand, type ExploreActions, type OverlayActions, type PlaygroundNavigation,
 } from './Playground.tsx'
 import type { EvidenceTarget } from './target.ts'
-import { trainingTurn } from './training-turn.ts'
-import { ArtifactAction, artifactAction, type ArtifactActionInjected } from './ArtifactAction.tsx'
+import { approvalAudit, trainingTurn } from './training-turn.ts'
+import { APPROVAL_NODE, ApprovalResult, approvalAction, ArtifactAction, artifactAction, type ArtifactActionInjected } from './ArtifactAction.tsx'
 import { RESULT_NODE } from './artifact-navigation.ts'
 import { referenceRule, SENT, SentArtifact, type SentArtifactInjected } from './SentArtifact.tsx'
 import { canvasFor, openArtifact, openProposal, registerCanvas } from './canvas.ts'
 import { ProposalSuggestion, REVISION_NODE, revisionAction, type RevisionActions } from './ProposalSuggestion.tsx'
+import { researchSource } from './ResearchReference.ts'
 import { proposalSource } from './ProposalReference.ts'
 import { TrainingTab, TrainingTitle, type TrainingInjected } from './TrainingTab.tsx'
 import { en, NS, zh } from './locales.ts'
@@ -157,6 +158,7 @@ function register(ctx: Context, connection: ConnectionHandle): void {
     }
     scope.effect(() => scope.inputTriggers.registerSource(assetSource(scope, connection.generation)), 'eidolon: asset references')
     scope.effect(() => scope.inputTriggers.registerSource(errorSource(scope, connection.generation)), 'eidolon: self-test reference serializer')
+    scope.effect(() => scope.inputTriggers.registerSource(researchSource(scope, connection.generation, directory)), 'eidolon: research reference serializer')
     scope.effect(() => scope.inputTriggers.registerSource(proposalSource(scope, connection.generation)), 'eidolon: proposal reference serializer')
     scope.effect(() => scope.uiConversation.events.register(revisionAction), 'eidolon: suggested revisions')
     scope.effect(() => scope.slots.inject('conversation.chat.node', () => scope.slots.register({
@@ -231,7 +233,12 @@ function register(ctx: Context, connection: ConnectionHandle): void {
         },
       }),
     }, ComposerOverlay)), 'eidolon: draft dialogs and first publication')
-    scope.effect(() => scope.uiConversation.events.register(trainingTurn), 'eidolon: successful training calls')
+    scope.effect(() => scope.uiConversation.events.register(trainingTurn), 'eidolon: training calls')
+    scope.effect(() => scope.uiConversation.events.register(approvalAudit), 'eidolon: approval decisions')
+    scope.effect(() => scope.uiConversation.events.register(approvalAction), 'eidolon: failed requests')
+    scope.effect(() => scope.slots.inject('conversation.chat.node', () => scope.slots.register({
+      name: 'conversation.chat.node', key: APPROVAL_NODE, locale: NS,
+    }, ApprovalResult)), 'eidolon: show approval outcomes at their original Chat positions')
     scope.effect(() => scope.uiConversation.events.register(artifactAction), 'eidolon: published tool results')
     scope.effect(() => scope.slots.inject('conversation.chat.node', () => scope.slots.register({
       name: 'conversation.chat.node', key: RESULT_NODE, locale: NS,

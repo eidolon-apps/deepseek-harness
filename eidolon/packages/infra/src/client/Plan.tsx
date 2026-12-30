@@ -1,13 +1,14 @@
 /** The Host owns approved work and results. Local checkbox edits only propose a new scope in chat. */
-import { useState, type CSSProperties, type ReactNode } from 'react'
+import { useState, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react'
 import { Button, Checkbox, Tag, type TagTone } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { EidolonPlan, EidolonPlanSource, EidolonTrainingTarget, EidolonWorkId, EidolonWorkItem, EidolonWorkReport, ResearchObservation } from '../shared/training.ts'
-import { citedAttempt, researchIndex, researchKey } from '../shared/research.ts'
+import { followsRun, pinnedWork, researchIndex, researchKey } from '../shared/research.ts'
 import type { PrepareDraft } from './draft.ts'
 import type { NS } from './locales.ts'
 import { ReportReference } from './ReportReference.tsx'
 import { DraftReview } from './Playground.tsx'
+import { attemptName, workTitles } from './ResearchReference.ts'
 import css from './TrainingTab.module.css'
 
 type Copy = PropsLocale<typeof NS>
@@ -21,6 +22,7 @@ const stages = ['checking', 'preparing', 'submitting', 'submitted', 'queued', 'c
 export function workState(t: Copy['t'], item: EidolonWorkItem) {
   const stage = stages.find(key => key === item.stage)
   if (stage && item.status === 'running') return t(stage)
+  if (item.status === 'blocked' && item.inputBlock) return t('requestBlocked')
   if (item.status === 'failed') return t('runFailed')
   if (item.status === 'pending') return t('pendingWork')
   if (item.status === 'ready' && item.deliverable === 'standard') return t('draftStandard')
@@ -84,26 +86,35 @@ function Report({ report, t, actions }: Copy & { report: EidolonWorkReport; acti
   </section>
 }
 
-function Item({ t, item, names, checked, toggle, disabled, actions }: Copy & {
+function Item({ t, item, names, checked, toggle, disabled, actions, expanded }: Copy & {
   actions?: ReactNode
+  /** In the research view the surrounding record supplies the heading, links and details toggle. */
+  expanded?: boolean | 'cited'
   item: EidolonWorkItem
   names: ReadonlyMap<string, string>
   checked?: boolean
   toggle?(): void
   disabled?: boolean
 }) {
-  const { id, title, question, why, method, model, files, input, answer, current, status, report } = item
+  const { id, question, why, method, model, files, input, answer, current, status, report } = item
+  const title = names.get(researchKey(item)) ?? item.title
+  const required = (key: string) => {
+    const ref = item.prerequisites?.find(row => row.id === key)
+    return (ref && names.get(researchKey(ref))) ?? t('canvasMissing')
+  }
   const missing = item.missing.map(entry => {
     const label = gaps.get(entry)
-    return label ? t(label) : names.get(entry) ?? entry
+    return label ? t(label) : item.dependsOn.some(key => key === entry) ? required(entry) : entry
   })
-  const dependencies = item.dependsOn.map(key => names.get(key) ?? key)
+  const dependencies = item.dependsOn.map(required)
   const changed = checked !== undefined && checked !== item.selected
   const showStatus = status !== 'proposed' && (!changed || status !== 'ready')
   const state = workState(t, item)
-  const { experiment, result } = item
-  return <article className={css.work} data-selected={checked}>
-    <header className={css.row}>
+  const { experiment, result, inputBlock } = item
+  const inline = expanded !== undefined
+  const showInputs = inline && experiment && !item.run && files.length > 0
+  return <article className={inline ? css.group : css.work} data-selected={checked}>
+    {!inline && <header className={css.row}>
       {toggle && <Checkbox label={title} className={css.taskTitle} checked={!!checked} disabled={!!disabled} onChange={toggle} />}
       {!toggle && <h3 className={css.heading}>{title}</h3>}
       <div className={css.meta}>
@@ -111,21 +122,27 @@ function Item({ t, item, names, checked, toggle, disabled, actions }: Copy & {
         {showStatus && <Tag tone={tone[status]}>{state}</Tag>}
         <span>{t(outcomes[item.deliverable])}</span>
       </div>
-    </header>
+    </header>}
     {!report && <div className={css.workQuestion}>
       <div>{question}</div>
       {why && <div className={css.label}>{why}</div>}
       <div className={css.meta}>
         {method && <span>{method}</span>}
         {model && <span>{model}</span>}
-        {dependencies.length > 0 && <span>{t('depends', { items: dependencies.join(', ') })}</span>}
+        {!inline && dependencies.length > 0 && <span>{t('depends', { items: dependencies.join(', ') })}</span>}
       </div>
     </div>}
     {missing.length > 0 && <div className={css.warning}>{t('needs', { items: missing.join(', ') })}</div>}
+    {inputBlock && <div className={css.warning}>
+      {t(inputBlock.reason === 'reserved' ? 'requestReserved' : 'requestUnverified',
+        { number: inputBlock.fileIndex + 1, file: files[inputBlock.fileIndex]! })}
+    </div>}
     {item.decision && <Judgment t={t} decision={item.decision} />}
     {item.deliverable === 'standard' && <div className={css.criteria}>{item.criteria}</div>}
     {experiment && <section className={css.outcome}>
-      <div>{t('experimentSpec', { entry: experiment.entry, seconds: experiment.seconds, gpus: experiment.gpus })}</div>
+      {inline && !item.run && showStatus && <div><Tag tone={tone[status]}>{state}</Tag></div>}
+      {(!inline || expanded === true || !result) && <div>{t('experimentSpec', { entry: experiment.entry, seconds: experiment.seconds, gpus: experiment.gpus })}</div>}
+      {showInputs && <div>{t('sourceData')} · {files.join(', ')}</div>}
       {result && <>
         <div>{t('experimentFiles', { files: result.files.length, metrics: result.metrics.length })}</div>
         {result.missing.length > 0 && <div className={css.warning}>{t('missingOutputs', { names: result.missing.join(', ') })}</div>}
@@ -138,9 +155,10 @@ function Item({ t, item, names, checked, toggle, disabled, actions }: Copy & {
     </section>}
     {!report && actions}
     {report && <Report t={t} report={report} actions={actions} />}
-    <details className={css.details}>
-      <summary>{t('details')}</summary>
+    {expanded !== false && <ItemDetails t={t} inline={expanded === true}>
       <dl className={css.properties}>
+        {expanded === 'cited' && experiment && result && <><dt>{t('details')}</dt>
+          <dd>{t('experimentSpec', { entry: experiment.entry, seconds: experiment.seconds, gpus: experiment.gpus })}</dd></>}
         <dt>{t('workHeading')}</dt><dd>{t('itemVersion', { id })}</dd>
         {report && <>
           <dt>{t('decisionHeading')}</dt><dd>{question}{why && <div className={css.label}>{why}</div>}</dd>
@@ -150,7 +168,7 @@ function Item({ t, item, names, checked, toggle, disabled, actions }: Copy & {
         </>}
         {item.unit && <><dt>{t('unit')}</dt><dd>{item.unit}</dd></>}
         {item.criteria && item.deliverable !== 'standard' && <><dt>{t('criteria')}</dt><dd>{item.criteria}</dd></>}
-        {files.length > 0 && <><dt>{t('sourceData')}</dt><dd>{files.join('\n')}</dd></>}
+        {files.length > 0 && !showInputs && <><dt>{t('sourceData')}</dt><dd>{files.join('\n')}</dd></>}
         {!!input?.length && <><dt>{t('inputColumns')}</dt><dd>{input.join(', ')}</dd></>}
         {answer && <><dt>{t('answerColumn')}</dt><dd>{answer}</dd></>}
         {current && <><dt>{t('predictionColumn')}</dt><dd>{current}</dd></>}
@@ -166,28 +184,30 @@ function Item({ t, item, names, checked, toggle, disabled, actions }: Copy & {
           <div key={row.run}>{t(row.status === 'failed' ? 'runFailed' : 'stopped')} · {row.run} {row.result?.digest}</div>)}</dd></>}
         {item.run && !report && <><dt>{t('runId')}</dt><dd>{item.run}</dd></>}
       </dl>
-    </details>
+    </ItemDetails>}
   </article>
+}
+
+function ItemDetails({ t, inline, children }: Copy & { inline: boolean; children: ReactNode }) {
+  return inline ? children : <details className={css.details}><summary>{t('details')}</summary>{children}</details>
 }
 
 /**
  * @param plan - latest items followed by older revisions.
+ * @param t - locale for scope and attempt labels.
  * @returns current scope choices and names for explicit links to earlier decisions.
  */
-export function planItems(plan: EidolonPlan) {
-  const names = new Map<string, string>()
+export function planItems(plan: EidolonPlan, t: Copy['t']) {
+  const names = workTitles(plan, t)
   const { records, successors } = researchIndex(plan)
-  const latest: EidolonWorkItem[] = []
-  for (const item of plan.items) {
-    if (!names.has(item.id)) {
-      names.set(item.id, item.title)
-      latest.push(item)
-    }
-  }
-  function describe(t: Copy['t'], { id, version, role, relation, run }: EidolonPlanSource, downstream = false) {
-    const title = records.get(researchKey({ id, version }))?.title ?? id
-    const label = [t((downstream ? reverse : relations)[relation]), role, title].join(' · ')
-    return run ? label + ' · ' + t('runId') + ' ' + run : label
+  const latest = [...Map.groupBy(plan.items, item => item.id).values()].map(group => group[0]!)
+  function describe(source: EidolonPlanSource, downstream?: EidolonWorkItem) {
+    const title = names.get(researchKey(downstream ?? source)) ?? t('canvasMissing')
+    const label = [t((downstream ? reverse : relations)[source.relation]), source.role, title].join(' · ')
+    if (!source.run) return label
+    const original = records.get(researchKey(source))
+    const attempt = original && 'deliverable' in original && attemptName(original, source.run, t)
+    return label + ' · ' + (attempt || t('canvasMissing'))
   }
   return { names, latest, describe, successors }
 }
@@ -212,11 +232,19 @@ export function Judgment({ t, decision }: Copy & { decision: NonNullable<Eidolon
   </div>
 }
 
+/** @param t - active locale. @param check - recorded measurements. @returns which rows were counted. */
+export function measurementScope(t: Copy['t'], check: ResearchObservation) {
+  const { inspection } = check
+  if (!inspection) return t('sourceCheck')
+  if (inspection.on === 'training') return t(inspection.filters ? 'checkFilteredTraining' : 'checkTraining')
+  return t(inspection.filters ? 'checkFilteredSource' : 'checkSource')
+}
+
 /** @param props - measurements and active locale. @returns independent evidence without execution controls. */
 export function CheckSummary({ t, check, compact }: Copy & { check: ResearchObservation; compact?: boolean }) {
   const { id, title, measurements } = check
   return <div className={css.group}>
-    <div className={css.row}><strong>{title}</strong><span className={css.label}>{t('sourceCheck')}</span></div>
+    <div className={css.row}><strong>{title}</strong><span className={css.label}>{measurementScope(t, check)}</span></div>
     <div className={css.facts}>{measurements.map(({ name, value }) => {
       const label = measures.get(name)
       return <div key={name}>{label ? t(label) : name} · {value.toLocaleString(t('numberLocale'))}</div>
@@ -226,6 +254,7 @@ export function CheckSummary({ t, check, compact }: Copy & { check: ResearchObse
       <dl className={css.properties}>
         <dt>{t('workHeading')}</dt><dd>{t('itemVersion', { id })}</dd>
         <dt>{t('checksum')}</dt><dd>{check.digest}</dd>
+        {check.inspection?.on === 'training' && <><dt>{t('checkTrainingDigest')}</dt><dd>{check.inspection.trainingDigest}</dd></>}
       </dl>
     </details>}
   </div>
@@ -235,19 +264,14 @@ export function CheckSummary({ t, check, compact }: Copy & { check: ResearchObse
  * @param props - a published reference to one terminal attempt of this version.
  * @returns read-only evidence for that attempt, excluding subsequent results and execution actions.
  */
-export function CitedWork({ t, item, run, names }: Copy & {
-  item: EidolonWorkItem; run: string; names: ReadonlyMap<string, string>
+export function CitedWork({ t, item, run, names, titled }: Copy & {
+  item: EidolonWorkItem; run: string; names: ReadonlyMap<string, string>; titled?: boolean
 }) {
-  const receipt = citedAttempt(item, run)
-  if (!receipt) return <div role="status">{t('canvasMissing')}</div>
-  const { result, report, stage, attempts, ...spec } = item
-  const pinned = {
-    ...spec, run, status: receipt.status,
-    ...receipt.result && { result: receipt.result },
-    ...report?.run === run && { report },
-  }
+  const pinned = followsRun(item, run) ? item : pinnedWork(item, run)
+  if (!pinned) return <div role="status">{t('canvasMissing')}</div>
+  if (titled) return <Item t={t} item={pinned} names={names} expanded="cited" />
   return <div className={css.group}>
-    <div className={css.label}>{t('runId')} · {run}</div>
+    <div className={css.label}>{attemptName(item, run, t)}</div>
     <Item t={t} item={pinned} names={names} />
   </div>
 }
@@ -261,6 +285,74 @@ interface PlanProps extends Copy {
   choose(target: EidolonTrainingTarget): void
 }
 
+function workAction(item: EidolonWorkItem, current: boolean, changed: boolean) {
+  if (item.deliverable === 'proposal') return 'planDiscuss'
+  if (item.experiment && item.status === 'pending') return 'experimentFollow'
+  if (!current || !item.selected || item.missing.length || changed) return
+  if (item.inputBlock) return 'reviewInputs'
+  if (!item.experiment) return
+  if (item.status === 'ready') return 'experimentStart'
+  if (item.status === 'failed' || item.status === 'stopped') return 'experimentRetry'
+}
+
+/**
+ * @param props - work from the current authorized plan. The surrounding view owns all navigation.
+ * @returns execution scope, restrictions and results without requiring a second expansion.
+ */
+export function TrailWork({ item, plan, address, prepareDraft, t, names, expanded }: Copy & {
+  item: EidolonWorkItem; plan: EidolonPlan; address: string; prepareDraft: PrepareDraft
+  names: ReadonlyMap<string, string>; expanded: boolean
+}) {
+  const current = plan.items.find(row => row.id === item.id)?.version === item.version
+  const label = workAction(item, current, false)
+  return <Item t={t} item={item} names={names} expanded={expanded} actions={<>
+    {label && <WorkAction key={JSON.stringify([address, researchKey(item), label, item.run, item.inputBlock])}
+      t={t} item={item} label={label} plan={plan} address={address} prepareDraft={prepareDraft} />}
+    {current && (item.result || item.report) &&
+      <ReportReference key={item.run} t={t} address={address} prepareDraft={prepareDraft} item={item} plan={plan} />}
+  </>} />
+}
+
+type WorkActionProps = Pick<PlanProps, 't' | 'plan' | 'address' | 'prepareDraft'> & {
+  item: EidolonWorkItem; label: NonNullable<ReturnType<typeof workAction>>
+}
+
+function WorkAction(props: WorkActionProps) {
+  const request = props.label === 'experimentStart' || props.label === 'experimentRetry'
+  const approval = props.prepareDraft.approval
+  return request && approval
+    ? <RequestAction {...props} approval={approval} />
+    : <DraftAction {...props} request={request} />
+}
+
+function RequestAction({ approval, ...props }: WorkActionProps & { approval: NonNullable<PrepareDraft['approval']> }) {
+  const pending = useSyncExternalStore(approval.subscribe, approval.getSnapshot)
+  return pending
+    ? <div role="status" className={css.label}>{props.t('approvalInChat')}</div>
+    : <DraftAction {...props} request />
+}
+
+function DraftAction({ t, plan, address, prepareDraft, item, label, request }: WorkActionProps & { request: boolean }) {
+  const [draft, report] = useState<ReturnType<PrepareDraft>>()
+  const discuss = () => {
+    const { ownerId } = plan
+    const key = researchKey(item)
+    const name = workTitles(plan, t).get(key) ?? item.title
+    const attempt = item.run && attemptName(item, item.run, t)
+    const body = [name, attempt].filter(Boolean).join(' · ')
+    const quote = '[train_plan ' + key + (item.run ? ' run ' + item.run : '') + ']'
+    report(prepareDraft(t(`${label}Prompt`, { name }), {
+      ownerId, address, target: { ownerId, version: item.version, itemId: item.id },
+      ...request && { requestExecution: true },
+      research: true, quote, quoteSummary: { body },
+    }))
+  }
+  return <>
+    <Button size="sm" variant="outline" onClick={discuss}>{t(label)}</Button>
+    <DraftReview t={t} draft={draft} report={report} />
+  </>
+}
+
 /**
  * Keep unsaved checkbox changes local to one revision. Prior item versions are read-only.
  * @param props - authenticated snapshot, current navigation and a local draft command.
@@ -269,16 +361,16 @@ interface PlanProps extends Copy {
 export function Plan({ t, plan, address, prepareDraft, live, target, choose }: PlanProps) {
   const [changes, edit] = useState<ReadonlySet<EidolonWorkId>>(new Set())
   const [draft, report] = useState<ReturnType<PrepareDraft>>()
-  const { names, latest, describe, successors } = planItems(plan)
+  const { names, latest, describe, successors } = planItems(plan, t)
   const onward = (id: string, version: number) => {
     const links = successors.get(id + '@' + String(version))
     if (!links) return null
     return <div className={css.group}>
       <span className={css.label}>{t('researchUsedBy')}</span>
       {links.map(({ item, source }) =>
-        <Button key={JSON.stringify([item.id, item.version, source.role])} className={css.choice}
+        <Button key={JSON.stringify([item.id, item.version, source.run, source.role])} className={css.choice}
           onClick={() => { choose({ ownerId: plan.ownerId, itemId: item.id, version: item.version }) }}>
-          {describe(t, { ...source, id: item.id, version: item.version }, true)}
+          {describe(source, item)}
         </Button>)}
     </div>
   }
@@ -286,32 +378,25 @@ export function Plan({ t, plan, address, prepareDraft, live, target, choose }: P
     const current = live && latest.includes(item)
     const reference = current && <ReportReference t={t} address={address} prepareDraft={prepareDraft} item={item} plan={plan} />
     const reportOnly = item.deliverable !== 'proposal' && !item.experiment
-    if (reportOnly && !item.sources?.length) return reference
-    const { id, status, run } = item
-    const action = reportOnly ? undefined : !item.experiment ? 'planDiscuss' : status === 'pending' ? 'experimentFollow'
-      : !current || !item.selected || item.missing.length || changes.has(id) ? undefined
-        : status === 'ready' ? 'experimentStart' : (status === 'failed' || status === 'stopped') ? 'experimentRetry' : undefined
-    const discuss = () => report(prepareDraft(action === 'experimentFollow' || action === 'experimentRetry'
-      ? t(action === 'experimentFollow' ? 'experimentFollowPrompt' : 'experimentRetryPrompt', { id, run: run! })
-      : t(action === 'experimentStart' ? 'experimentStartPrompt' : 'planDiscussPrompt', { id }),
-      { ownerId: plan.ownerId, address, target: { ownerId: plan.ownerId, version: item.version, itemId: item.id },
-        quote: '[train_plan ' + researchKey(item) + (run ? ' run ' + run : '') + ']', quoteSummary: { body: item.title, detail: t('pinnedEvidence') } }))
+    if (reportOnly && !item.sources?.length && !item.inputBlock) return reference
+    const label = workAction(item, current, changes.has(item.id))
     return <div className={css.group}>
       {item.sources?.map(ref => {
-        const key = JSON.stringify([ref.id, ref.version, ref.role])
+        const key = JSON.stringify([ref.id, ref.version, ref.run, ref.role])
         if (ref.run) {
           const source = plan.items.find(row => row.id === ref.id && row.version === ref.version)
           return <details key={key} className={css.details}>
-            <summary>{describe(t, ref)}</summary>
+            <summary>{describe(ref)}</summary>
             {source ? <CitedWork t={t} item={source} run={ref.run} names={names} /> : t('canvasMissing')}
           </details>
         }
         return <Button key={key} className={css.choice}
           onClick={() => { choose({ ownerId: plan.ownerId, itemId: ref.id, version: ref.version }) }}>
-          {describe(t, ref)}
+          {describe(ref)}
         </Button>
       })}
-      {live && action && <Button size="sm" variant="outline" onClick={discuss}>{t(action)}</Button>}
+      {live && label && <WorkAction key={JSON.stringify([address, researchKey(item), label, item.run, item.inputBlock])}
+        t={t} item={item} label={label} plan={plan} address={address} prepareDraft={prepareDraft} />}
       {(reportOnly || item.result) && reference}
     </div>
   }
@@ -322,7 +407,6 @@ export function Plan({ t, plan, address, prepareDraft, live, target, choose }: P
     return saved && <>
       <Item t={t} item={saved} names={names} actions={actions(saved)} />
       {onward(saved.id, saved.version)}
-      <DraftReview t={t} draft={draft} report={report} />
     </>
   }
   const checks = plan.observations?.map(check =>
@@ -333,9 +417,9 @@ export function Plan({ t, plan, address, prepareDraft, live, target, choose }: P
   const selected = selectable.filter(checked)
   const preview = () => {
     const scope = t(selected.length ? 'scopePrompt' : 'noSelection')
-    const lines = selected.map(({ id }) => t('itemVersion', { id }))
+    const lines = selected.map(item => names.get(researchKey(item)) ?? item.title)
     report(prepareDraft([scope, ...lines].join('\n'), { ownerId: plan.ownerId, revision: plan.revision, address,
-      quote: '[train_plan revision ' + plan.revision + '] ' + selected.map(researchKey).join(', '),
+      research: true, quote: '[train_plan revision ' + plan.revision + '] ' + selected.map(researchKey).join(', '),
       quoteSummary: { body: plan.goal, detail: t('pinnedEvidence') } }))
   }
   return <section className={css.group}>

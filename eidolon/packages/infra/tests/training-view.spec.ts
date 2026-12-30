@@ -62,6 +62,18 @@ async function loadTraining(config: Partial<training.Config> = {}) {
   return { plugin, register, python, start }
 }
 
+it('registers the local message index without publishing a remote reader on a tools-only Host', async () => {
+  await ctx.plugin(SessionStore)
+  await ctx.plugin(PersistedSessionDataService)
+  await ctx.plugin(SessionProjectionRegistry)
+  const register = vi.spyOn(ArtifactLocations, 'register')
+  const { plugin } = await loadTraining()
+  expect(register).toHaveBeenCalledOnce()
+  expect(ctx.get('eidolonTraining')).toBeUndefined()
+  expect(ctx.get('eidolonBoard')).toBeUndefined()
+  await plugin.dispose()
+})
+
 it.each([false, true])('waits for registration before publishing remote readers, disposal during load: %s', async dispose => {
   await ctx.plugin(SessionStore)
   await ctx.plugin(PersistedSessionDataService)

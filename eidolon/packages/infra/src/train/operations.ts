@@ -1,7 +1,8 @@
 /** What the training tools do, on a working directory. */
 
-import { cpSync, existsSync } from 'node:fs'
-import { join, resolve } from 'node:path'
+import { createHash } from 'node:crypto'
+import { cpSync, existsSync, lstatSync, readFileSync, realpathSync } from 'node:fs'
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { ToolArgsError } from '@deepseek-ai/dsh-tools'
 import { answerWith, type Baseline } from './baseline.ts'
@@ -49,12 +50,11 @@ export function inspectTable(
  * @param folder - the active workspace.
  * @param args - authorized file and check settings.
  * @param record - originating Session.
- * @returns the original training preview or a source check anchored to the bytes read.
+ * @returns the inspection and a reference to its aggregate counts for the exact population inspected.
  */
 export async function checkSource(folder: string, args: Parameters<typeof inspectTable>[1], record: TrainingRecord) {
   const table = readTable(resolve(folder, args.file))
   const result = inspect(table, args, record)
-  if (result.on === 'training') return { result }
   return { result, check: await saveInspection(record, folder, args, table.digest, result) }
 }
 
@@ -93,15 +93,37 @@ export type BriefChange = Omit<Amendment, 'method'> & {
   method?: NonNullable<Amendment['method']> & { template?: typeof TEMPLATES[number]; minutes?: number }
 }
 
+/** Resolve missing directories below the nearest existing parent and pin the physical destination across approval. */
+function templateDestination(folder: string, code: string, expected?: string): string {
+  const failure = expected === undefined ? 'BRIEF_INVALID' : 'BRIEF_OUTDATED'
+  const message = expected === undefined
+    ? 'Choose a new template folder inside the working directory.'
+    : 'The template destination changed. Review the folder before saving the brief.'
+  if (isAbsolute(code)) throw new TrainingError(message, failure)
+  try {
+    const root = realpathSync.native(folder)
+    const path = resolve(root, code)
+    let parent = dirname(path)
+    while (parent !== dirname(parent) && !lstatSync(parent, { throwIfNoEntry: false })) parent = dirname(parent)
+    const destination = join(realpathSync.native(parent), relative(parent, path))
+    const local = relative(root, destination)
+    if (local && !isAbsolute(local) && local !== '..' && !local.startsWith('..' + sep)
+      && (expected === undefined || destination === expected)
+      && !lstatSync(destination, { throwIfNoEntry: false })) return destination
+  } catch (cause) {
+    throw new TrainingError(message, failure, { cause })
+  }
+  throw new TrainingError(message, failure)
+}
+
 /**
- * Record the next version of the brief. A template is copied into the working directory once; a folder of that name that
- * exists already is used as it is, so that edited code is never overwritten.
+ * Validate the next version without writing a record or copying code. No example rows are retained for approval.
  * @param record - the current training record.
  * @param args - what to change.
- * @returns the new version with what changed and what is open.
+ * @returns the exact candidate, its decision requirement and the result to return only after saving.
  * @throws {TrainingError} when nothing changes, the version to start from is unknown, or a value is not allowed.
  */
-export function writeBrief(record: TrainingRecord, args: BriefChange): BriefWritten {
+export function prepareBrief(record: TrainingRecord, args: BriefChange) {
   const { folder } = record
   const latest = record.brief
   const { based_on: version, preserve_from_run: runId, method: { template, minutes: cap, ...method } = {}, ...rest } = args
@@ -129,11 +151,13 @@ export function writeBrief(record: TrainingRecord, args: BriefChange): BriefWrit
     method.gpus ??= 0
   } else if (template !== undefined) {
     method.code ??= template
-    const copy = join(folder, method.code)
-    if (!existsSync(copy)) cpSync(join(TEMPLATE_FOLDER, template), copy, { recursive: true })
   }
   if (method.code !== undefined && method.code !== TEXT_ROUTE) method.code = briefPath(folder, method.code)
   const draft = amend(from?.draft, change)
+  let copy: { source: string; destination: string } | undefined
+  if (template === 'text-classify-small' && draft.method && !existsSync(resolve(folder, draft.method.code))) {
+    copy = { source: join(TEMPLATE_FOLDER, template), destination: templateDestination(folder, draft.method.code) }
+  }
   const table = readTable(resolve(folder, draft.data.file))
   if (draft.teacher?.gate && !draft.teacher.artifact) {
     throw new TrainingError('Set teacher.artifact to the student weights filename for independent evaluation.', 'BRIEF_INVALID')
@@ -144,7 +168,10 @@ export function writeBrief(record: TrainingRecord, args: BriefChange): BriefWrit
   if (!draft.teacher && record.briefs.some(previous => previous.draft.teacher && previous.facts.file === table.digest)) {
     throw new TrainingError('This file was generated by a teacher. Keep its origin and review it before student use.', 'BRIEF_INVALID')
   }
-  const { facts: ofTable, parts } = divideForSession(table, draft.data, record)
+  const { facts: ofTable, parts, needsDecision } = divideForSession(table, draft.data, record)
+  if (ofTable.train + ofTable.dev + ofTable.test === 0) {
+    throw new TrainingError('No usable rows. Check the filters, input and answer columns with train_inspect before saving a brief.', 'BRIEF_INVALID')
+  }
   if (draft.method?.code === TEXT_ROUTE) {
     const labels = Object.keys(ofTable.classes ?? {})
     const params = draft.method.params
@@ -170,7 +197,7 @@ export function writeBrief(record: TrainingRecord, args: BriefChange): BriefWrit
   const comparison = draft.teacher && draft.data.current ? reviewSample(table, draft.data, parts.train).comparison : undefined
   const facts = {
     ...ofTable, ...comparison ? { comparison } : {},
-    ...draft.method === undefined ? {} : { code: methodCode(folder, draft.method.code, table.digest).digest },
+    ...draft.method === undefined ? {} : { code: methodCode(folder, copy?.source ?? draft.method.code, table.digest).digest },
   }
   const changed = from === undefined ? undefined : differences(from, { draft, facts })
   if (from !== undefined && from === latest && changed?.length === 0 && JSON.stringify(from.draft.suggested) === JSON.stringify(draft.suggested)) {
@@ -185,11 +212,10 @@ export function writeBrief(record: TrainingRecord, args: BriefChange): BriefWrit
     brief.sourceRun = sourceRun.id
     requireSourceConditions(record, brief)
   }
-  record.append({ kind: 'brief', brief })
   const open = openPoints(brief)
   if (draft.teacher) open.push('Review the teacher examples with train_review. Training requires a separate confirmation.')
   const uncertain = unconfirmable(draft.standard, parts.test)
-  return {
+  const result: BriefWritten = {
     version: brief.version,
     ...brief.basedOn === undefined ? {} : { based_on: brief.basedOn },
     ...brief.sourceRun && { preserve_from_run: brief.sourceRun },
@@ -202,6 +228,56 @@ export function writeBrief(record: TrainingRecord, args: BriefChange): BriefWrit
       ? 'Not ready to train yet.'
       : `Ready. Only the user's confirmation on the card of train_run starts training${latest === undefined ? '' : '; confirmations of earlier versions no longer count'}.`,
   }
+  return { record, brief, result, copy, needsDecision }
+}
+
+function stageBrief({ record, brief, result, copy }: ReturnType<typeof prepareBrief>): BriefWritten {
+  const { method } = brief.draft
+  if (copy && method) {
+    const destination = templateDestination(record.folder, method.code, copy.destination)
+    try {
+      cpSync(copy.source, destination, { recursive: true, force: false, errorOnExist: true })
+    } catch (cause) {
+      throw new TrainingError('Could not copy the template. Check the destination before trying again.', 'BRIEF_INVALID', { cause })
+    }
+  }
+  if (method && methodCode(record.folder, method.code, brief.facts.file).digest !== brief.facts.code) {
+    throw new TrainingError('The training code changed. Review it before saving the brief.', 'BRIEF_OUTDATED')
+  }
+  record.append({ kind: 'brief', brief })
+  return result
+}
+
+/**
+ * Stage a trusted local edit. Model calls must pass through the DSH decision and saveReviewedBrief.
+ * @param record - the current training record.
+ * @param args - fields to change.
+ * @returns the new version and its remaining requirements.
+ */
+export function writeBrief(record: TrainingRecord, args: BriefChange): BriefWritten {
+  return stageBrief(prepareBrief(record, args))
+}
+
+/**
+ * @param prepared - the candidate bound to this DSH tool execution.
+ * @returns the saved version after rechecking access, revision, table bytes and code.
+ * @throws {TrainingError} on changed inputs, before publishing any brief.
+ */
+export async function saveReviewedBrief(prepared: ReturnType<typeof prepareBrief>): Promise<BriefWritten> {
+  const { record, brief } = prepared
+  record.checkDispatch()
+  let bytes: Buffer
+  try {
+    bytes = readFileSync(resolve(record.folder, brief.draft.data.file))
+  } catch (cause) {
+    throw new TrainingError('Cannot recheck the table. Restore the file and review the split again.', 'DATA_UNREADABLE', { cause })
+  }
+  if (createHash('sha256').update(bytes).digest('hex') !== brief.facts.file) {
+    throw new TrainingError('The table changed. Check it again before deciding how to split the rows.', 'BRIEF_OUTDATED')
+  }
+  const result = stageBrief(prepared)
+  await record.commit()
+  return result
 }
 
 /**

@@ -5,6 +5,8 @@ import type { ToolExecution } from '@deepseek-ai/dsh-tools'
 import { TrainingError } from './error.ts'
 import { proposalMention } from '../shared/artifacts.ts'
 import { playgroundStore } from './access.ts'
+import type { ArtifactLocations } from './artifacts.ts'
+import { checkFactMessages } from './fact-view.ts'
 import { TrainingRecord } from './record.ts'
 
 // DSH calls the approval hook and the tool separately with the same execution token.
@@ -18,9 +20,10 @@ function stale(): never {
 /** @param ctx - Host providing the current Session.
  * @param exec - invoking tool call.
  * @param folder - verified local directory for inputs.
+ * @param locations - read the current Session projection owner when publishing a plan with message links.
  * @returns a working copy bound to the Session, its Workspace and this execution.
  */
-export function toolRecord(ctx: Context, exec: ToolExecution, folder: string): TrainingRecord {
+export function toolRecord(ctx: Context, exec: ToolExecution, folder: string, locations?: () => ArtifactLocations | undefined): TrainingRecord {
   originChecks.get(exec.token)?.()
   const agent = exec.agent
   const session = agent?.session
@@ -39,7 +42,10 @@ export function toolRecord(ctx: Context, exec: ToolExecution, folder: string): T
     exec.signal.throwIfAborted()
     const registry = ctx.get('workspaceRegistry')
     const peer = ctx.invocation?.peer
+    const access = ctx.get('remoteAccess')
     if ((peer && (peer.principal.kind !== 'owner' || peer.signal.aborted))
+      || (access && (!access.allows({ kind: 'session', id: sessionId })
+        || (workspaceId && !access.allows({ kind: 'workspace', id: workspaceId }))))
       || !registry || (registry.resolveBySession(sessionId)?.id ?? null) !== workspaceId || registry.archivedSessionIds.includes(sessionId)
       || playgroundStore(ctx) !== store || agent.session !== session || turnOf() !== turn
       || ctx.workingDirectory.host(session) !== undefined || ctx.workingDirectory.get(session) !== folder) stale()
@@ -66,7 +72,13 @@ export function toolRecord(ctx: Context, exec: ToolExecution, folder: string): T
           const operationId = JSON.stringify(entries.map(item => [item.kind, 'run' in item ? item.run : 'id' in item ? item.id : '']))
           return store.publishReceipt({ ...source, operationId })
         }
-        const result = await store.publish({ ...source, operationId: JSON.stringify([exec.callId, revision]), checkAccess })
+        const result = await store.publish({
+          ...source, operationId: JSON.stringify([exec.callId, revision]),
+          checkAccess() {
+            checkAccess()
+            checkFactMessages(session, entries, locations?.())
+          },
+        })
         revision = result.revision
         return result
       },

@@ -1,5 +1,7 @@
 # Classifier training and delivery
 
+For a source check or a discussion of possible splits, use `train_inspect` without creating a brief. Distinguish its full-table counts from counts on training rows after a split. When the user wants a brief, `train_brief` asks for a separate local decision before fixing new row uses. Explain that reserved rows then stay out of training, reports and experiments in this chat. A refusal leaves the prior split in place. Stop there. Accepting the split authorizes neither label use nor a remote run.
+
 For teacher review or student training with a prepared batch, use the method and teacher receipt supplied in the conversation or Workspace instructions. Check the table with `train_inspect` and save the training goal and receipt with `train_brief`. If the matching version already exists, reuse it. For inspection only, explain the disagreement count and point to the sample split card, details and sample excerpts. Do not request a label decision just to show examples. Use `train_review` on that version for an explicit decision on label use or a requested training run. Stop at the requested stage or any refusal. Only for requested training with accepted labels, call `train_run` and wait for the background update. This workflow needs no separate report.
 
 ## Requested training with supplied labels and a text column

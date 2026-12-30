@@ -32,12 +32,20 @@ const table = read(join(workspace, 'refunds.csv'))
 const record = join(home, 'observed.jsonl')
 options.env.EIDOLON_OBSERVED = record
 if (iteration) options.env.EIDOLON_SCRIPTED_SCORES = '1'
+const dataApproval = [['approval/request', 'train_brief', 'first']]
 const approvals = []
 {
   await using harness = new DeepSeekHarness(options)
   harness.client.start()
-  harness.client.onRequest(async (method, params) => {
-    approvals.push([method, params.toolName])
+  harness.client.onRequest(async (method, { sessionId, toolName, callId, reason }) => {
+    approvals.push([method, toolName, callId])
+    if (iteration && toolName === 'train_brief') {
+      assert.equal(sessionId, id)
+      assert.deepEqual(approvals, dataApproval)
+      assert(reason.includes(turns[0].args.data))
+      assert(reason.includes('140 training, 30 self-test, 30 acceptance'))
+      return { outcome: 'allowed-once' }
+    }
     return { outcome: 'rejected' }
   })
   const session = harness.session(id)
@@ -77,10 +85,11 @@ const events = rows(raw)
 const results = events.filter(row => row.type === 'tool/result')
 assert.equal(results.length, turns.length)
 if (iteration) {
-  iteration.check({ entries, approvals, calls, results })
+  assert.deepEqual(approvals, dataApproval)
+  iteration.check({ entries, calls, results })
 } else {
   assert.deepEqual(entries, rows(read(join(import.meta.dirname, 'decisions.expected.jsonl'))))
-  assert.deepEqual(approvals, [['approval/request', 'train_report']])
+  assert.deepEqual(approvals, [['approval/request', 'train_report', turns[3].id]])
   assert.equal(read(calls), 'identity.py\n')
   assert.equal(read(join(cwd, 'refunds.csv')), table)
   const inventory = path => readdirSync(path, { recursive: true }).sort()

@@ -18,6 +18,10 @@
 | [离线回放](evals/replay/run.mjs) | 构建 DSH，将插件安装在独立的 SDK 目录，将 `EIDOLON_LIVE_SDK` 指向该目录。运行 `node eidolon/evals/replay/run.mjs`，再加 `--iteration` 运行一次。运行 `node eidolon/evals/replay/sessions.mjs`，再加 `--teacher` 运行一次。无需账号凭据。 |
 | [研究方案回放](evals/replay/sessions.mjs) | 使用上述独立 SDK 目录运行 `node eidolon/evals/replay/sessions.mjs --research`。验证替换、修订、对比与五次编辑后的指定版本查询。重开会话核对记录并检查站点调用为零 |
 | [自定义实验回放](evals/replay/sessions.mjs) | 在同一隔离环境运行 `node eidolon/evals/replay/sessions.mjs --execution`。检查程序与审批范围、拒绝后无派发、重开后无虚构运行。只模拟站点身份 |
+| [材料用途回放](evals/replay/reserved-rows.mjs) | 在同一隔离 SDK 运行 `node eidolon/evals/replay/reserved-rows.mjs`。只改变是否同意保留评估行，核对执行审批卡数量、零提交及重开后的状态 |
+| [分支与原话回放](evals/replay/fact-links.mjs) | 在同一隔离 SDK 运行 `node eidolon/evals/replay/fact-links.mjs`，核对相同来源的两种意图、改口、伪造消息地址和重开后的原话定位 |
+| [申请恢复](evals/replay/report-recovery.mjs) | 在同一隔离 SDK 运行 `node eidolon/evals/replay/report-recovery.mjs`，替换受限材料后拒批，重开两份记录并核对零提交 |
+| [尝试历史](evals/replay/report-attempts.mjs) | 运行 `node eidolon/evals/replay/report-attempts.mjs`，模拟提交结果未知、失败留有部分输出和单独批准重试，重开并分别查验两次尝试 |
 | [同条件改版回放](evals/replay/iteration.mjs) | 使用上述 SDK 目录运行 `node eidolon/evals/replay/run.mjs --iteration`，检查来源运行、内部退化、更换基座被拒绝以及只读核对旧版验收。无需凭据 |
 | [原表训练回放](evals/replay/text.mjs) | 运行 `node eidolon/evals/replay/run.mjs --text`。模拟回执检查漏判偏好、模型校验缺失和无效设置。无需账号，不执行训练 |
 | [站点联调](evals/live/run.mjs) | 脚本化模型用合成记录驱动 DSH SDK profile 和单次审批。显式开启计算后，在已连接的开发站点运行 |

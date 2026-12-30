@@ -2,7 +2,7 @@
 import { type ReactNode, useEffect, useRef, useState } from 'react'
 import {
   Button, FailureNotice, IconListPenOutlineRegular, IconThinkOutlineRegular,
-  IconLayersOutlineRegular, Modal, Tooltip,
+  IconLayersOutlineRegular, Modal, Toast, Tooltip,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { ObservableSnapshot } from '@deepseek-ai/dsh-client-store'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
@@ -115,38 +115,39 @@ export function ComposerOverlay(props: Overlay) {
 }
 
 /**
- * Show exactly what will be added. Cancelling never calls the editor.
+ * Show the readable reference and editable request. Cancelling never calls the editor.
  * @param props - prepared edit or the outcome of applying it.
- * @returns the shared modal for confirmation, or an inline outcome.
+ * @returns a confirmation dialog, a transient success notice or actionable feedback.
  */
 export function DraftReview({ t, draft, report, inChat }: Copy & {
   draft: Draft | undefined
   report(value: Draft | undefined): void
   inChat?: boolean
 }) {
-  const cancel = () => { report(undefined) }
+  const dismiss = () => { report(undefined) }
   if (!draft || (inChat && draft === 'added')) return null
+  if (draft === 'added') return <Toast tone="success" text={t(draft)} onDone={dismiss} />
   if (typeof draft === 'string') {
-    if (inChat) return <Modal open title={t('draftPreview')} closeLabel={t('cancel')} onClose={cancel}>
+    if (inChat) return <Modal open title={t('draftPreview')} closeLabel={t('cancel')} onClose={dismiss}>
       {t(draft)}
     </Modal>
     if (draft === 'draftBlocked' || draft === 'finishDiscussion') return <FailureNotice message={t(draft)} />
     return <div role="status" className={css.label}>{t(draft)}</div>
   }
   let description = t('appendHint')
-  if (draft.sourceTitle) description = t('quoteSource', { title: draft.sourceTitle })
-  const confirmation = t('append')
+  if (draft.reference) description = t('referenceDraftHint')
+  else if (draft.sourceTitle) description = t('quoteSource', { title: draft.sourceTitle })
   return <Modal open title={t('draftPreview')}
-    description={draft.proposalRevision ? t('proposalDraftHint') : description} closeLabel={t('cancel')} onClose={cancel}
+    description={draft.proposalRevision ? t('proposalDraftHint') : description} closeLabel={t('cancel')} onClose={dismiss}
     footer={<>
-      <Button data-modal-autofocus onClick={cancel}>{t('cancel')}</Button>
-      <Button variant="primary" onClick={() => { report(draft.confirm()) }}>{confirmation}</Button>
+      <Button data-modal-autofocus onClick={dismiss}>{t('cancel')}</Button>
+      <Button variant="primary" onClick={() => { report(draft.confirm()) }}>{t('append')}</Button>
     </>}>
-    {draft.prompt && <div className={css.prompt}>{draft.prompt}</div>}
-    {(draft.quoteDetails) && <details className={css.details}>
-      <summary>{t('quoteDetails')}</summary>
-      <div className={css.prompt}>{draft.quoteDetails}</div>
-    </details>}
+    {(draft.reference || draft.prompt) && <div className={css.prompt}>
+      {draft.reference && <div className={css.label}>{draft.reference}</div>}
+      {draft.reportSummary && <div>{draft.reportSummary}</div>}
+      {draft.prompt}
+    </div>}
   </Modal>
 }
 

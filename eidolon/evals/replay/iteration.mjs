@@ -67,8 +67,7 @@ export async function finish(store, { sessionId, workspaceId, entries, revision 
 }
 
 /** @param values - replayed local decisions and the actual tool responses. */
-export function check({ entries, approvals, calls, results }) {
-  assert.deepEqual(approvals, [])
+export function check({ entries, calls, results }) {
   assert(!existsSync(calls))
   assert.equal(entries.filter(entry => entry.kind === 'brief').length, 2)
   assert.equal(entries.findLast(entry => entry.kind === 'brief').brief.sourceRun, 'run-1')

@@ -14,12 +14,9 @@ import * as Json from '@deepseek-ai/dsh-storage-json'
 import * as Sqlite from '@deepseek-ai/dsh-storage-sqlite'
 import { workspaceDomainSpec, type WorkspaceId } from '@deepseek-ai/dsh-workspace'
 import { expect, it, onTestFinished } from 'vitest'
-import type { EidolonWorkId } from '../src/shared/training.ts'
+import { TrainingError } from '../src/train/error.ts'
 import * as Playgrounds from '../src/train/playgrounds/index.ts'
-import { BoardStore } from '../src/train/playgrounds/board.ts'
 import { trainingDomain } from '../src/train/playgrounds/schema.ts'
-import { PlaygroundStore } from '../src/train/playgrounds/store.ts'
-import { playgroundHost } from './playground-host.ts'
 
 const workspaceId = brandString<WorkspaceId>('work')
 const sessionId = brandString<SessionId>('S1')
@@ -95,52 +92,24 @@ it('publishes independently per Session and keeps prior decisions across a resta
   expect(again.get(second)).toEqual(other)
 })
 
-it('upgrades a v4 baseline on the first measurement, preserves both commits and refuses older writers', async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'eidolon-upgrade-'))
+it('refuses an incompatible domain without changing its stamp on disk', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'eidolon-domain-'))
   await using cleanup = new AsyncDisposableStack()
   cleanup.defer(() => rm(dir, { recursive: true, force: true }))
-  const context = async () => {
+  const open = async (version: number) => {
     const ctx = new Context()
     cleanup.defer(() => ctx.fiber.dispose())
     await ctx.plugin(Storage)
     await ctx.plugin(Sqlite, { path: join(dir, 'playgrounds.sqlite') })
     await ctx.plugin(Domain, { backend: 'sqlite' })
-    return ctx
+    const spec = version === trainingDomain.version ? trainingDomain : Domain.defineDomain({ ...trainingDomain, version })
+    return ctx.storageDomain.open(spec)
   }
-  // The baseline uses the same tables and fields in v4 and v5.
-  const previous = Domain.defineDomain({ ...trainingDomain, version: 4, compatibleVersions: [1, 2, 3] })
-  const old = await context()
-  const domain = await old.storageDomain.open(previous)
-  const handles = new AsyncDisposableStack()
-  handles.defer(() => domain.close())
-  const writer = new PlaygroundStore(domain, new BoardStore(domain, undefined, undefined), handles, undefined)
-  const baseline = await writer.publish(publish(sessionId))
-  await writer.close()
-  await old.fiber.dispose()
-
-  const open = async () => {
-    const ctx = new Context()
-    cleanup.defer(() => ctx.fiber.dispose())
-    await playgroundHost(ctx, dir)
-    return ctx
-  }
-  const active = await open()
-  const store = active.eidolonPlaygrounds
-  expect(store.get(sessionId)).toEqual(baseline)
-  const measurement = await store.publish({ ...publish(sessionId, 1), entries: [{
-    kind: 'observation', at, scope: 'a'.repeat(64), check: {
-      id: brandString<EidolonWorkId>('check-' + randomUUID()), version: 1, title: 'Record count', digest: 'b'.repeat(64),
-      measurements: [{ name: 'rows', value: 3 }],
-    },
-  }] })
-  await active.fiber.dispose()
-  const outdated = await context()
-  await expect(outdated.storageDomain.open(previous)).rejects.toMatchObject({ code: 'version-mismatch' })
-  await outdated.fiber.dispose()
-  const reopened = (await open()).eidolonPlaygrounds
-  expect(reopened.get(sessionId, baseline.commitId)).toEqual(baseline)
-  expect(reopened.get(sessionId)).toEqual(measurement)
-  expect(reopened.history(sessionId).map(row => row.kind)).toEqual(['observation', 'baseline'])
+  const other = trainingDomain.version - 1
+  const original = await open(other)
+  await original.close()
+  await expect(open(trainingDomain.version)).rejects.toMatchObject({ code: 'version-mismatch' })
+  await (await open(other)).close()
 })
 
 it('rejects competing writes, foreign ownership, invalid receipts and revoked queued changes', async () => {
@@ -152,7 +121,10 @@ it('rejects competing writes, foreign ownership, invalid receipts and revoked qu
   expect(await store.publish(request)).toEqual(await first)
   await expect(store.publish({ ...publish(sessionId, 1), workspaceId: null })).rejects.toThrow()
   await expect(store.publishReceipt(publish(sessionId, 1))).rejects.toThrow()
-  await expect(store.publish({ ...publish(sessionId, 1), checkAccess() { throw new Error('revoked') } })).rejects.toThrow()
+  const stale = new TrainingError('Check the original reference.', 'BRIEF_OUTDATED')
+  await expect(store.publish({ ...publish(sessionId, 1), checkAccess() { throw stale } })).rejects.toBe(stale)
+  await expect(store.publish({ ...publish(sessionId, 1), checkAccess() { throw new Error('revoked') } }))
+    .rejects.toMatchObject({ code: 'PLAYGROUND_UNAVAILABLE' })
   expect(store.get(sessionId)).toEqual(await first)
 })
 

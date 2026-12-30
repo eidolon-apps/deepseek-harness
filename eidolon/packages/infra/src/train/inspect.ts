@@ -197,15 +197,22 @@ export function inspect(
  * @param folder - workspace used for the table read.
  * @param args - selectors for this check. Preview row requests have no effect on source counts.
  * @param digest - digest of the same bytes used to compute the report.
- * @param report - aggregate observations before the first matching brief.
- * @returns the immutable check. Repeating the latest check does not advance the record.
+ * @param report - statistics for the whole source or the verified training split.
+ * @returns the immutable aggregate check. Paging through previews does not advance the record.
  */
 export async function saveInspection(
   record: TrainingRecord, folder: string, args: Parameters<typeof inspect>[1] & { file: string }, digest: string, report: Inspection,
 ): Promise<ResearchObservation> {
-  if (report.on !== 'source') throw new TrainingError('Use the matching brief for training rows.', 'BRIEF_INVALID')
   const path = resolve(folder, args.file)
   const filters = args.filters?.map(({ column, op, value }) => JSON.stringify([column, op, value])).sort() ?? []
+  let inspection: ResearchObservation['inspection'] = { on: 'source', filters: filters.length }
+  if (report.on === 'training') {
+    const brief = record.brief
+    if (!brief || brief.version !== report.version || brief.facts.file !== digest) {
+      throw new TrainingError('The training split changed. Inspect the table again.', 'BRIEF_OUTDATED')
+    }
+    inspection = { on: 'training', filters: filters.length, briefVersion: brief.version, trainingDigest: brief.facts.digests.train }
+  }
   const measurements = [
     { name: 'rows', value: report.rows }, { name: 'columns', value: report.columns.length },
     { name: 'emptyCells', value: report.columns.reduce((total, column) => total + column.empty, 0) },
@@ -215,6 +222,6 @@ export async function saveInspection(
     { name: 'repeatedInputs', value: report.labels.repeated_inputs }, { name: 'conflicts', value: report.labels.conflicts },
   )
   return observe(record, ['train_inspect', relative(folder, path), args.input ?? [], args.answer, filters], {
-    title: basename(path).replace(/[\\:\p{Cc}\p{Cf}]/gu, '_').trim() || '_', digest, measurements,
+    title: basename(path).replace(/[\\:\p{Cc}\p{Cf}]/gu, '_').trim() || '_', digest, inspection, measurements,
   })
 }

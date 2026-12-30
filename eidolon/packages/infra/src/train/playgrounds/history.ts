@@ -140,7 +140,9 @@ export class TrainingHistory {
           if (terminal.kind !== 'end' || terminal.status !== 'done') damaged()
           if (asset.kind === 'delivery' && asset.decision.weights !== terminal.result?.model.verification?.weights) damaged()
         }
-        else if (asset.kind !== 'observation' && (asset.kind !== 'standard' || this.tasks.get(asset.decision.id) !== asset.taskVersionId)) damaged()
+        else if (asset.kind === 'standard' || asset.kind === 'report-check') {
+          if (this.tasks.get(asset.decision.id) !== asset.taskVersionId) damaged()
+        } else if (asset.kind !== 'observation') damaged()
         this.entries.push(asset.decision)
         return
       }
@@ -266,6 +268,10 @@ export class TrainingHistory {
       case 'standard': {
         const taskVersionId = required(this.tasks.get(value.id))
         return { table: 'asset_versions', id: await this.insert('asset_versions', { sessionId, kind: 'standard', taskVersionId, decision: value }) }
+      }
+      case 'report-check': {
+        const taskVersionId = required(this.tasks.get(value.id))
+        return { table: 'asset_versions', id: await this.insert('asset_versions', { sessionId, kind: 'report-check', taskVersionId, decision: value }) }
       }
       case 'run':
       case 'report': {

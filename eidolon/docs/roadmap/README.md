@@ -10,6 +10,10 @@ English | [中文](README.zh.md)
 
 The [current progress](../README.md#implementation) table separates infrastructure checks from product outcomes.
 
+The [Session A delivery plan](session-a/README.md) lists A1–A10 owners, reproducible gaps, dependencies and integrated checks.
+
+[Session A integration](session-a/README.md#acceptance) distinguishes a blocked request from a denied approval. Branch intent, citations, prerequisites and approved files are recorded separately. In an isolated Web run, users could return to each original statement, preview a comparison, cancel or send it, then reopen both sources. The coordinator and A10 checked separate Web paths from an empty chat with scripted replies. A7 verified the same build with simulated receipts. Model decisions belong to Session B.
+
 ## Contents
 
 - [Monostate screens and video](#evidence)
@@ -54,16 +58,25 @@ The [Product Hunt notes and original image links](../references/monostate/README
 | A5 | Return actions to chat with references | Continue, redo and compare prepare editable drafts. DSH questions and execution approval stay separate |
 | A6 | Include specialized training results | Preserve exact run details and message links. Unsupported history remains inspectable without invented edges |
 | A7 | Offline replay and browser checks | Verify drafts, navigation, refusal, retries, permissions, recovery and ordinary coding with simulated receipts. Record untested cases separately |
+| A8 | Align deliverables and evidence | Distinguish findings from tasks, terms from standards, choices from reports and programs from approvals. Trace a conclusion to a message, check or specific attempt including missing outputs |
+| A9 | Complete the round trip through chat | Resolve names, sent references and paired drafts to the same sources. Distinguish equal titles, attempts and corrections. Stop dependent actions on loss of access |
+| A10 | Verify the round trip between chat and Playground | Check components, SDK replays and actual Web submissions. Block submission on loss of access and wait for the user after recovery. Verify each link after reload and check that navigation creates no work |
 
 **Offline evidence.** [Sidebar tests](../../packages/infra/tests/canvas.client.spec.tsx) cover saved branches, independent receipts, missing sources, historical lookup, retry comparison, revoked access and drafts. [Sent references](../../packages/infra/tests/artifacts.client.spec.tsx) distinguish both comparison inputs. The [native question check](../../evals/replay/questions.mjs) selects, cancels, supplies free text and reads a TypeScript file in the same Session. No site call or plan edit follows these actions. [Scripted sessions](../../evals/replay/sessions.mjs) check recovery and approval denial.
 
 **Navigation evidence.** Keep an earlier selection across 60 records and a new publication. Follow a cited failure after a successful retry.
 
-**P5 recovery and access.** [Store checks](../../packages/infra/tests/playground-store.spec.ts) cover competing writes, revoked access, a version 4 baseline upgraded by a first measurement, and refusal of the old writer. [Execution checks](../../packages/infra/tests/work-plan.spec.ts) cover late cancellations, duplicate dispatch and reopen. Checkpoint recovery uses the [artifact projection](../../packages/infra/tests/artifacts.spec.ts). Two browser tabs in one isolated Web session selected different branches. Returning to the latest record or reloading one tab preserved the selection in the other. Competing writes use a store test.
+**P5 recovery and access.** [Store checks](../../packages/infra/tests/playground-store.spec.ts) cover competing writes, revoked access, reopening records, and rejection of incompatible storage formats. [Execution checks](../../packages/infra/tests/work-plan.spec.ts) cover late cancellations, duplicate dispatch and reopen. Checkpoint recovery uses the [artifact projection](../../packages/infra/tests/artifacts.spec.ts). Two browser tabs in one isolated Web session selected different branches. Returning to the latest record or reloading one tab preserved the selection in the other. Competing writes use a store test.
 
 **P6 site decision.** Navigation and persistence can be checked locally. No site run is needed for those checks. A future site test must isolate a specific unresolved execution question and record the cost limit and stopping condition.
 
-**Session A browser check.** A DSH Web fixture has six nodes and six edges. At 1330 × 825 and 1030 × 780 in dark mode, check keyboard selection, an editable comparison, adding a branch request, links from named messages, returning to the citation and navigating from a receipt. No browser draft was submitted. Desktop, live infrastructure and model autonomy remain unverified.
+**Session A browser check.** A DSH Web fixture has six nodes and six edges. At 1330 × 825 and 1030 × 780 in dark mode, check keyboard selection, an editable comparison, adding a branch request, links from named messages, returning to the citation and navigating from a receipt. That check stopped at a draft.
+
+**A8 and A9 checks.** [Tool tests](../../packages/infra/tests/work-plan.spec.ts) cover partial outputs, comparing attempts of one item, individual receipts and corrections. The [offline Session](../../evals/replay/sessions.mjs) with `--correction` checks the human message for each judgment and revisits the original after reopening. Native references recheck sources at submission and preserve the draft on revocation. An isolated DSH Web instance with a scripted model sent a comparison of two identically named items. The log retained both references, the existing question and the user's addition. Each sent link reopened the correct item after refresh.
+
+**A10 browser check.** In isolated DSH Web, open the original judgment from a correction, select two sources with the same name and keep user text on both sides of the reference. A Cordis fixture denied only Eidolon reads for the test Session. [Reference validation](../../packages/infra/src/client/ResearchReference.ts) blocked submission and Playground hid the records and offered a retry. The Session log stayed at 10 human messages, 10 turns and 7 tool calls. Restoring access and retrying the read left the draft and counts unchanged. Sending manually changed the counts to 11, 11 and 7. After reload, the links returned to the original input before revision and its replacement. Returning to the sent message created no new events of those kinds.
+
+**Coverage.** The browser check used a scripted model. Session B owns autonomous questions, selection by name and continuation after compaction. Desktop development loaded a synthetic Session. Its full interaction remains unverified. These checks required no live site jobs.
 
 **Professional tools.** A second Web Session uses simulated receipts for one shared input, two methods and two assessments. The check covers seven nodes, six links, opening the exact assessment, returning from its details and preserving the draft across a Session switch. [Storage tests](../../packages/infra/tests/playground-store-training.spec.ts) verify the source run and publication identities.
 
@@ -88,7 +101,7 @@ The [Product Hunt notes and original image links](../references/monostate/README
 
 ## Archive of previous releases
 
-The following historical scenarios through the end of this archive use obsolete labels and controls. They record observed behavior only. Apply [A1–A7](#stages) to the current product.
+The following historical scenarios through the end of this archive use obsolete labels and controls. They record observed behavior only. Apply [A1–A10](#stages) to the current product.
 
 <a id="text-release"></a>
 ### Historical example from a comment table to private publication

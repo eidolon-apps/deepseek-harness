@@ -3,6 +3,7 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { extname, join, resolve, sep } from 'node:path'
+import { isDeepStrictEqual } from 'node:util'
 import { fileURLToPath } from 'node:url'
 import { z } from 'zod'
 import type { JobHandle, JobId, JobOutcome, JobRegistry } from '@deepseek-ai/dsh-jobs'
@@ -18,7 +19,6 @@ import { confirmedRelease, hasSubmission, stopOrder } from './release.ts'
 import { verifyReportRows } from './report-rows.ts'
 import { Approvals, authorize, ManagedJobs } from './execution.ts'
 import type { Follower, RunSettings } from './runs.ts'
-import { parseTable, type Table } from './table.ts'
 
 declare module '@deepseek-ai/dsh-jobs' {
   interface JobKindMap { report: 'report' }
@@ -58,9 +58,7 @@ function binding(record: TrainingRecord, item: WorkItem, run: string, digests: r
 
 function sourceFiles(record: TrainingRecord, item: WorkItem, settings: Settings) {
   let remaining = settings.maxReportBytes
-  const held = new Set(record.briefs.map(brief => brief.facts.file))
-  const reports: Table[] = []
-  const files = item.files.map((file, index) => {
+  return item.files.map((file, index) => {
     const path = resolve(record.folder, file)
     const type = extname(path).toLowerCase()
     const table = ['.csv', '.tsv', '.json', '.jsonl'].includes(type)
@@ -73,14 +71,17 @@ function sourceFiles(record: TrainingRecord, item: WorkItem, settings: Settings)
       throw new TrainingError(`Check file ${String(index + 1)}. Reports need local, unlinked files within maxReportBytes.`, 'DATA_UNREADABLE', { cause })
     }
     const fileName = item.experiment ? file : `file-${String(index + 1)}${type}`
-    const digest = hash(bytes)
-    if (held.has(digest)) throw new TrainingError('This table includes reserved evaluation rows. Supply independent report files.', 'DATA_UNREADABLE')
-    if (held.size && table) reports.push(parseTable(fileName, bytes))
     remaining -= bytes.length
-    return { file: fileName, digest, content: bytes.toString('base64') }
+    return { file: fileName, digest: hash(bytes), bytes, table }
   })
-  if (reports.length) verifyReportRows(record, item, reports, settings)
-  return files
+}
+
+function blockedInput({ block, failure }: NonNullable<ReturnType<typeof verifyReportRows>>, stage: 'request' | 'dispatch'): never {
+  const effect = stage === 'request' ? 'No approval was requested.' : 'No job was submitted.'
+  const reason = block.reason === 'reserved'
+    ? 'This file contains protected training data or reserved evaluation rows. Use independent inputs and save a new version.'
+    : 'Cannot verify reserved rows. Restore the original local training table and request a fresh check.'
+  throw new TrainingError(`${effect} Check files[${block.fileIndex}]. ${reason}`, 'DATA_UNREADABLE', failure)
 }
 
 function prepare(record: TrainingRecord, item: WorkItem, settings: Settings, account: Identity, run: string, retryOf?: string) {
@@ -88,8 +89,8 @@ function prepare(record: TrainingRecord, item: WorkItem, settings: Settings, acc
   if (spec && (spec.seconds > settings.reportSeconds || spec.gpus > settings.maxExperimentGpus)) {
     throw new TrainingError(`Request at most ${settings.reportSeconds} seconds and ${settings.maxExperimentGpus} GPUs for this workspace.`, 'BRIEF_INVALID')
   }
-  const files = sourceFiles(record, item, settings)
-  const digests = files.map(file => file.digest)
+  const inputs = sourceFiles(record, item, settings)
+  const digests = inputs.map(file => file.digest)
   let implementation: string
   try {
     const scripts = ['identity.py', 'job.py', 'launch.py', spec ? 'experiment.py' : 'report.py']
@@ -109,6 +110,9 @@ function prepare(record: TrainingRecord, item: WorkItem, settings: Settings, acc
       || prior.authorization.site !== account.site || prior.authorization.workspace !== account.workspace
       || prior.digests.some((digest, index) => digest !== digests[index])) stale()
   }
+  const blocked = verifyReportRows(record, item, inputs, settings)
+  if (blocked) return { blocked, digests }
+  const files = inputs.map(({ file, digest, bytes }) => ({ file, digest, content: bytes.toString('base64') }))
   const order = JSON.stringify({
     kind: spec ? 'experiment' : 'report', app: `eidolon-${run}`, run, local, implementation, identity: account, volume: record.reportVolume,
     seconds, cpu, memory, python: '3.13', gpus, files,
@@ -120,7 +124,7 @@ function prepare(record: TrainingRecord, item: WorkItem, settings: Settings, acc
   const submission: Omit<ReportStart, 'authorization'> = {
     kind: 'report', id: item.id, version: item.version, run, local, implementation, orderHash: hash(order), digests, seconds, cpu, memory, ...retryOf && { retryOf },
   }
-  return { submission, order }
+  return { submission, order, digests }
 }
 
 /** Bind a report to its original record, DSH approval and site. A read never starts a call. */
@@ -161,11 +165,19 @@ export class Reports {
    * @param exec - one DSH approval and its cancellation signal.
    * @param retryOf - preceding released attempt, only for an explicit retry.
    * @returns a bilingual description of every file sent and the allowed operation.
+   * @throws {TrainingError} before binding a card for protected inputs. Only the check is persisted.
    */
   async forApproval(record: TrainingRecord, item: WorkItem, exec: ToolExecution, retryOf?: string) {
     const account = await this.destination(exec.signal)
     const run = `report-${randomUUID()}`
-    const { submission } = prepare(record, item, this.settings, account, run, retryOf)
+    const { blocked, digests, submission } = prepare(record, item, this.settings, account, run, retryOf)
+    const previous = record.work.latest.get(item.id)?.blockedCheck
+    const check = blocked && { digests, block: blocked.block }
+    if (!isDeepStrictEqual(previous, check)) {
+      record.append({ kind: 'report-check', id: item.id, version: item.version, digests, block: check?.block ?? null, ...retryOf && { retryOf } })
+      await record.commit()
+    }
+    if (blocked) blockedInput(blocked, 'request')
     const { cpu, memory, seconds, orderHash } = submission
     this.cards.bind(exec.token, { run, revision: record.revision, orderHash, ...retryOf && { retryOf } })
     const destination = destinationLabel(account)
@@ -178,15 +190,15 @@ export class Reports {
       const scope = `${approvalQuote(item.title)} · ${item.id} · ${hash(JSON.stringify([item, submission.digests])).slice(0, 12)}`
       const limits = `${this.settings.cpuCores} CPU · ${this.settings.cpuMemoryMiB} MiB`
       return confirmationCard(record, {
-        en: `${retryOf ? 'Retry ' + retryOf : 'Run custom code'} · ${scope}\nSend only ${describe(item.files)} to ${destination}. Run ${approvalQuote(entry)} offline on Infra. Packages: ${describe(packages)}. Worker: ${resources}. Controller: ${limits}. Save ${describe(outputs)}. No deployment.`,
-        zh: `${retryOf ? '重试 ' + retryOf : '运行自定义程序'} · ${scope}\n只向 ${destination} 发送 ${describe(item.files)}。在 Infra 上运行 ${approvalQuote(entry)}，程序运行时禁用网络。依赖 ${describe(packages)}。计算上限 ${resources}。协调容器 ${limits}。保存 ${describe(outputs)}。不发布服务。`,
+        en: `${retryOf ? 'Retry ' + retryOf : 'Run custom code'} · ${scope}\nSend only ${describe(item.files)} to ${destination}. Run ${approvalQuote(entry)} offline on Infra. Packages: ${describe(packages)}. Worker: ${resources}. Controller: ${limits}. Cost unknown. Save ${describe(outputs)}. No deployment.`,
+        zh: `${retryOf ? '重试 ' + retryOf : '运行自定义程序'} · ${scope}\n只向 ${destination} 发送 ${describe(item.files)}。在 Infra 上运行 ${approvalQuote(entry)}，程序运行时禁用网络。依赖 ${describe(packages)}。计算上限 ${resources}。协调容器 ${limits}。费用未知。保存 ${describe(outputs)}。不发布服务。`,
       })
     }
     const compare = item.current ? ` · ${item.current} = ${item.answer}` : ''
     const keys = item.input.join(', ')
     return confirmationCard(record, {
-      en: `${details} per container, up to two containers. Send all columns of ${files} to ${destination}. Group by ${keys || 'all columns except reference and prediction'}${compare}. Clean, save and reload on Infra. Up to ${String(seconds)} s per function. No training.`,
-      zh: `${details}，按每个容器计，最多两个容器。将 ${files} 的全部列发送到 ${destination}。按${keys || '除答案和预测外的全部列'}分组${compare}，在站点清洗、保存并重载。每个函数最多 ${String(seconds)} 秒，不训练。`,
+      en: `${details} per container, up to two containers. Send all columns of ${files} to ${destination}. Group by ${keys || 'all columns except reference and prediction'}${compare}. Clean, save and reload on Infra. Up to ${String(seconds)} s per function. Cost unknown. No training.`,
+      zh: `${details}，按每个容器计，最多两个容器。将 ${files} 的全部列发送到 ${destination}。按${keys || '除答案和预测外的全部列'}分组${compare}，在站点清洗、保存并重载。每个函数最多 ${String(seconds)} 秒，费用未知。不训练。`,
     })
   }
 
@@ -203,7 +215,9 @@ export class Reports {
     const approved = this.cards.take(exec.token)
     if (approved.revision !== record.revision || approved.retryOf !== retryOf) stale()
     readyItem(record.work, item.id, item.version, retryOf)
-    const { order, submission } = prepare(record, item, this.settings, account, approved.run, retryOf)
+    const prepared = prepare(record, item, this.settings, account, approved.run, retryOf)
+    if (prepared.blocked) blockedInput(prepared.blocked, 'dispatch')
+    const { order, submission } = prepared
     if (approved.orderHash !== submission.orderHash) stale()
     const authorization = authorize(record, exec, account, order)
     const started = this.track(record, { ...submission, authorization }, follower, order)

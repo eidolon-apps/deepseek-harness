@@ -2,15 +2,17 @@
 
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
-import { defineTool, ToolContextUnavailableError, type ToolExecution } from '@deepseek-ai/dsh-tools'
+import { defineTool, ToolArgsError, ToolContextUnavailableError, validateJsonSchemaValue, type ToolExecution } from '@deepseek-ai/dsh-tools'
 import { RUN_TOOL } from './approval.ts'
 import { baselineSchema } from './baseline.ts'
 import { MARKABLE, METRICS } from './brief.ts'
+import { briefApproval } from './brief-approval.ts'
 import type { ArtifactLocations } from './artifacts.ts'
 import { registerDelivery } from './delivery.ts'
 import { TrainingError } from './error.ts'
+import { Approvals } from './execution.ts'
 import { registerTeaching, teacherParameter } from './teaching.ts'
-import { checkSource, errors, measureBaseline, status, TEMPLATES, writeBrief, type BriefChange } from './operations.ts'
+import { checkSource, errors, measureBaseline, prepareBrief, saveReviewedBrief, status, TEMPLATES, type BriefChange } from './operations.ts'
 import { json, located, locatedOutput, navigate } from './output.ts'
 import { toolRecord } from './tool-record.ts'
 import type { Follower, Runs } from './runs.ts'
@@ -70,15 +72,15 @@ export function registerTools(ctx: Context, runs: Runs, folderOf: (agent: Agent)
       const directory = folder(exec)
       const record = read(exec)
       const { result, check } = await checkSource(directory, args, record)
-      if (!check) return located(exec, record, result.version!, result)
       const { id, version, digest } = check
       return navigate(exec, record, { ownerId: record.sessionId, itemId: id, version }, { ...result, check: { id, version, digest } })
     },
   }))
 
-  ctx.tools.register(defineTool({
+  const briefs = new Approvals<ReturnType<typeof prepareBrief>>()
+  const briefTool = defineTool({
     name: 'train_brief',
-    description: 'Record the next version of the task brief: goal, data, limits, method, and time limit. Pass only what changes; everything else carries over from the newest version, or from `based_on`. The first version needs goal, data, input, answer, main, and limits. Returns the version, what changed, the row counts, what still keeps it from being trained, and the limits that the acceptance rows are too few to confirm. Each version stays in this Session.',
+    description: 'Save a training brief. For inspection or proposals alone use train_inspect or train_plan. New row assignments require a user decision and fix training, self-test and acceptance roles in this Session. After refusal, stop and wait for a new request. Training requires separate approval. Supply goal, data, input, answer, main and limits initially, then only changes to the latest version or based_on. Returns the version, changes, counts, outstanding requirements and limits with too few acceptance rows.',
     parameters: {
       goal: { type: 'string', description: 'What the user wants, in their own words.' },
       teacher: teacherParameter,
@@ -87,7 +89,7 @@ export function registerTools(ctx: Context, runs: Runs, folderOf: (agent: Agent)
       answer: { type: 'string', description: 'Column with the right answer.' },
       current: { type: 'string', description: 'Column with what is used today, if the table has one; it is compared on the same rows. An empty string removes it.' },
       filters,
-      split_by_time: { type: 'string', description: 'Date column: the newest rows become self-test and acceptance. Without it rows are drawn at random. An empty string removes it.' },
+      split_by_time: { type: 'string', description: 'Date column for reserving the newest input groups for acceptance and self-test. Otherwise a stable input hash assigns groups. An empty string removes the date column.' },
       main: { type: 'object', additionalProperties: false, properties: measure, description: 'Compares versions that all keep the limits.' },
       limits: {
         type: 'array', description: 'Limits to add or change; the others stay.',
@@ -123,14 +125,24 @@ export function registerTools(ctx: Context, runs: Runs, folderOf: (agent: Agent)
     },
     output: locatedOutput,
     presentCall: () => ({ card: 'generic', kind: 'edit', title: 'Write the task brief' }),
-    // The schema above admits exactly the fields of an amendment. amend checks the JSON parameters.
-    execute: async (change, exec) => {
-      const record = read(exec)
-      const result = writeBrief(record, structuredClone(change) as BriefChange)
-      await record.commit()
-      return located(exec, record, result.version, result)
+    execute: async (_change, exec) => {
+      const prepared = briefs.take(exec.token)
+      const result = await saveReviewedBrief(prepared)
+      return located(exec, prepared.record, result.version, result)
     },
-  }))
+  })
+  ctx.on('tools/pre-execute', async (exec, next) => {
+    const prior = await next()
+    if (exec.name !== briefTool.name || prior.kind !== 'allow') return prior
+    // defineTool validates at dispatch, after the approval prompt.
+    const violations = validateJsonSchemaValue(briefTool.parameters, exec.arguments, '')
+    if (violations.length) throw new ToolArgsError(violations)
+    const prepared = prepareBrief(read(exec), exec.arguments as BriefChange)
+    briefs.bind(exec.token, prepared)
+    if (!prepared.needsDecision) return prior
+    return { kind: 'ask', ...briefApproval(prepared) }
+  })
+  ctx.tools.register(briefTool)
 
   ctx.tools.register(defineTool({
     name: 'train_baseline',

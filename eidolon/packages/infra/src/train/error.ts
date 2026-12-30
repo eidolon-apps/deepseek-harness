@@ -1,6 +1,7 @@
 /** Expected failures of the training tools. */
 
-import { HarnessError } from '@deepseek-ai/dsh-error'
+// The tool registry tests against the Host's constructor, shared through the LLM peer.
+import { HarnessError } from '@deepseek-ai/dsh-llm'
 
 /** Failure classes the training tools report. */
 export type TrainingErrorCode =

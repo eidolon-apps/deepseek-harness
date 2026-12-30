@@ -32,19 +32,27 @@ Eidolon Infra 与 Modal 客户端兼容，因此 `eidolon` 运行的是 Python �
 
 可以请智能体设计一项具体研究，例如只比较两个已有模型的评测方案，先不运行。用 `train_plan` 保存 `deliverable: "proposal"` 的条目时，提供标识、标题和问题即可，无需连接站点或提供标注数据。在训练场检查方案。在当前任务记录点**带回对话**可预览指定版本，再加入草稿。每次运行另行审批。
 
-`sources` 按用途固定早期条目版本。`use` 指向共用的决定，`replace` 标明被替换的选择，`revise` 指向修改对象，`compare` 对照至少两个不同版本。单独传 `lookup` 可读取旧版。研究方案不能勾选执行、通过 `train_report` 提交或设为执行前置条件。
+`sources` 按用途固定早期条目版本。`use` 指向共用的决定，`replace` 标明被替换的选择，`revise` 指向修改对象，`compare` 比较不同条目、修订或已结束的尝试。用 `lookup` 指定条目和版本，增加 `run` 只读回指定尝试。重试不改变原引用。研究方案不能勾选执行、通过 `train_report` 提交或设为执行前置条件。
 
-单独检查原始材料时，`train_inspect` 返回的 `check` 指向该会话的测量摘要。用 `train_plan` 空参读取 `observations`，用 `lookup` 指定 `id` 和 `version` 取回对应事实。重复相同检查沿用上一版。已匹配任务书的训练行预览保持原有范围。
+另试一种办法时用 `branch: { intent: "alternative", from: { id, version } }` 固定指定的起点。沿用原工作继续时用 `continue`。若起点是某次已结束的尝试，在 `from` 中补上 `run`。意图不明时省略 `branch`。`dependsOn` 在发布时固定前置工作。自定义执行用 `approvedInputs` 展示该次获批的文件摘要。
 
-受托记录判断时，另建不可执行的 `proposal`，在 `sources` 中引用早先的版本。引用执行结果时加上已结束的 `run`。用 `decision.verdict` 表示证据支持、反驳或尚不能判断，`decision.conclusion` 和 `decision.uncertainty` 分别说明结论与限制。用 `decision.action` 建议下一步，在条目的 `why` 中说明成本或价值。停止时省略 `decision.next`，其他动作需填写。既有判断不可覆盖。建议不会授权执行。
+单独给 `train_plan` 传入 `locate`，值为用户消息中的原文片段。多处匹配时先消除歧义，再用 `facts: [{ field: "criteria", message }]` 绑定返回的位置。可指定 `question`、`criteria`、`method`、`why`、`decision.conclusion` 或 `decision.uncertainty`。显式列表替换全部绑定。省略列表只保留未改字段的绑定。`unavailableFacts` 标出无法再核验原话的字段。
+
+`train_inspect` 的 `check` 指向本地实测摘要。统计范围可以是整表或已核实的训练行，筛选条件只作用于相应范围。用 `train_plan` 空参读取 `observations`，用 `lookup` 指定 `id` 和 `version` 取回对应事实。翻页复用原统计。同一文件的不同统计范围可分别引用。
+
+受托记录判断时，另建不可执行的 `proposal`，在 `sources` 中引用早先的版本。只有用户直接给出结论且没有其他来源时，才可仅将 `decision.conclusion` 绑定到该条原话。引用执行结果时加上已结束的 `run`。用 `decision.verdict` 表示证据支持、反驳或尚不能判断，`decision.conclusion` 和 `decision.uncertainty` 分别说明结论与限制。用 `decision.action` 建议下一步，在条目的 `why` 中说明成本或价值。停止时省略 `decision.next`，其他动作需填写。既有判断不可覆盖。建议不会授权执行。
 
 方案涉及判据、来源或判断时，常规读写结果包含相关的 `review`。训练技能按需读取[执行细则](skills/eidolon-training/execution.md)。训练场的**研究进展**可沿当前对话里的具体工作查看来源和后续引用。打开历史快照时保留原版本。重试后打开旧判断的运行引用，只显示那次尝试的结果。返回条目后可查看当前状态。
+
+发送训练场生成的研究引用时，插件重新核对当前会话和全部来源。访问被拒绝时保留草稿并刷新训练场。恢复权限后，点重试只会重新读取，消息需要手动发送。 预览显示汇总数字，草稿使用指向具体尝试或已发布成果的可移除引用。找不到独立评测时不能改用内部评分。
 
 每次编辑显式传入最近读到的方案修订号 `revision`，首次用 `0`。空参读取时 `earlier` 列出已有历史版本的标识和标题。方案的 `files` 可列出工作区材料名称，保存时不读取、不上传，也不自动带入运行。修改原方案的方法、模型或材料时，在 `sources` 中用 `revise` 指向当前条目版本。另选输入时给选择单独的标识，保留共用设计。分类训练与交付的具体步骤见[按需读取的专业指引](skills/eidolon-training/classification.md)。
 
 需要决定下一步或恢复对话时，可单独传 `{"advise":{"goal":"evaluate","evidence":["model","program"]}}` 给 `train_plan`。模型描述本轮意图和已知材料，插件返回当前会话可见的版本、未结束尝试和建议。有明确引用时传入 `id` 和 `version`，需要定位尝试时补 `run`。查询不读材料、不创建卡片、不申请执行。要求代写程序时用 `implement`。所有交付类型都能引用早期决定，执行依赖和审批另行核对。离线检查见[案例库](../../evals/vibe/README.zh.md)。
 
 自定义 Python 使用 `train_plan` 保存并选中带有 `deliverable: "experiment"`、`files` 和 `experiment` 的条目。按工作区相对路径列出入口脚本和全部输入。在 `experiment` 指定 `entry`、`seconds`、`gpus`（用 CPU 时填零）、可选的精确版本 `packages` 和相对 `outputs/` 的 `outputs` 清单。程序运行时禁用网络，不挂载卷。要呈现指标，声明 `metrics.json` 并将值为有限数的 JSON 对象写进 `outputs/metrics.json`。独立 CLI 运维不会自动关联此条目。
+
+清单齐备时可以申请执行。命中保留行或无法核验受保护的输入时，重开后仍显示受阻文件和原因。此时没有执行审批卡或运行。核对材料后重新申请检查。收到卡片后拒绝执行也不会产生运行。
 
 用 `train_report` 的 `start` 请求执行选中的条目和版本。核对目的地、文件、依赖和资源上限后单次确认。用 `read` 查看、`follow` 续查、`stop` 取消。只有失败或停止后，才能用 `retry` 与 `retryOf` 指定上一次运行重新申请。输入变化需新建版本。缺失文件时保留部分成果。其他对话可引用完整结果中的程序指标和文件摘要，引用不转移文件或卷权限。
 
@@ -92,7 +100,7 @@ Eidolon Infra 与 Modal 客户端兼容，因此 `eidolon` 运行的是 Python �
 | 工具 | 作用 |
 | --- | --- |
 | `train_inspect` | 报告列名和统计信息。表格文件摘要与最新任务书匹配时，只统计和预览已核实的训练行 |
-| `train_brief` | 写出任务书的一个版本：目标、数据、限制和方法 |
+| `train_brief` | 保存任务书。新增行用途或输入与答案的对应关系前单独确认。拒绝后保留原任务书，不复制模板。同意用途不授权执行 |
 | `train_baseline` | DSH 主机按训练任务书在自测行上统计固定答案、关键词或已有列的表现 |
 | `train_review` | 在原生确认卡核对教师版本、生成要求和抽取的训练片段，决定是否允许这版标注用于学生训练。每次只保存决定 |
 | `train_verify` | 默认在本机核验已有报告。指定 `evaluate` 可申请在站点重载模型和独立评分。仅返回汇总 |

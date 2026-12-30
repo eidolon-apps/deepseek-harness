@@ -18,22 +18,30 @@ The [bundle](../../../packages/infra/cordis.patch.yml) isolates the DSH Storage 
 <a id="publish"></a>
 ## Publishing a decision
 
+A design reference pins the owning Session and item revision. A result also pins a terminal attempt. Retries retain the original receipt and partial output. An explicit revision identifies a correction and preserves the original. Use verifiable positions for user statements without duplicating message text in Playground storage.
+
 Tool availability follows the active Agent. The directory feed reports whether this Session has a published record or saved proposal, without creating a task or persisting a UI preference.
 
 The [schema](../../../packages/infra/src/train/playgrounds/schema.ts) separates plan versions, task versions, runs, run events and asset versions. A commit lists immutable changes and its parent. A mutable head per Session identifies the published commit and revision. Reading a pinned version follows that Session’s chain. Unreachable writes and foreign commits cannot appear in the view.
 
 [Publication](../../../packages/infra/src/train/playgrounds/store.ts) serializes edits and verifies access, the observed revision and the operation ID. The [plan reader](../../../packages/infra/src/train/plan.ts) resolves each proposal source by Session, item ID and item version in earlier plan revisions. A single edit cannot refer to itself or a sibling created with it. A reference records intent only. The tool cannot select a proposal as a report or use it as an execution prerequisite.
 
-See the [upgrade guide](../../../../docs/upgrade-guide/v0.4.0-alpha.1/eidolon-playground/guide.md) for domain compatibility and rollback. Independent evidence uses the same asset versions. Reuse the latest observation for identical scope and contents. A content change retains the earlier version. Checks leave the plan revision unchanged. Agent judgments cite fixed versions and cannot overwrite measurements. References to run evidence pin a terminal attempt. The Host checks item, version and run together on write and replay. Omitting the run cites the item alone. DSH Session and projection checkpoint formats stay unchanged.
+See the [upgrade guide](../../../../docs/upgrade-guide/v0.4.0-alpha.1/eidolon-playground/guide.md) for configuring a fresh development database. Only the current domain format is accepted. Independent evidence uses the same asset versions. Reuse the latest observation for identical scope and contents. A content change retains the earlier version. Checks leave the plan revision unchanged. Agent judgments cite fixed versions and cannot overwrite measurements. References to run evidence pin a terminal attempt. The Host checks item, version and run together on write and replay. Omitting the run cites the item alone. The DSH Session format stays unchanged. The Eidolon artifact projection rebuilds its index from the log. The message requesting a save and the human statements supplying facts have separate addresses.
+
+**Table checks.** The observation scope includes the selectors and the training row digest when applicable. The record retains counts, filter count and a link to the verified brief. It omits preview cells and filter literals from the observation. Replay checks the file, training digest and row totals against that brief.
+
+**Before approval.** A `report-check` event records an input restriction for a work item, its revision, ordered file digests and optional retry target. A repeated identical block adds no record. A successful recheck clears the block. Neither event creates a run or grants permission. A pinned receipt shows only the cited attempt.
 
 **Attempts and results.** Custom code uses the existing task, experiment version, run and asset tables. The private order stays on the Host. The approved record includes input, implementation and order digests, resources and the approval call. A retry links to the latest failed or stopped run with `retryOf` and retains prior receipts. An unknown outcome cannot be retried. The terminal record and asset index must agree on run and manifest digest.
 
 <a id="concurrency"></a>
 ### Decision history and actual inputs
 
-A session publishes one ordered series of commits. Product branches live inside those commits. The target design assigns stable typed IDs to work and artifacts, distinct IDs to immutable versions and a fresh ID to each approved execution. Keep the explicit source version separate from the preceding commit and from display numbers. Two revisions can share a source.
+A Session publishes edits in order. When the user names a starting point, `branch.from` pins an earlier item and optionally a terminal attempt. `branch.intent` distinguishes an alternative from continuing the work. The starting point stays fixed through later edits. A missing origin stays unspecified. Neither publication order nor shared files determine a branch.
 
-Record the decision being changed, the role, prior and new choices, and affected work. Replacement need not consume the original data. Revision names the material it changed. Pinned input roles and verified outputs form a directed acyclic graph. Multiple outputs can feed one comparison. Keep planned dependencies and citations distinct from actual consumption. Reject missing or cyclic dependencies before publication. Preserve unverified history without guessing links.
+`sources` records the purpose of each citation. A replacement can share an upstream decision without using the discarded input. A revision points to its original. Comparisons retain each selected member. Publication resolves `dependsOn` against the edited plan, rejects missing or cyclic prerequisites and pins them in `prerequisites`. Neither citations nor prerequisites transfer files. An approved attempt records ordered file digests in `approvedInputs`. A report records its inputs separately. Approval alone does not establish what a program read or produced.
+
+A field can cite a human message using `facts`. The [message index](../../../packages/infra/src/train/fact-locations.ts) checks the current Session, message address and digest at publication and on read. A changed field loses its link unless explicitly rebound. A link confirms the message identity only. If the message is no longer verifiable, the reader omits its address and marks the field in `unavailableFacts`. The saved item remains subject to its own access check.
 
 ### Durability and scale
 

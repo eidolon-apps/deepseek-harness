@@ -2,6 +2,7 @@
 
 import type { Branded } from '@deepseek-ai/dsh-brand'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
+import type { ArtifactCitation } from './artifacts.ts'
 import type { LearningSummary, TextRelease } from './learning.ts'
 
 export interface PlaygroundSession { readonly sessionId: SessionId }
@@ -33,7 +34,7 @@ export interface PlaygroundVersion {
   /** Earliest explicitly reused input with matching file and split digests. */
   readonly inputCommitId?: string
   readonly sourceRun?: string
-  readonly kind: 'plan' | 'observation' | 'brief' | 'baseline' | 'standard' | 'report' | 'run' | 'submitted' | 'end' | 'report-end' | 'review' | 'evaluation' | 'delivery'
+  readonly kind: 'plan' | 'observation' | 'brief' | 'baseline' | 'standard' | 'report-check' | 'report' | 'run' | 'submitted' | 'end' | 'report-end' | 'review' | 'evaluation' | 'delivery'
   readonly taskId?: string
   readonly runId?: string
   readonly version?: number
@@ -69,12 +70,32 @@ export interface EidolonWorkReport {
   readonly reloaded: boolean
 }
 
-/** One discussion reference, scoped to this Session. It carries no rights to run or read data. */
-export interface EidolonPlanSource {
+/** Immutable target in the same main Session. A target alone never grants access to files or compute. */
+export interface EidolonPrerequisite {
   readonly id: EidolonWorkId
   readonly version: number
+}
+
+/** A named design or a specific terminal attempt. */
+export interface EidolonResearchTarget extends EidolonPrerequisite {
   /** A terminal receipt within that version. A reference without this field identifies the design alone. */
   readonly run?: string | undefined
+}
+
+/** Explicit navigation origin. It neither selects inputs nor declares execution prerequisites. */
+export interface EidolonBranch {
+  readonly intent: 'alternative' | 'continue'
+  readonly from: EidolonResearchTarget
+}
+
+/** A human message supporting one field. Its location establishes the source, not the truth of the claim. */
+export interface EidolonFact {
+  readonly field: 'question' | 'criteria' | 'why' | 'method' | 'decision.conclusion' | 'decision.uncertainty'
+  readonly message: ArtifactCitation
+}
+
+/** One discussion reference, scoped to this Session. It carries no rights to run or read data. */
+export interface EidolonPlanSource extends EidolonResearchTarget {
   readonly relation: 'use' | 'replace' | 'revise' | 'compare'
   readonly role: string
 }
@@ -108,6 +129,12 @@ export interface EidolonWorkItem {
   readonly unit?: string
   readonly criteria?: string
   readonly sources?: readonly EidolonPlanSource[]
+  readonly branch?: EidolonBranch
+  readonly facts?: readonly EidolonFact[]
+  /** Message links that could not be verified when this view was read. Never substitute a later request. */
+  readonly unavailableFacts?: readonly EidolonFact['field'][]
+  /** Exact versions required when this work was published, separate from its approved file list. */
+  readonly prerequisites?: readonly EidolonPrerequisite[]
   /** An interpretation of pinned evidence. The proposed next action never grants execution rights. */
   readonly decision?: {
     /** Evidence for the stated claim, separate from the value of another study. */
@@ -127,12 +154,17 @@ export interface EidolonWorkItem {
   readonly run?: string
   readonly dependsOn: readonly EidolonWorkId[]
   readonly experiment?: ExperimentSpec
+  /** File digests in manifest order for this approved custom attempt. Approval alone does not establish execution. */
+  readonly approvedInputs?: readonly string[]
   readonly result?: ExperimentResult
   readonly stage?: string
-  readonly attempts?: readonly { run: string; status: 'failed' | 'stopped'; result?: ExperimentResult }[]
+  readonly attempts?: readonly { run: string; status: 'failed' | 'stopped'; result?: ExperimentResult; approvedInputs?: readonly string[] }[]
   readonly deliverable: 'proposal' | 'experiment' | 'standard' | 'data' | 'baseline'
   readonly selected: boolean
   readonly missing: readonly string[]
+  /** Last failed pre-approval check, indexed into files. Absent after a successful recheck or on a new version. */
+  readonly inputBlock?: { readonly reason: 'reserved' | 'unverified'; readonly fileIndex: number }
+  /** Ready means the selected manifest has no declared gaps. Only the native approval card can request consent. */
   readonly status: 'proposed' | 'blocked' | 'ready' | 'running' | 'pending' | 'done' | 'failed' | 'stopped'
   readonly report?: EidolonWorkReport
 }
@@ -143,6 +175,11 @@ export interface ResearchObservation {
   readonly version: number
   readonly title: string
   readonly digest: string
+  /** Population for table counts. Filter literals and preview cells stay out of the research record. */
+  readonly inspection?:
+    | undefined
+    | { readonly on: 'source'; readonly filters: number }
+    | { readonly on: 'training'; readonly filters: number; readonly briefVersion: number; readonly trainingDigest: string }
   readonly measurements: readonly { readonly name: string; readonly value: number }[]
 }
 

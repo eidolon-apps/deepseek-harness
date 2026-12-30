@@ -38,7 +38,7 @@ The design separates decisions from executions. A plan can contain a single unre
 | Research proposal | [Plan items](../../packages/infra/src/train/plan.ts) record a question, proposed method, gaps and explicit version references. They cannot enter the approval or dispatch queue. |
 | Artifact | A distinct result created, quoted or manually saved in a session has a stable ID, exact version and origin. It can show a data preview, plan, run progress or comparison. Several messages may point to the same version. |
 | Task | A session can contain several tasks. A brief fixes the goal, available inputs, current approach, data uses, criteria and delivery constraints. Changing the allowed miss rate creates a version. Transcribing the recording calls for a separate task. |
-| Experiment | Test one hypothesis against a task version, such as “Changing the threshold reduces false stops without increasing missed interruptions.” Record the baseline, factors allowed to vary, budget and stopping conditions. |
+| Experiment | Test one hypothesis against the referenced version of the brief and its evaluation criteria, such as “Changing the threshold reduces false stops without increasing missed interruptions.” Record the baseline, factors allowed to vary, budget and stopping conditions. |
 | Run | Pin the target task, applicable experiment revision, input and code digests, approved scope and remote call. Standalone reports can refer directly to tasks. Keep site attempts and resume tracking under the original run. |
 | Site asset | A run can produce datasets, evaluations, models or inference settings. A content digest verifies the version. Record its source and loading requirements. Other experiments may reuse the asset with authorization. |
 
@@ -136,7 +136,11 @@ The Host calls the site client through [`ctx.eidolonInfra.python`](../../package
 <a id="navigation"></a>
 ## Chat and the Playground side pane
 
+**A8 and A9 responsibilities.** Eidolon validates deliverables, sources, attempts and access. Edits check the plan revision. References pin an item version and, for results, a terminal attempt. Two attempts can be compared independently. A shared graph edge must retain both receipts. Trace user statements to the original message separately from tool measurements. Mark unavailable evidence and never substitute the latest record. Native questions resolve ambiguity. Execution approval binds the destination, inputs and resources. Session B evaluates general planning and compaction.
+
 **Read model.** Build nodes from authorized decisions, observations and published results. Key each by owner, immutable record and, when specified, attempt. Reuse one source across consumers. A revision directly follows its source. For replacement, show the retained parents explicitly cited by the new input and keep the displaced reference for explanation only. Never infer links from chronology, execution order or layout. Comparisons cite each input separately. Collapse retries under the same decision and retain access to the cited attempt. Unknown history stands alone.
+
+**Branch and dependency design.** An alternative and a follow-up step can both cite the original proposal and the same code. At publication, distinguish the chosen starting point, the intent to try an alternative or continue, and the inputs required for execution. When the references alone leave the intent unclear, show only known sources.
 
 **Chat owns changes.** Resolve named sources against visible history. When ambiguous use [ask_user_question](../../../packages/interaction/tool-ask-user/README.md) with alternatives and consequences. An unanswered question blocks the dependent choice. A selection binds a reference, never an execution grant. Validate the snapshot and authority again on publication and dispatch. Keep DSH context assembly, compression, Session events and the agent loop unchanged. P3 belongs to Session B.
 
@@ -171,6 +175,10 @@ The Host calls the site client through [`ctx.eidolonInfra.python`](../../package
 ## Data and acceptance
 
 [Data splitting](../../packages/infra/src/train/split.ts) uses stable input values for hash partitions and supports chronological splits. Reusing the same inputs and settings across Sessions preserves assignment. Check changed files separately. Training and prediction share a writable environment, so internal acceptance alone cannot establish an independent blind test.
+
+**Data use and approval.** [Splitting](../playground/README.md#collaboration) requires an explicit decision on data use. Cross-session references retain verifiable restrictions. If verification fails, keep the request blocked. On reopen, show the affected input and the reason from the saved check. Only the native pending interaction indicates a live approval.
+
+The plugin pairs the original tool call, approval and error result. It shares the Host's `HarnessError` through the LLM peer so that installed tools retain structured failures. Storage preserves a rejected reference as a validation failure. Chat reports no submission only with evidence of refusal or a failure before dispatch. An ambiguous failure after approval requires checking the original request.
 
 The design treats data selection, disclosure to the chat model, generation by a teacher and training at the site as separate permissions. DSH logs must reconstruct every model request. Viewing the Sidebar does not add its contents to the prompt. Index self-test mistakes by run, evaluation version and data digest under access controls. Return only requested groups and excerpts. Current [pagination](../../packages/infra/src/train/view.ts) still rereads local files. The full [error summary](../../packages/infra/src/train/operations.ts) can include unrelated columns, making it unsuitable for sensitive tasks as it stands.
 

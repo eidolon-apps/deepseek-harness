@@ -10,7 +10,7 @@ English | [中文](README.zh.md)
 
 **The first useful artifact can be a proposal.** An agent can publish a proposal before connecting to compute. Later choices can replace an input, revise it, try another method or compare several results. Progress updates the current card. A new decision preserves its source. Discussion, browsing and ordinary coding create no spurious work.
 
-In the [offline prototype](prototype/index.html), compare existing models, change the input and return to the proposal. All actions are simulated.
+In the [offline prototype](prototype/index.html), request one evaluation of existing models or try a different method with the same code. All actions are simulated.
 
 Review the [user journey](playground/README.md#journey), [reuse across sessions](assets/README.md) and [browser evidence](roadmap/README.md#full-run). For engineering review, see [storage and recovery](architecture/persistence/README.md).
 
@@ -38,7 +38,7 @@ Start with “I already have two models. Plan a comparison on new data. Do not r
 For a different question, “How can support avoid promising refunds it cannot deliver?”, someone can start with a reply or choose a method such as direct preference optimization (DPO). Both lead to the same [discussion in chat](playground/README.md#start).
 
 1. **Ask which error costs more.** If policies change often, compare against current policies on historical cases. If stale information caused the errors, the user can finish with updated retrieval. Consider training if the model still makes invalid promises given the right policy.
-2. **Support several outcomes for the same goal.** An operator can take a set of disputed cases with explanations. An engineer can pin a base model for fine-tuning. A reviewer can reuse both outputs for a blind comparison. All three see the same task version, groups and evidence gaps.
+2. **Support several outcomes for the same goal.** An operator can take a set of disputed cases with explanations. An engineer can pin a base model for fine-tuning. A reviewer can reuse both outputs for a blind comparison. Each person can check which materials their branch uses, how examples are grouped and what evidence is missing.
 3. **Place artifacts in the turn that produced them.** One request can yield a proposal, samples, training progress and a comparison. Give each artifact a name and a source. Update progress in place and preserve earlier findings. Zooming, arranging, hiding and returning leave experiments intact and send no content to the model.
 4. **One Playground per main session.** The Playground follows the active conversation. Multiple tasks can share one conversation. Users choose specific datasets, models or evaluations to bring into another session.
 5. **Verify on connected Eidolon Infra.** Even with a local development control service, submit cleaning, generation, training, evaluation and serving to the connected workspace. A verified result identifies where it ran, what it used and how to reproduce it. The host handles interaction, authorization and tracking.
@@ -88,7 +88,7 @@ Review each decision separately. Linked chapters cover evidence, limits and vali
 | 02 Benchmark Monostate | Use the [gallery](references/monostate/README.md) to design side-by-side inspection, live updates and history | Reach two distinct artifacts in one turn. Reload an old version. Return from an authorized development case to its source card or cite it in a draft |
 | 03 Serve different skill levels | Offer both paths from one entry in new and existing sessions. Chat directly, find scenarios for a method, combine filters or enter a custom choice | Newcomers can stop at a report. Expert method and base choices survive to confirmation. Missing preference pairs surface a gap without silent substitution |
 | 04 Learn from other products | Adopt editable starts from ML Intern, constrained comparisons from AWS, sample review and reusable versions from data and evaluation tools | Entry actions only edit drafts. Preview before expanding. Reuse an evaluation across prompts, rules, retrieval and training |
-| 05 Start or finish anywhere | Each stage accepts existing inputs and delivers a reusable result | Evaluate an imported model alone. Finish with a cleaned export. Resume from the same version |
+| 05 Start or finish anywhere | Each stage accepts existing inputs and delivers a reusable result | Evaluate an imported model alone. Finish with a cleaned export. Resume from the chosen result |
 | 06 Generalize training | The [capability catalog](capabilities/README.md) separates scenarios, evidence, methods, resources and delivery. The agent adapts to evidence | Routing, extraction and forecasting on the same table use different units, splits and scores. Novel tasks allow custom validation |
 | 07 Define scope and validate in batches | Review the full initial scope and gather evidence incrementally | Distinguish discoverable options from runnable combinations on this site. Each addition includes a failure case |
 | 08 Use Infra throughout | The [execution design](infra/README.md) spans Sandbox, volumes, training, Model APIs, evaluation, batches and endpoints | Check data versions, calls, hardware, artifacts and release under the connected identity. Keep offline tasks pending. Never train on the developer machine |
@@ -106,7 +106,7 @@ Review each decision separately. Linked chapters cover evidence, limits and vali
 
 | Batch | User outcome | Evidence needed |
 | --- | --- | --- |
-| C1 · Task and remote execution | Start with language, files or a model. Finish with criteria, a dataset or a baseline report | Validate six starting points, task versions, cleaning differences and real classification in parallel. Rejoin a remote CPU call, reload artifacts and verify release on cancellation |
+| C1 · Task and remote execution | Start with language, files or a model. Finish with criteria, a dataset or a baseline report | Check six starting points, the sources of the original and alternative proposals, cleaning differences and real classification in parallel. Rejoin a remote CPU call, reload artifacts and verify release on cancellation |
 | C2 · Models train models | Check conversation and evidence with review classification, then extend to field extraction. Have a teacher suggest demonstrations, sample and check them, then train a student. Keep failed experiments | Compare with rules or constrained decoding. Check a single-GPU supervised LoRA step, saving, isolated reload, field diffs and regression blocking. Separate engineering trials from business training |
 | C3 · Evaluation and delivery across tasks | Use audio events to test timing and device limits. Use retrieval to test ranking. Try, compare or batch a reloadable result | Replay comparable conditions and locate regressions without writing to real devices. Separately authorize and verify a private endpoint, live request, rollback and shutdown |
 | C4 · Complete initial coverage | Exercise generation, preference, forecasting, vision, sequential decisions and research reproduction with user code or evaluators | Verify a baseline, sufficient input, missing evidence, recovery and a reusable artifact for each family. Track combinations per site and keep unverified ones as research options |
@@ -114,7 +114,9 @@ Review each decision separately. Linked chapters cover evidence, limits and vali
 <a id="implementation"></a>
 ## Existing capabilities and verification limits
 
-Session A follows [A1–A7](roadmap/README.md#stages). Chat, proposals and results share one research view. Users select work by name and return to chat with precise references. C1–C4 describe application coverage. The evidence below predates this interaction.
+Session A follows [A1–A10](roadmap/README.md#stages). Chat, proposals and results share one research view. Users select work by name and return to chat with precise references. C1–C4 describe application coverage. The evidence below predates this interaction.
+
+**Stop at the requested outcome.** An inspection can end with verifiable findings. A request to prepare a task needs a record of inputs, criteria and gaps. Keep agreed terms on the design. Deliver a standalone standard only when the user asks for one. Check the [effects of each action](playground/README.md#collaboration) to see which decisions restrict data use, when execution needs approval and whether the site accepted a job.
 
 | Scope | What can be checked | Limits and remaining checks |
 | --- | --- | --- |

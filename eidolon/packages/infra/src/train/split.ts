@@ -107,19 +107,25 @@ export function divide(table: Table, data: Draft['data']): { parts: Parts; facts
   }
 }
 
-/** Check original row identities even when a revision changes the input columns or the time window. */
-function checkHistory(table: Table, data: Draft['data'], current: ReturnType<typeof divide>, record: TrainingRecord): void {
+/** Reject reassignment and identify rows whose use the earlier briefs do not cover. */
+function checkHistory(table: Table, data: Draft['data'], current: ReturnType<typeof divide>, record: TrainingRecord): boolean {
   const seen = new Set<string>()
   const assigned = new Map<number, keyof Parts>()
+  const covered = new Set<number>()
+  let coveredInFull = false
   for (const brief of record.briefs) {
     if (brief.facts.file !== table.digest) continue
     const { digests } = brief.facts
     const previousData = brief.draft.data
     const swapped = data.input.includes(previousData.answer) || previousData.input.includes(data.answer)
     const same = PARTS.every(part => digests[part] === current.facts.digests[part])
+    // The report check reserves each input/answer projection, even if a second column has identical values.
+    const sameColumns = data.answer === previousData.answer && data.input.length === previousData.input.length
+      && data.input.every((name, index) => name === previousData.input[index])
+    if (same && sameColumns) coveredInFull = true
     if (same && !swapped) continue
     // Different columns can produce identical row digests but differ in whether their roles have changed.
-    const key = JSON.stringify([digests, swapped])
+    const key = JSON.stringify([digests, swapped, sameColumns])
     if (seen.has(key)) continue
     seen.add(key)
     if (assigned.size === 0) {
@@ -139,8 +145,13 @@ function checkHistory(table: Table, data: Draft['data'], current: ReturnType<typ
           'BRIEF_INVALID',
         )
       }
+      if (!coveredInFull && sameColumns) {
+        for (const { id } of previous.parts[part]) if (assigned.has(id)) covered.add(id)
+      }
     }
   }
+  const { train, dev, test } = current.facts
+  return !coveredInFull && covered.size < train + dev + test
 }
 
 /**
@@ -164,13 +175,13 @@ export function recordedSplit(table: Table, brief: Brief): ReturnType<typeof div
  * @param table - current file contents.
  * @param data - proposed selection.
  * @param record - earlier assignments for the same file digest.
- * @returns the new split and measured facts.
+ * @returns the split, measured facts and whether any selected rows need a new use decision.
  * @throws {TrainingError} for inconsistent assignments or an unverifiable earlier split.
  */
-export function divideForSession(table: Table, data: Draft['data'], record: TrainingRecord): ReturnType<typeof divide> {
+export function divideForSession(table: Table, data: Draft['data'], record: TrainingRecord) {
   const split = divide(table, data)
-  checkHistory(table, data, split, record)
-  return split
+  const needsDecision = checkHistory(table, data, split, record)
+  return { ...split, needsDecision }
 }
 
 /**

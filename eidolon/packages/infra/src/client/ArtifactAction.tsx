@@ -1,4 +1,4 @@
-/** Confirmed root results appear next to their explanations, outside process disclosures. */
+/** Root results and approval notices appear outside process disclosures. */
 import type {} from '@deepseek-ai/dsh-client-ui-chat/client'
 import type { ReactNode } from 'react'
 import { z } from 'zod'
@@ -17,14 +17,67 @@ import { stateAddress } from './training-state.ts'
 import { trainingAddress } from './resource.ts'
 import { deliveryIcons, returnedPredictions, verifiedDelivery } from './delivery.ts'
 import { RESULT_NODE } from './artifact-navigation.ts'
+import { approvalNotice, precedingApproval, type ApprovalNotice } from './training-turn.ts'
 import type { MarkedRow } from './feedback.ts'
 import type { NS } from './locales.ts'
 import css from './Chat.module.css'
 
+/** Chat identity for requests that ended without a successful tool result. */
+export const APPROVAL_NODE = 'eidolon-approval-result'
+
 declare module '@deepseek-ai/dsh-client-ui-chat/client' {
   interface ChatNodeDataMap {
+    [APPROVAL_NODE]: ApprovalNotice
     [RESULT_NODE]: ArchiveEntry | ArtifactOccurrence | { occurrence: ArtifactOccurrence; body: string }
   }
+}
+
+/** Anchor the decision at the failed call, independent of any later execution or receipt. */
+export const approvalAction: ConversationNodeDefinitionInput<ReturnType<typeof precedingApproval>> = {
+  kind: APPROVAL_NODE, target: 'chat',
+  match: {
+    'tool/result': event => event.type === 'tool/result' && event.data.message.isError
+      ? { id: String(event.seq), role: 'start' } : null,
+  },
+  start: (_context, _match, reader) => precedingApproval(reader),
+  update: ({ state }) => state,
+  buildViewNode({ key, id, start, state }) {
+    if (start?.event.type !== 'tool/result' || state === undefined) return null
+    const { location, event } = start
+    if (location.kind !== 'turn' && location.kind !== 'step') return null
+    const failed = location.turn.data.get('eidolonTraining')?.failed?.get(event.seq)
+    const data = failed && approvalNotice(event, failed, state)
+    if (!data) return null
+    return {
+      key, id, kind: APPROVAL_NODE, target: 'chat', location, anchorSeq: event.seq,
+      groupTree: 'turn', visibility: 'visible', data,
+    }
+  },
+}
+
+const serviceAction = {
+  trial: 'approvalTrial', deploy: 'approvalDeploy', invoke: 'approvalInvoke', stop: 'approvalStop',
+} as const
+const decision = {
+  rejected: 'approvalRejected', cancelled: 'approvalCancelled', unavailable: 'approvalUnavailable',
+  interrupted: 'approvalInterrupted', outdated: 'approvalOutdated', unknown: 'approvalFailed',
+} as const
+
+/** @param props - one historical request. @returns its decision and the known effect of this call only. */
+export function ApprovalResult({ node: { data }, t }: PropsRuntime<'conversation.chat.node', typeof APPROVAL_NODE> & PropsLocale<typeof NS>) {
+  const service = data.name === 'train_deliver'
+  const label = service ? serviceAction[data.args.action]
+    : data.name === 'train_review' ? 'artifactReview'
+    : data.name === 'train_verify' ? 'artifactIndependent'
+    : data.name === 'train_run' ? 'artifactRun'
+    : data.args.action === 'retry' ? 'approvalRetry' : 'approvalReport'
+  const unknown = data.outcome === 'unknown'
+  const effect = service ? (unknown ? 'approvalOperationUnknown' : 'approvalNoOperation')
+    : data.name === 'train_review' ? (unknown ? 'approvalReviewUnknown' : 'approvalNoReview')
+    : unknown ? 'approvalSubmissionUnknown' : 'approvalNoSubmission'
+  return <div className={css.warning}>
+    <strong>{t(label)}</strong>{' · '}{t(decision[data.outcome])}{' '}{t(effect)}
+  </div>
 }
 
 /** Use the Turn's verified positions after both halves of a pair have loaded, including on prepend. */

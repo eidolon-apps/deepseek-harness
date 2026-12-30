@@ -8,6 +8,7 @@ import type { WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
 import type { BoardSnapshot, LayoutInput, ProposalInput, SavedProposal } from '../../shared/board.ts'
 import { BoardStore, type BoardAccess, type LayoutAccess } from './board.ts'
 import type { ReusableAsset } from '../../shared/assets.ts'
+import { TrainingError } from '../error.ts'
 import { DeliveryHistory, type Delivery } from '../learning.ts'
 import type { TrialDomain } from './schema.ts'
 import type { PlaygroundVersion } from '../../shared/training.ts'
@@ -54,6 +55,7 @@ function describe(fact: Entry): Decision {
     case 'review': return { kind, version: fact.version }
     case 'delivery':
     case 'evaluation': return { kind, version: fact.version, runId: fact.run }
+    case 'report-check':
     case 'standard': return { kind, taskId: fact.id, version: fact.version }
     case 'run': return { kind, runId: fact.id, version: fact.version }
     case 'submitted': return { kind, runId: fact.id }
@@ -219,7 +221,8 @@ export class PlaygroundStore {
       access.checkAccess?.()
       return perform()
     }).catch((cause: unknown) => {
-      if (cause instanceof HarnessError) throw cause
+      // In an installed profile, tool failures inherit the Host peer's error class.
+      if (cause instanceof TrainingError || cause instanceof HarnessError) throw cause
       const error = new PlaygroundStoreError('PLAYGROUND_UNAVAILABLE', { cause })
       // A failed SQLite rollback makes every domain sharing that backend unreliable, including cached reads.
       if (cause instanceof StorageError && cause.code === 'unknown-state') this.quarantine = error

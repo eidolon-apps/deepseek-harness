@@ -12,9 +12,8 @@ turns[1].args.method = { params: { priority_label: '1', miss_cost: 1.5 } }
 turns[3].prompt = '把第二版的漏判代价调到八倍。'
 turns[3].args = { preserve_from_run: 'run-2', method: { params: { miss_cost: 8 } } }
 
-/** @param values - local receipts, approval and call observations and tool responses. */
-export function check({ entries, approvals, calls, results }) {
-  assert.deepEqual(approvals, [])
+/** @param values - local receipts, site calls and tool responses. */
+export function check({ entries, calls, results }) {
   assert(!existsSync(calls))
   assert.equal(entries.filter(entry => entry.kind === 'brief').length, 2)
   const second = entries.findLast(entry => entry.kind === 'brief').brief

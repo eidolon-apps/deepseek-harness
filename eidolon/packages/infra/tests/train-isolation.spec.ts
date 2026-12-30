@@ -479,9 +479,12 @@ async function trainingTools() {
 
 it('pins brief updates and their evaluation baseline to the current Playground record', async () => {
   const { call, ownerId, store } = await trainingTools()
+  const reserve = vi.fn(async () => 'allowed-once')
+  ctx.provide('approval', { request: reserve })
   expect((await call('train_brief', { ...change })).error).toBeUndefined()
   const previous = store.get(ownerId)!
   expect((await call('train_brief', { goal: 'Revised goal' })).error).toBeUndefined()
+  expect(reserve).toHaveBeenCalledOnce()
   expect((await call('train_baseline', { kind: 'constant', answer: 'red' })).error).toBeUndefined()
   expect(store.get(ownerId, previous.commitId)?.entries).toHaveLength(1)
   expect(store.get(ownerId)?.entries.map(entry => entry.kind)).toEqual(['brief', 'brief', 'baseline'])
@@ -490,15 +493,15 @@ it('pins brief updates and their evaluation baseline to the current Playground r
 
 const teacher = { model: 'teacher/v1', instruction: 'Label requests', sourceDigest: 'a'.repeat(64), callDigest: 'b'.repeat(64) }
 
-it('continues from a brief to separate label and training decisions under one sent record reference', async () => {
+it('separates row reservation, label review and training under one sent record reference', async () => {
   const { call, store, ownerId } = await trainingTools()
   registerApproval(ctx, runs, () => folder)
-  const ask = vi.fn().mockResolvedValueOnce('allowed-once').mockResolvedValueOnce('rejected')
+  const ask = vi.fn().mockResolvedValueOnce('allowed-once').mockResolvedValueOnce('allowed-once').mockResolvedValueOnce('rejected')
   ctx.provide('approval', { request: ask })
   expect((await call('train_brief', { ...change, teacher })).error).toBeUndefined()
   expect((await call('train_review', { version: 1, decision: 'accept', reason: 'Use labels' })).error).toBeUndefined()
   expect((await call('train_run', { version: 1 })).error?.info).toMatchObject({ code: 'APPROVAL_REJECTED' })
-  expect(ask).toHaveBeenCalledTimes(2)
+  expect(ask).toHaveBeenCalledTimes(3)
   expect(store.get(ownerId)?.entries.map(row => row.kind)).toEqual(['brief', 'review'])
   expect(infra.commands).toEqual([])
 })
@@ -506,7 +509,8 @@ it('continues from a brief to separate label and training decisions under one se
 it('requires a fresh teacher review and a separate training grant after deleting an adapter parameter', async () => {
   const { call, ownerId, store } = await trainingTools()
   registerApproval(ctx, runs, () => folder)
-  const ask = vi.fn().mockResolvedValueOnce('allowed-once').mockResolvedValueOnce('allowed-once').mockResolvedValueOnce('rejected')
+  const ask = vi.fn().mockResolvedValueOnce('allowed-once').mockResolvedValueOnce('allowed-once')
+    .mockResolvedValueOnce('allowed-once').mockResolvedValueOnce('rejected')
   ctx.provide('approval', { request: ask })
   const lora = { ...change.method, params: { method: 'lora', rank: 8, lr: 0.0003 } }
   expect((await call('train_brief', { ...change, teacher, method: lora })).error).toBeUndefined()
@@ -522,10 +526,10 @@ it('requires a fresh teacher review and a separate training grant after deleting
   const updated = entries.at(-1)
   expect(updated?.kind === 'brief' && updated.brief.draft.method?.params).toEqual({ method: 'last_layer', lr: 0.0003 })
   expect((await call('train_run', { version: 2 })).error?.info).toMatchObject({ code: 'BRIEF_NOT_READY' })
-  expect(ask).toHaveBeenCalledOnce()
+  expect(ask).toHaveBeenCalledTimes(2)
   expect((await review(2, 4)).error).toBeUndefined()
   expect((await call('train_run', { version: 2 })).error?.info).toMatchObject({ code: 'APPROVAL_REJECTED' })
-  expect(ask).toHaveBeenCalledTimes(3)
+  expect(ask).toHaveBeenCalledTimes(4)
   expect(store.get(ownerId)!.entries.map(item => item.kind)).toEqual(['brief', 'review', 'brief', 'review'])
 })
 
@@ -537,13 +541,14 @@ it('authorizes only the reviewed teacher version and shows only training example
   expect((await call('train_brief', { ...change, teacher })).error).toBeUndefined()
   const train = (_revision: number, version = 1) => call('train_run', { version })
   expect((await train(2)).error?.info).toMatchObject({ code: 'BRIEF_NOT_READY' })
-  expect(ask).not.toHaveBeenCalled()
+  expect(ask).toHaveBeenCalledOnce()
   const review = (_revision: number, decision: string) =>
     call('train_review', { version: 1, decision, reason: 'Audit first' })
   expect((await review(2, 'reject')).error).toBeUndefined()
   expect((await train(3)).error?.info).toMatchObject({ code: 'BRIEF_NOT_READY' })
   expect((await review(3, 'accept')).error).toBeUndefined()
-  for (const [{ reason, displayReason }] of ask.mock.calls) {
+  expect(ask).toHaveBeenCalledTimes(3)
+  for (const [{ reason, displayReason }] of ask.mock.calls.slice(1)) {
     expect(reason).toContain('Summary only')
     expect(reason).not.toContain('request-')
     expect(displayReason.en).toContain('request-')
@@ -567,7 +572,8 @@ it('counts training disagreements, shows both labels transiently and records no 
   expect(before.entries[0]).toMatchObject({ brief: { facts: { comparison: { compared: 28, disagreements: 14 } } } })
   const result = await call('train_review', { version: 1, decision: 'accept', reason: 'Inspect' })
   expect(result.error).toBeUndefined()
-  const { reason, displayReason } = ask.mock.calls[0]![0]
+  expect(ask).toHaveBeenCalledTimes(2)
+  const { reason, displayReason } = ask.mock.calls[1]![0]
   expect(reason).toContain('14 disagreements on 28 paired rows')
   expect(displayReason.zh).toContain('抽样 3 条，其中 2 条分歧。')
   const content = result.content[0]!
@@ -614,7 +620,7 @@ it.each([
 
 it('leaves a declined approval and a changed teacher batch unreviewed', async () => {
   const { call, ownerId, store } = await trainingTools()
-  ctx.provide('approval', { request: vi.fn().mockResolvedValueOnce('rejected').mockImplementationOnce(async () => {
+  ctx.provide('approval', { request: vi.fn().mockResolvedValueOnce('allowed-once').mockResolvedValueOnce('rejected').mockImplementationOnce(async () => {
     writeFileSync(join(folder, file), dataset(true))
     return 'allowed-once'
   }) })
@@ -684,7 +690,7 @@ async function independentStudent(holdoutFile?: string, limit = 25) {
 it('pins independent evaluation to the original run and blocks a critical false positive despite fewer errors', async () => {
   const { call, ownerId, store, logs, report, base, verification, matched, candidate, evaluate, approval } = await independentStudent()
   expect((await evaluate()).error?.info).toMatchObject({ code: 'BRIEF_NOT_READY' })
-  expect(approval).toHaveBeenCalledTimes(2)
+  expect(approval).toHaveBeenCalledTimes(3)
   const verify = async (change: object) => {
     writeFileSync(base + '.verification.json', JSON.stringify({ ...report, ...change }))
     return call('train_verify', { run: 'run-1' })

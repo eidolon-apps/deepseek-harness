@@ -119,7 +119,7 @@ function CurrentProgress({ t, card, sessionId, directory, useResource, run, valu
 function Summary({ card, value, t, review, compactPlan }: Copy & { compactPlan: boolean; card: ResultCard; value: Content; review?: (() => void) | undefined }) {
   const { kind, itemId, version } = card.address
   if (kind === 'plan' && value.plan) {
-    const { latest, describe } = planItems(value.plan)
+    const { latest, describe } = planItems(value.plan, t)
     const changed = new Set(value.plan.changedIds)
     const added = latest.filter(item => changed.has(item.id))
     if (added.length && added.every(item => item.deliverable === 'proposal')) {
@@ -133,7 +133,7 @@ function Summary({ card, value, t, review, compactPlan }: Copy & { compactPlan: 
         <div className={css.summary}>{added.map(item => item.title).join(' · ')}</div>
         <div className={css.context}>{one?.question ?? value.plan.goal}</div>
         {one?.missing.length ? <div className={css.context}>{t('guideGap', { items: one.missing.join(' · ') })}</div> : null}
-        {one?.sources?.length ? <div className={css.context}>{one.sources.map(ref => describe(t, ref)).join(' / ')}</div> : null}
+        {one?.sources?.length ? <div className={css.context}>{one.sources.map(ref => describe(ref)).join(' / ')}</div> : null}
       </>
     }
     return <>

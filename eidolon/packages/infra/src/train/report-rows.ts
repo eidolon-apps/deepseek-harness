@@ -1,6 +1,7 @@
 /** Keep held-out examples out of reports even when only the requested columns are copied. */
 
 import { isAbsolute, resolve, sep } from 'node:path'
+import type { EidolonWorkItem } from '../shared/training.ts'
 import type { Brief } from './brief.ts'
 import { TrainingError } from './error.ts'
 import type { WorkItem } from './plan.ts'
@@ -12,13 +13,14 @@ function rowKey(row: Row, columns: readonly string[]): string {
   return JSON.stringify(columns.map(name => row.cells[name] ?? ''))
 }
 
+type InputTable = Table & { readonly fileIndex: number }
 interface Projection {
-  readonly table: Table
+  readonly table: InputTable
   readonly columns: readonly string[]
   readonly original: boolean
 }
 
-function projections(reports: readonly Table[], item: WorkItem, brief: Brief): Projection[] {
+function projections(reports: readonly InputTable[], item: WorkItem, brief: Brief): Projection[] {
   const { input, answer } = brief.draft.data
   const original = [...input, answer]
   const renamed = item.answer !== answer || item.input.some(name => !input.includes(name))
@@ -33,7 +35,7 @@ function projections(reports: readonly Table[], item: WorkItem, brief: Brief): P
   return candidates
 }
 
-function checkOverlap(source: Table, brief: Brief, candidates: readonly Projection[]) {
+function overlap(source: Table, brief: Brief, candidates: readonly Projection[]) {
   const { parts } = recordedSplit(source, brief)
   const { input, answer } = brief.draft.data
   const columns = [...input, answer]
@@ -41,11 +43,7 @@ function checkOverlap(source: Table, brief: Brief, candidates: readonly Projecti
   for (const rows of [parts.dev, parts.test]) {
     for (const { id } of rows) reserved.add(rowKey(source.rows[id - 1]!, columns))
   }
-  for (const candidate of candidates) {
-    if (candidate.table.rows.some(row => reserved.has(rowKey(row, candidate.columns)))) {
-      throw new TrainingError('This table includes reserved evaluation rows. Supply independent report files.', 'DATA_UNREADABLE')
-    }
-  }
+  return candidates.find(candidate => candidate.table.rows.some(row => reserved.has(rowKey(row, candidate.columns))))
 }
 
 function originalTable(record: TrainingRecord, file: string, home: string, maxBytes: number): Table {
@@ -59,14 +57,26 @@ function originalTable(record: TrainingRecord, file: string, home: string, maxBy
 /**
  * @param record - record whose earlier evaluation splits are reserved.
  * @param item - explicit input and reference roles can identify renamed columns.
- * @param reports - tables parsed from the exact bytes of the outgoing order.
+ * @param files - ordered inputs read for this request, including the program and data.
  * @param limits - private directory and size limit for each local source read.
- * @throws {TrainingError} for a shared example or an unverifiable original selection with matching fields.
+ * @returns the first input blocked by a protected split, or undefined. A read error stays local.
  */
 export function verifyReportRows(
-  record: TrainingRecord, item: WorkItem, reports: readonly Table[], limits: { home: string; maxReportBytes: number },
-): void {
-  const selections = record.briefs.filter(brief => brief.facts.dev + brief.facts.test > 0)
+  record: TrainingRecord, item: WorkItem,
+  files: readonly { file: string; digest: string; bytes: Buffer; table: boolean }[],
+  limits: { home: string; maxReportBytes: number },
+): { block: NonNullable<EidolonWorkItem['inputBlock']>; failure?: ErrorOptions | undefined } | undefined {
+  const briefs = record.briefs
+  if (!briefs.length) return
+  const held = new Set(briefs.map(brief => brief.facts.file))
+  const fileIndex = files.findIndex(file => held.has(file.digest))
+  if (fileIndex >= 0) return { block: { reason: 'reserved', fileIndex } }
+  const reports: InputTable[] = []
+  for (const [index, file] of files.entries()) {
+    if (file.table) reports.push({ ...parseTable(file.file, file.bytes), fileIndex: index })
+  }
+  if (!reports.length) return
+  const selections = briefs.filter(brief => brief.facts.dev + brief.facts.test > 0)
   for (const [file, versions] of Map.groupBy(selections, brief => brief.draft.data.file)) {
     const checked = new Set<string>()
     let source: Table | undefined
@@ -82,9 +92,11 @@ export function verifyReportRows(
         catch (cause) { failure = { cause } }
       }
       if (source?.digest === brief.facts.file) {
-        checkOverlap(source, brief, candidates)
-      } else if (candidates.some(candidate => candidate.original)) {
-        throw new TrainingError('Cannot verify reserved rows. Restore the original local training table before reporting on these columns.', 'DATA_UNREADABLE', failure)
+        const match = overlap(source, brief, candidates)
+        if (match) return { block: { reason: 'reserved', fileIndex: match.table.fileIndex } }
+      } else {
+        const match = candidates.find(candidate => candidate.original)
+        if (match) return { block: { reason: 'unverified', fileIndex: match.table.fileIndex }, failure }
       }
     }
   }

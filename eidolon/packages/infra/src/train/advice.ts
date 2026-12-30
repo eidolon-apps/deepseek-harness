@@ -1,5 +1,5 @@
 /** Read-only suggestions for a single decision. The model supplies intent, the Host supplies trusted state. */
-import { citedAttempt, researchIndex, researchKey } from '../shared/research.ts'
+import { citedAttempt, pinnedWork, researchIndex, researchKey } from '../shared/research.ts'
 import type { EidolonPlan, EidolonWorkItem } from '../shared/training.ts'
 
 const goals = ['discuss', 'inspect', 'design', 'implement', 'criteria', 'prepare', 'evaluate', 'fit', 'reproduce', 'compare', 'diagnose', 'trial', 'status', 'stop', 'retry'] as const
@@ -49,8 +49,10 @@ export function advise(request: Request, { plan, specialist }: State) {
   const latest = new Map<string, EidolonWorkItem>()
   for (const item of items) if (!latest.has(item.id)) latest.set(item.id, item)
   const open = items.filter(row => row.status === 'pending' || row.status === 'running')
-  const target = id !== undefined ? items.find(row => row.id === id && row.version === version)
-    : run !== undefined ? items.find(row => row.run === run) : undefined
+  const record = id !== undefined ? items.find(row => row.id === id && row.version === version)
+    : run !== undefined ? items.find(row => row.run === run || row.attempts?.some(entry => entry.run === run)) : undefined
+  const prior = run && record && record.run !== run ? pinnedWork(record, run) : undefined
+  const target = prior ?? record
   const check = plan?.observations?.find(row => row.id === id && row.version === version)
   const current = target && latest.get(target.id) === target
   const context = {
@@ -69,6 +71,10 @@ export function advise(request: Request, { plan, specialist }: State) {
   if (has.has('restricted') && goal !== 'status' && goal !== 'stop') {
     return hint('blocked', 'Leave restricted inputs untouched. Explain the access or evaluation constraint.')
   }
+  if (prior && (goal === 'stop' || goal === 'retry' || execute)) {
+    return hint('resolve', 'This attempt already ended. No action taken. Do not redirect the request to a newer run.')
+  }
+  if (prior) return hint('read', 'This is an earlier terminal attempt. Review its recorded outputs only. Never follow, stop or retry a different attempt.')
   if (check && (goal === 'status' || goal === 'stop' || goal === 'retry' || goal === 'inspect')) {
     return hint('read', 'Read this check with train_plan lookup. It has no execution attempt.')
   }
@@ -140,7 +146,7 @@ export function advise(request: Request, { plan, specialist }: State) {
  * @returns decision context, excluding raw inputs, unrelated history and execution rights.
  */
 export function researchReview(plan: EidolonPlan, focus?: readonly EidolonWorkItem[]) {
-  const { records, successors } = researchIndex(plan)
+  const { records, successors, corrections } = researchIndex(plan)
   const seen = new Set<string>()
   const tips = focus ?? plan.items.filter(item => {
     if (seen.has(item.id)) return false
@@ -153,7 +159,7 @@ export function researchReview(plan: EidolonPlan, focus?: readonly EidolonWorkIt
       const key = researchKey(ref)
       const source = records.get(key)
       if (!source) return { key, kind: 'unavailable' }
-      if ('measurements' in source) return { key, kind: 'observation', measurements: source.measurements }
+      if ('measurements' in source) return { key, kind: 'observation', ...source.inspection && { inspection: source.inspection }, measurements: source.measurements }
       if (ref.run) {
         const receipt = citedAttempt(source, ref.run)
         return { key, kind: 'attempt', run: ref.run, status: receipt?.status ?? 'unavailable',
@@ -163,7 +169,9 @@ export function researchReview(plan: EidolonPlan, focus?: readonly EidolonWorkIt
       // The full agreement is available by lookup, including for a superseded design.
       return { key, kind: 'design', ...source.criteria && { criteria: { id: source.id, version: source.version } } }
     })
+    const correctedBy = corrections.get(researchKey(item))
     return [{
+      ...correctedBy && { correctedBy: correctedBy.map(researchKey) },
       key: researchKey(item), ...sources?.length && { sources },
       ...item.decision && { action: item.decision.action, ...item.decision.verdict && { verdict: item.decision.verdict } },
       ...item.missing.length && { unresolved: item.missing },

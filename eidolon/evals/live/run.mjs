@@ -17,7 +17,7 @@
  *   node eidolon/evals/live/run.mjs --cancel --compute
  *
  * --isolation checks concurrent proposal edits and separate Session histories across a restart.
- * Without --compute the script checks Connect and writes the plan or measures the local constant baseline.
+ * Without --compute the script checks Connect and writes the plan or accepts the local row split and measures a constant baseline.
  * --compute answers one DSH confirmation per synthetic order. Reports use two CPU functions per item (120 s each).
  * The two reports must reload with independently checked counts after reconnecting to the same calls.
  * Classifier training and acceptance allow five minutes. --lose-receipt sets aside the test's own call file
@@ -214,7 +214,13 @@ async function host(test) {
       let required = flags.reports
         ? ['refunds.csv', permission.args.id, '2 CPU', '4096 MiB', '120 s', 'No training', account.workspace]
         : ['200 rows of tickets.csv', 'CPU only', flags.cancel ? '2 minutes' : '5 minutes', account.workspace]
-      if (permission.tool === 'train_deliver') {
+      if (permission.tool === 'train_brief') {
+        assert.equal(params.sessionId, playground.sessions[1])
+        assert.equal(params.callId, permission.id)
+        assert.equal(permission.args.data, 'tickets.csv')
+        const table = digest(readFileSync(join(workDir, permission.args.data)))
+        required = ['tickets.csv', table.slice(0, 12), 'training,', 'self-test,', 'acceptance,', 'No upload or training']
+      } else if (permission.tool === 'train_deliver') {
         assert(flags.delivery && flags.delivery === permission.args.run && typeof permission.approve === 'function')
         assert.equal(params.sessionId, playground.sessions[1])
         assert.equal(params.callId, permission.id)
@@ -324,7 +330,7 @@ for (const [index, proposal] of proposals.entries()) {
       },
       data: 'tickets.csv', ...columns, main: { metric: 'wrong' },
       limits: [{ metric: 'wrong', max: student ? 5 : 15, chosen_by: 'agent' }], minutes: proposal?.minutes ?? 5,
-    })
+    }, index === 0)
     assert.equal(brief.version, version)
     if (student) {
       assert.equal(brief.open.length, 1)

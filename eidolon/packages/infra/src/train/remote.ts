@@ -19,6 +19,7 @@ import { watchWorkspace } from './playgrounds/watch.ts'
 import type { Reports } from './reports.ts'
 import type { Runs } from './runs.ts'
 import { readSelfTestErrors, readTrainingView } from './view.ts'
+import { visiblePlan } from './fact-view.ts'
 
 export { EidolonBoard } from './playgrounds/board-remote.ts'
 
@@ -94,7 +95,7 @@ export class EidolonTraining extends TypertRemoteService {
       const record = await preview(this.ctx, input.sessionId, signal, input.commitId)
       const view = readTrainingView(record, this.runs, input)
       if (!record || (view.state !== 'ready' && (input.version !== undefined || input.runId !== undefined))) return view
-      const plan = this.reports.summary(record)
+      const plan = visiblePlan(this.reports.summary(record), this.ctx.sessions.get(input.sessionId), this.locations)
       if (!plan) return view
       if (view.state === 'ready') return { ...view, plan }
       return { state: 'empty', plan }
