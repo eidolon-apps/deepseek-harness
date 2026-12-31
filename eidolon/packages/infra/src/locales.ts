@@ -27,6 +27,7 @@ export const zh = {
   failed: '操作没有完成，请重试',
   'action.connect': '连接 Eidolon Infra',
   'action.signIn': '登录',
+  'action.reconnect': '重新登录',
   'action.open': '打开登录页面',
   'action.cancel': '取消',
   'action.signOut': '退出登录',
@@ -42,6 +43,7 @@ export const zh = {
   'notice.connected': 'Eidolon Infra 已连接',
   'notice.signed-out': '已退出 Eidolon Infra 登录',
   'gate.compute': '这会在 Eidolon Infra 上使用算力，计入你的用量。',
+  'gate.publish': '这会发布或变更 Eidolon Infra 服务，可能持续消耗算力。',
   'gate.delete': '这会删除 Eidolon Infra 上的内容，不能恢复。',
 }
 
@@ -75,6 +77,7 @@ export const en: Record<InfraTextKey, string> = {
   failed: 'The action did not finish. Try again.',
   'action.connect': 'Connect Eidolon Infra',
   'action.signIn': 'Sign in',
+  'action.reconnect': 'Sign in again',
   'action.open': 'Open sign-in page',
   'action.cancel': 'Cancel',
   'action.signOut': 'Sign out',
@@ -90,6 +93,7 @@ export const en: Record<InfraTextKey, string> = {
   'notice.connected': 'Eidolon Infra connected',
   'notice.signed-out': 'Signed out of Eidolon Infra',
   'gate.compute': 'This uses compute on Eidolon Infra and counts toward your usage.',
+  'gate.publish': 'This publishes or changes an Eidolon Infra service and may keep using compute.',
   'gate.delete': 'This deletes something on Eidolon Infra and cannot be undone.',
 }
 

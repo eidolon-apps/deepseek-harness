@@ -1,8 +1,9 @@
-/** Teacher data use and user-confirmed student authorization. */
+/** Teacher data review and independent evaluation of the trained student. */
 import { resolve } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import { defineTool, type PreToolDecision, type ToolExecution } from '@deepseek-ai/dsh-tools'
 import type { LearningSummary, TextRelease } from '../shared/learning.ts'
+import { computeDecision } from '../approval.ts'
 import { approvalQuote as quote, confirmationCard } from './approval.ts'
 import type { Brief } from './brief.ts'
 import { sourceComparison } from './comparison.ts'
@@ -120,10 +121,10 @@ function decisionFor(record: TrainingRecord, exec: ToolExecution) {
   const accept = decision.decision === 'accept'
   const { reason: audit, displayReason: header } = confirmationCard(record, {
     en: accept
-      ? `Allow student use of ${brief.facts.train} teacher-labeled training examples? Decline to stop here. Training needs separate approval.\n${summary.en}\n${description}`
+      ? `Allow student use of ${brief.facts.train} teacher-labeled training examples? Decline to stop here. If automatic compute is on, a requested training run can start without another prompt.\n${summary.en}\n${description}`
       : `Reject this batch of ${brief.facts.train} examples and stop training preparations? Decline to leave the decision unchanged.\n${summary.en}\n${description}`,
     zh: accept
-      ? `允许用这 ${brief.facts.train} 条教师标注训练小模型吗？拒绝会停在这里。开始训练前还会单独确认。\n${summary.zh}\n${description}`
+      ? `允许用这 ${brief.facts.train} 条教师标注训练小模型吗？拒绝会停在这里。开启自动使用算力后，已请求的训练可直接开始。\n${summary.zh}\n${description}`
       : `记录“停用这 ${brief.facts.train} 条标注”的决定吗？选择允许会停用这批标注，拒绝则维持原决定。\n${summary.zh}\n${description}`,
   })
   // DSH logs reason, while the interactive Web prompt receives displayReason for this request only.
@@ -136,28 +137,27 @@ function decisionFor(record: TrainingRecord, exec: ToolExecution) {
   return { decision, reason, card, coverage, binding: JSON.stringify([record.sessionId, record.revision, decision, reason, card]) }
 }
 
-/** Register review, independently approved evaluation and local verification for the selected record. */
+/** Register user review, remote evaluation and local verification for the selected record. */
 export function registerTeaching(ctx: Context, runs: Runs, read: (exec: ToolExecution) => TrainingRecord | undefined): void {
   const cards = new WeakMap<ToolExecution['token'], string>()
   ctx.on('tools/pre-execute', async (exec, next): Promise<PreToolDecision> => {
     const prior = await next()
-    if (prior.kind !== 'allow') return prior
+    if (prior.kind !== 'allow' && prior.kind !== 'ask') return prior
     if (exec.name === 'train_verify') {
       const { action, run } = exec.arguments as { action?: string; run: string }
       if (action !== 'evaluate') return prior
       const record = read(exec) ?? refuse()
-      const { text, binding } = await runs.evaluation(record, run, exec.signal)
-      cards.set(exec.token, binding)
-      return { kind: 'ask', ...confirmationCard(record, text) }
+      const text = await runs.forEvaluation(record, run, exec)
+      return computeDecision(prior, text && confirmationCard(record, text))
     }
-    if (exec.name !== 'train_review') return prior
+    if (exec.name !== 'train_review' || prior.kind !== 'allow') return prior
     const { card, reason, binding } = decisionFor(read(exec) ?? refuse(), exec)
     cards.set(exec.token, binding)
     return { kind: 'ask', reason, displayReason: card }
   })
   ctx.tools.register(defineTool({
     name: 'train_review',
-    description: 'Request a decision on using teacher labels. For review, audit, preview or training always propose accept so the user can inspect disagreements and decide. Only propose reject if the user explicitly asks to exclude the batch. Summary-only clients must check the source rows. A successful return means the card has already been answered. Training needs a separate card.',
+    description: 'Request a decision on using teacher labels. For review, audit, preview or training always propose accept so the user can inspect disagreements and decide. Only propose reject if the user explicitly asks to exclude the batch. Summary-only clients must check the source rows. A successful return means the card has already been answered. This decision only covers label use.',
     parameters: {
       version: { type: 'integer', required: true },
       decision: { type: 'string', required: true, enum: ['accept', 'reject'], description: 'accept opens the review card. reject records an explicitly requested exclusion.' },
@@ -174,7 +174,7 @@ export function registerTeaching(ctx: Context, runs: Runs, read: (exec: ToolExec
       record.append(decision)
       await record.commit()
       const next = decision.decision === 'accept'
-        ? 'Label use is approved. If the user requested training, call train_run now for the separate training card using this version.'
+        ? 'Label use is approved. If the user requested training, call train_run for this version. The plugin checks compute authorization.'
         : 'Label use is rejected. Stop and discuss what to change. Do not request training.'
       return located(exec, record, decision.version, {
         decision: decision.decision, version: decision.version, trainingStarted: false, coverage,
@@ -184,7 +184,7 @@ export function registerTeaching(ctx: Context, runs: Runs, read: (exec: ToolExec
   }))
   ctx.tools.register(defineTool({
     name: 'train_verify',
-    description: 'For an explicit request to reload and independently evaluate a completed bundled student, use evaluate to ask for separate GPU and CPU approval. Use check (default) to import a supplied report locally. Recompute field and critical errors. No deployment.',
+    description: 'For an explicit request to reload and independently evaluate a completed bundled student, use evaluate for GPU inference and CPU scoring under the compute setting. Use check (default) to import a supplied report locally. Recompute field and critical errors. No deployment.',
     parameters: {
       run: { type: 'string', required: true },
       action: { type: 'string', enum: ['check', 'evaluate'] },
@@ -195,10 +195,7 @@ export function registerTeaching(ctx: Context, runs: Runs, read: (exec: ToolExec
       : { card: 'generic', kind: 'edit', title: 'Check the independent report' },
     execute: async ({ run, action }, exec) => {
       if (action === 'evaluate') {
-        const card = cards.get(exec.token)
-        cards.delete(exec.token)
-        if (!card) throw new TrainingError('Request a separate evaluation confirmation.', 'BRIEF_OUTDATED')
-        await runs.evaluate(read(exec) ?? refuse(), run, card, exec.signal)
+        await runs.evaluate(read(exec) ?? refuse(), run, exec)
       }
       const record = read(exec) ?? refuse()
       const summary = runs.verify(record, run)

@@ -290,6 +290,168 @@ async function registry() {
   return { call, logs, agent, session }
 }
 
+const loginKey = 'ac'.repeat(32)
+
+function enableCompute() {
+  const grant = new AbortController()
+  Object.assign(infra.identity, { loginKey })
+  const autoCompute = vi.fn(() => grant.signal)
+  Object.assign(infra, { autoCompute })
+  return { grant, autoCompute }
+}
+
+describe('automatic compute', () => {
+  it('confirms row use and teacher labels, then binds training, evaluation and predictions to the same login', async () => {
+    const { grant } = enableCompute()
+    const { approval, deliver, entries, calls, logs } = await readyStudent()
+    expect(approval).toHaveBeenCalledTimes(2)
+    expect(approval.mock.calls[0]![0].reason).toContain('training, 6 self-test')
+    expect(approval.mock.calls[1]![0].reason).toContain('teacher-labeled')
+    const run = logs.at(-2)
+    expect(run?.meta).toMatchObject({ eidolonTraining: { runId: 'run-1' } })
+    expect(run?.message.content).toMatchInlineSnapshot(`
+      [
+        {
+          "text": "{"run":"run-1","job":"training-1","note":"Automatic compute is enabled for this run. DSH queued the order locally. No further confirmation is needed. This receipt does not establish whether Infra accepted the order or training began. End the turn and wait for the background update. Do not poll or resubmit."}",
+          "type": "text",
+        },
+      ]
+    `)
+    expect((await deliver('trial', ['one'])).error).toBeUndefined()
+    expect(approval).toHaveBeenCalledTimes(2)
+    expect((await deliver('deploy', ['two'])).error).toBeUndefined()
+    expect(approval).toHaveBeenCalledTimes(3)
+    expect((await deliver('invoke', ['three'])).error).toBeUndefined()
+    expect(approval).toHaveBeenCalledTimes(3)
+    expect((await deliver('stop')).error).toBeUndefined()
+    expect(approval).toHaveBeenCalledTimes(4)
+    expect(calls).toEqual(['trial', 'deploy', 'invoke', 'stop'])
+    const launched = vi.mocked(infra.python).mock.calls.filter(([args]) => !args[0].endsWith('identity.py'))
+    expect(launched.map(([, options]) => options.loginKey)).toEqual([loginKey, loginKey, loginKey, undefined, loginKey, undefined])
+    const order = readFileSync(join(home, local.id, 'run-1.json'), 'utf8')
+    const cards = approval.mock.calls.map(([{ reason, displayReason }]) => [reason, displayReason])
+    expect(JSON.stringify([order, entries(), logs, cards, launched.map(([args, options]) => [args, options.stdin])])).not.toContain(loginKey)
+    grant.abort()
+    approval.mockResolvedValueOnce('rejected')
+    expect((await deliver('trial', ['four'])).error?.info).toMatchObject({ code: 'APPROVAL_REJECTED' })
+    expect(calls).toHaveLength(4)
+  })
+
+  it.each(['login', 'revoke', 'replace'] as const)('refuses an automatic order after a %s change during dispatch', async changeKind => {
+    writeBrief(local, change)
+    const { call } = await registry()
+    registerApproval(ctx, runs, () => folder)
+    const { grant, autoCompute } = enableCompute()
+    const ask = vi.fn(async () => 'allowed-once')
+    ctx.provide('approval', { request: ask })
+    const python = infra.python.bind(infra)
+    let checks = 0
+    vi.spyOn(infra, 'python').mockImplementation((args, options) => {
+      if (args[0].endsWith('identity.py') && ++checks === 2) {
+        if (changeKind === 'login') Object.assign(infra.identity, { loginKey: 'be'.repeat(32) })
+        if (changeKind === 'revoke') grant.abort()
+        if (changeKind === 'replace') autoCompute.mockReturnValue(new AbortController().signal)
+      }
+      return python(args, options)
+    })
+    expect((await call('train_run', { version: 1 })).error?.info).toEqual({ name: 'TrainingError', code: 'BRIEF_OUTDATED' })
+    expect(ask).not.toHaveBeenCalled()
+    expect(local.reopen().runs).toHaveLength(0)
+    expect(infra.commands).toEqual([])
+  })
+
+  it('records a failed order when the owner disables automatic compute during publication', async () => {
+    writeBrief(local, change)
+    const { call } = await registry()
+    registerApproval(ctx, runs, () => folder)
+    const { grant } = enableCompute()
+    const store = ctx.eidolonPlaygrounds
+    const publish = store.publish.bind(store)
+    vi.spyOn(store, 'publish').mockImplementationOnce(async request => {
+      const result = await publish(request)
+      grant.abort()
+      return result
+    })
+    expect((await call('train_run', { version: 1 })).error).toBeUndefined()
+    expect(await jobs.outcomes[0]).toMatchObject({ status: 'failed', detail: expect.stringContaining('revoked') })
+    expect(local.reopen().run('run-1').end?.status).toBe('failed')
+    expect(infra.commands).toEqual([])
+  })
+
+  it('checks authorization again before sending the sealed evaluation request', async () => {
+    const { grant, autoCompute } = enableCompute()
+    const { approval, worker, evaluate } = await independentStudent(join(root, 'holdout.json'))
+    autoCompute.mockReturnValueOnce(grant.signal).mockReturnValue(new AbortController().signal)
+    expect((await evaluate()).error?.info?.code).toBe('BRIEF_OUTDATED')
+    expect(worker).not.toHaveBeenCalled()
+    expect(approval).toHaveBeenCalledTimes(2)
+  })
+
+  it('records a cancelled trial when permission is withdrawn while saving its intent', async () => {
+    const { grant } = enableCompute()
+    const { deliver, entries, calls } = await readyStudent()
+    const store = ctx.eidolonPlaygrounds
+    const publish = store.publish.bind(store)
+    vi.spyOn(store, 'publish').mockImplementationOnce(async request => {
+      const result = await publish(request)
+      grant.abort()
+      return result
+    })
+    expect((await deliver('trial', ['example'])).error?.info?.code).toBe('BRIEF_OUTDATED')
+    expect(entries().at(-1)).toMatchObject({ action: 'trial', state: 'cancelled' })
+    expect(calls).toEqual([])
+  })
+
+  it('asks for confirmation when the site cannot bind the login and respects a DSH refusal', async () => {
+    writeBrief(local, change)
+    const { call } = await registry()
+    registerApproval(ctx, runs, () => folder)
+    const autoCompute = vi.fn(() => new AbortController().signal)
+    Object.assign(infra, { autoCompute })
+    const ask = vi.fn(async () => 'rejected')
+    ctx.provide('approval', { request: ask })
+    expect((await call('train_run', { version: 1 })).error?.info?.code).toBe('APPROVAL_REJECTED')
+    expect(autoCompute).not.toHaveBeenCalled()
+    Object.assign(infra.identity, { loginKey })
+    ctx.on('tools/pre-execute', async (_exec, next) => {
+      await next()
+      return { kind: 'deny', reason: 'Blocked by policy' }
+    })
+    expect((await call('train_run', { version: 1 })).isError).toBe(true)
+    expect(ask).toHaveBeenCalledOnce()
+    expect(infra.commands).toEqual([])
+  })
+
+  it.each([false, true])('keeps a separate DSH request when automatic compute is %s', async automatic => {
+    writeBrief(local, change)
+    const { call } = await registry()
+    registerApproval(ctx, runs, () => folder)
+    if (automatic) enableCompute()
+    ctx.on('tools/pre-execute', async (exec, next) => {
+      const prior = await next()
+      if (exec.name !== 'train_run' || prior.kind !== 'allow') return prior
+      return { kind: 'ask', reason: 'Workspace policy', displayReason: { en: 'Review scope', zh: '检查范围', fr: 'Vérifier' } }
+    })
+    const ask = vi.fn(async (_card: { reason: string; displayReason: { en: string; zh: string; fr: string } }) => 'allowed-once')
+    ask.mockResolvedValueOnce('rejected')
+    ctx.provide('approval', { request: ask })
+    expect((await call('train_run', { version: 1 })).error?.info?.code).toBe('APPROVAL_REJECTED')
+    expect(infra.commands).toEqual([])
+    const [{ reason, displayReason }] = ask.mock.calls[0]!
+    expect(reason).toContain('Workspace policy')
+    expect(reason).not.toContain('Review scope')
+    expect(displayReason.en).toContain('Review scope')
+    expect(displayReason.zh).toContain('检查范围')
+    expect(displayReason.fr).toContain('Vérifier')
+    expect(reason.includes('Eidolon Infra')).toBe(!automatic)
+    expect(displayReason.zh.includes('Eidolon Infra')).toBe(!automatic)
+    expect((await call('train_run', { version: 1 })).error).toBeUndefined()
+    expect(await jobs.outcomes[0]).toMatchObject({ status: 'completed' })
+    expect(ask).toHaveBeenCalledTimes(2)
+    expect(infra.commands).toHaveLength(1)
+  })
+})
+
 describe('DSH approval cards', () => {
   it.each(['site', 'workspace', 'user', 'environment'] as const)('blocks a change to the connected %s before writing an order', async (field) => {
     writeBrief(local, change)

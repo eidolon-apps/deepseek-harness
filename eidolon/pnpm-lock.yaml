@@ -110,6 +110,9 @@ importers:
       '@deepseek-ai/dsh-client-ui-input-trigger':
         specifier: 0.4.0-alpha.1
         version: 0.4.0-alpha.1(@deepseek-ai/cordis@4.2.2-alpha.3)
+      '@deepseek-ai/dsh-client-ui-plugin-manager':
+        specifier: 0.4.0-alpha.1
+        version: 0.4.0-alpha.1(@deepseek-ai/cordis@4.2.2-alpha.3)(@deepseek-ai/dsh-error@0.4.0-alpha.1(@deepseek-ai/cordis@4.2.2-alpha.3))
       '@deepseek-ai/dsh-client-ui-primitives':
         specifier: 0.4.0-alpha.1
         version: 0.4.0-alpha.1(@deepseek-ai/cordis@4.2.2-alpha.3)
@@ -520,6 +523,11 @@ packages:
 
   '@deepseek-ai/dsh-client-ui-input-trigger@0.4.0-alpha.1':
     resolution: {integrity: sha512-JOothh//EJMwlUQOcZ93s0zt6nGVklt3TVtK/fHwkQk/PxoRQ00mPB+7s0ELFFuQG9NP2HtOhv8Lh5biisdOZQ==}
+    peerDependencies:
+      '@deepseek-ai/cordis': ~4.2.2-alpha.3
+
+  '@deepseek-ai/dsh-client-ui-plugin-manager@0.4.0-alpha.1':
+    resolution: {integrity: sha512-ftbM4Dn52rbQKAyopnRH8VEYtS0W1M0MRJIOZuVR4D+zPDMnoTUio1sLjRV/3XYnhYbu03qY2eRoJ8ucNFgVBw==}
     peerDependencies:
       '@deepseek-ai/cordis': ~4.2.2-alpha.3
 
@@ -2593,6 +2601,16 @@ snapshots:
   '@deepseek-ai/dsh-client-ui-input-trigger@0.4.0-alpha.1(@deepseek-ai/cordis@4.2.2-alpha.3)':
     dependencies:
       '@deepseek-ai/cordis': 4.2.2-alpha.3(@deepseek-ai/cordis-plugin-include@1.2.2-alpha.3)(@deepseek-ai/cordis-plugin-loader@1.2.2-alpha.3)
+
+  '@deepseek-ai/dsh-client-ui-plugin-manager@0.4.0-alpha.1(@deepseek-ai/cordis@4.2.2-alpha.3)(@deepseek-ai/dsh-error@0.4.0-alpha.1(@deepseek-ai/cordis@4.2.2-alpha.3))':
+    dependencies:
+      '@deepseek-ai/cordis': 4.2.2-alpha.3(@deepseek-ai/cordis-plugin-include@1.2.2-alpha.3)(@deepseek-ai/cordis-plugin-loader@1.2.2-alpha.3)
+      '@deepseek-ai/dsh-timeout': 0.4.0-alpha.1(@deepseek-ai/cordis@4.2.2-alpha.3)
+      '@deepseek-ai/dsh-typert-protocol': 0.4.0-alpha.1(@deepseek-ai/cordis@4.2.2-alpha.3)(@deepseek-ai/dsh-error@0.4.0-alpha.1(@deepseek-ai/cordis@4.2.2-alpha.3))
+      '@deepseek-ai/schemastery': 3.20.2-alpha.3
+      zod: 4.6.6
+    transitivePeerDependencies:
+      - '@deepseek-ai/dsh-error'
 
   '@deepseek-ai/dsh-client-ui-primitives@0.4.0-alpha.1(@deepseek-ai/cordis@4.2.2-alpha.3)':
     dependencies:

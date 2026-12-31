@@ -1,0 +1,84 @@
+.panel,
+.section {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 8px;
+  color: var(--dsw-alias-label-primary);
+  font-size: 13px;
+  line-height: 20px;
+  overflow-wrap: anywhere;
+}
+
+.panel {
+  gap: 32px;
+}
+
+.section p,
+.title,
+.error,
+.hint {
+  margin: 0;
+}
+
+.title {
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 500;
+}
+
+.hint,
+.status {
+  color: var(--dsw-alias-label-secondary);
+}
+
+.error {
+  color: var(--dsw-alias-state-error-primary);
+}
+
+.actions,
+.row,
+.status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.actions,
+.row {
+  flex-wrap: wrap;
+}
+
+.row {
+  justify-content: space-between;
+}
+
+.row > .title {
+  flex: 1 1 195px;
+}
+
+.actions button:last-child {
+  margin-inline-start: auto;
+}
+
+.status {
+  min-width: 0;
+}
+
+.examples > summary {
+  width: fit-content;
+  color: var(--dsw-alias-state-business-primary);
+  cursor: pointer;
+}
+
+.examples > p {
+  margin-block-start: 8px;
+}
+
+@media (pointer: coarse) {
+  .actions button,
+  .examples > summary {
+    min-height: 40px;
+    align-content: center;
+  }
+}

@@ -40,7 +40,7 @@ A script that runs `import modal` needs `eidolon run` or `eidolon python`. Plain
 
 ## Rules
 
-- **Compute costs the user money.** Before a command that starts containers or keeps them (`run`, `deploy`, `serve`, `shell`, a script that calls functions), say what will run, on which CPU or GPU, and for how long at most. DSH then asks the user to approve the command. When it is refused, do not try another way to start it. Reading status, logs, and files needs no approval.
+- **Compute costs the user money.** Before a command that starts containers or keeps them (`run`, `deploy`, `serve`, `shell`, a script that calls functions), say what will run, on which CPU or GPU, and for how long at most. Use the direct bundled command and let DSH check compute permission. Automatic compute skips repeated compute prompts. Deployment and deletion still require review. Do not ask again in chat or change the setting yourself. When it is refused, do not try another way to start it. Reading status, logs, and files needs no approval.
 - **Set `timeout=` on every function.** Choose the smallest CPU or GPU that fits. Do not set `min_containers` unless the user wants something to stay on.
 - **There is no price or spending limit yet.** State limits in minutes. Do not estimate a price.
 - **Keep results in a volume.** Return values are kept for 24 hours, and one call runs for at most 24 hours. Save checkpoints of longer training to a volume and continue from them.

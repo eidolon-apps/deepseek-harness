@@ -56,7 +56,7 @@ describe('installation', () => {
     expect(venv).toBe(`python3 -m venv --clear ${join(host.home, 'cli')}`)
     expect(locked).toContain('--require-hashes -r')
     expect(wheel).toMatch(/--no-deps --no-index .*eidolon_cli-.*\.whl$/u)
-    expect(status).toBe('eidolon auth status')
+    expect(status).toBe('eidolon auth status --host')
     expect(await skills()).toEqual(['eidolon-infra'])
   })
 
@@ -171,7 +171,10 @@ describe('account', () => {
       }
       const page = await host.load()
       await idle(page)
-      expect(shown(page).buttons[0]?.confirm).toBeDefined()
+      expect(shown(page).buttons.map(button => button.command)).toEqual([
+        { kind: 'start', operation: 'sign-in' }, { kind: 'start', operation: 'sign-out' },
+      ])
+      expect(shown(page).buttons[1]?.confirm).toBeDefined()
       page.source.start('sign-out')
       await vi.waitFor(() => { expect(page.source.snapshot().account).toEqual(account) })
     })
@@ -181,7 +184,7 @@ describe('account', () => {
     host.subprocess.auth = (process) => { process.reply({ stdout: status }) }
     const page = await host.load()
     await idle(page)
-    const checks = () => host.subprocess.commands().filter(line => line === 'eidolon auth status').length
+    const checks = () => host.subprocess.commands().filter(line => line === 'eidolon auth status --host').length
     const before = checks()
     const finish = (command: string, text: string) => {
       const exec = { arguments: { command } } as Partial<ToolExecution> as ToolExecution
@@ -218,7 +221,7 @@ describe('approval', () => {
     await host.ctx.plugin(shellEnv)
     await host.load()
     const check = async (command: string) => {
-      const exec = { name: 'bash', arguments: { command } } as ToolExecution
+      const exec = { name: 'bash', arguments: { command }, token: {} } as ToolExecution
       const decision = await host.ctx.waterfall('tools/pre-execute', exec, async () => ({ kind: 'allow' as const }))
       return [decision.kind, host.ctx.shellEnv.collect(exec).DSH_EIDOLON_RUN]
     }

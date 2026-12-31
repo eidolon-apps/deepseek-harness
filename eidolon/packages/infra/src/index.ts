@@ -2,8 +2,8 @@
  * Eidolon Infra plugin: installs the `eidolon` command, registers it and its account with `ctx.cliAccounts`, which
  * tells the model the command's absolute path and shows the account on the Plugins page, and lists the skill that
  * explains the command. The command is the Modal-compatible client fixed to one Eidolon Infra site; its settings and
- * sign-in live in a folder of their own. The agent's commands that start compute or delete something wait for the
- * user's approval. `ctx.eidolonInfra` runs programs of other plugins with the command's client and sign-in.
+ * sign-in live in a folder of their own. The owner can allow automatic compute for one login.
+ * Publication and deletion retain their separate prompts. `ctx.eidolonInfra` runs programs of other plugins with the command's client and sign-in.
  * @module @eidolon-apps/dsh-infra
  */
 
@@ -13,13 +13,14 @@ import type {} from '@deepseek-ai/dsh-cli-account'
 import { dshHomePath } from '@deepseek-ai/dsh-home-paths'
 import type {} from '@deepseek-ai/dsh-skill'
 import type {} from '@deepseek-ai/dsh-subprocess'
-import { perform } from './account.ts'
+import { InfraConnection } from './connection.ts'
+import { EidolonSettings } from './settings.ts'
 import { EidolonCli, PROGRAM } from './cli.ts'
 import { registerGate } from './gate.ts'
 import { reportsMissingSignIn } from './refusal.ts'
 import { dictionaries, type InfraTextKey } from './locales.ts'
 import { copy, INFRA_PACKAGE, operations, present } from './presentation.ts'
-import { authorizationHost, parseServerUrl, writeSite, type Config as SiteConfig } from './site.ts'
+import { SiteSelection, type Config as SiteConfig } from './site.ts'
 import { InfraSkillProvider } from './skill.ts'
 import { EidolonInfra } from './service.ts'
 import type { InfraAccountState, InfraCommand, InfraOperationKind, InfraPhase } from './types.ts'
@@ -37,6 +38,7 @@ export type Config = SiteConfig
 /** Validates {@link Config}. */
 export const Config: z<Config> = z.object({
   serverUrl: z.string(),
+  lockServerUrl: z.boolean(),
   consoleUrl: z.string(),
   caFile: z.string(),
   tunnelDomain: z.string(),
@@ -51,15 +53,21 @@ export const Config: z<Config> = z.object({
  * @param config - the Infra site and where to keep the command.
  * @throws when `serverUrl` is set but is not an HTTPS address, or only one half of the tunnel is set.
  */
-export function apply(ctx: Context, config: Config): void {
+export async function apply(ctx: Context, config: Config): Promise<void> {
   const home = config.home ?? dshHomePath('eidolon-infra')
-  const { serverUrl } = config
-  const server = serverUrl === undefined || serverUrl === '' ? undefined : parseServerUrl(serverUrl)
-  if (server !== undefined) writeSite(home, { ...config, serverUrl: server.href.replace(/\/$/u, '') })
+  const site = new SiteSelection(home, config, ctx.get('profileContext')?.dir ?? home)
+  await site.open()
   const cli = new EidolonCli(home, config.python, ctx.subprocess, ctx.logger)
-  const ready = (): boolean => server !== undefined && cli.installed()
-  ctx.provide('eidolonInfra', new EidolonInfra(cli, ready, ctx.subprocess))
-  registerGate(ctx)
+  const connection = new InfraConnection(site, cli, config.consoleUrl)
+  ctx.effect(() => () => { connection.dispose() })
+  const ready = (): boolean => !!site.url && cli.installed()
+  ctx.provide('eidolonInfra', new EidolonInfra(cli, ready, ctx.subprocess, connection))
+  registerGate(ctx, connection)
+  ctx.inject(['eidolonPlaygrounds'], scope => {
+    connection.storage(true)
+    scope.effect(() => () => { connection.storage(false) })
+  })
+  ctx.inject(['remoteAccess', 'connectorAccounts'], scope => { new EidolonSettings(scope, connection) })
   let skill: InfraSkillProvider
   ctx.skills.registerProvider((control) => {
     skill = new InfraSkillProvider(ready, control.invalidate)
@@ -71,10 +79,10 @@ export function apply(ctx: Context, config: Config): void {
     cli: { product: 'Eidolon Infra', program: PROGRAM, executable: cli.executable },
     prepare: {
       phase: 'installing',
-      unprepared: { state: server === undefined ? 'no-site' : 'not-installed' },
+      unprepared: { state: !site.url ? 'no-site' : 'not-installed' },
       ready,
       run: async (signal) => {
-        if (server === undefined) throw new Error('eidolon-infra: serverUrl is not set')
+        if (!site.url) throw new Error('eidolon-infra: serverUrl is not set')
         await cli.install(signal)
         skill.relist()
       },
@@ -82,15 +90,15 @@ export function apply(ctx: Context, config: Config): void {
     account: { state: 'unchecked' },
     check: 'check',
     cancellable: ['installing', 'authorizing'],
-    authorizationHosts: server === undefined ? [] : [authorizationHost(server)],
-    perform,
+    authorizationHosts: connection.authorizationHosts,
+    perform: (kind, control, signal) => connection.perform(kind, control, signal),
     dictionaries,
     operations,
     copy,
     present,
   })
   // Install without waiting for the Plugins page, so that the first conversation can already use the command.
-  if (server !== undefined && !cli.installed()) account.refresh()
+  if (site.url && (!cli.installed() || site.grant)) account.refresh()
   // A sign-in can expire or be revoked elsewhere. The command then sends the user to the Plugins page, so that page
   // must stop showing the account as connected and offer the sign-in.
   ctx.on('tools/result', (exec, result) => {

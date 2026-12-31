@@ -53,7 +53,7 @@ export class ScriptedInfra implements Pick<EidolonInfra, 'available' | 'python'>
 
   available(): boolean { return this.installed }
 
-  async python(argv: readonly [string, ...string[]], options: { onLine: (line: string) => void; signal: AbortSignal }): Promise<ProgramOutcome> {
+  async python(argv: readonly [string, ...string[]], options: Parameters<EidolonInfra['python']>[1]): Promise<ProgramOutcome> {
     const [, command = '', path = ''] = argv
     if (argv[0].endsWith('identity.py')) {
       options.onLine(JSON.stringify(this.identity))

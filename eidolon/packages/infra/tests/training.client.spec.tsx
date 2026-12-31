@@ -306,8 +306,8 @@ describe('Training page', () => {
     expect(container.textContent).toContain('If you ran an independent evaluation, see the Independent evaluation card for results.')
     renderTab(() => live(record), options)
     expect(prepareDraft).not.toHaveBeenCalled()
-    click('检查复测条件')
-    expect(prepareDraft.mock.calls[0]?.[0]).toContain('单独授权')
+    click('申请独立复测')
+    expect(prepareDraft.mock.calls[0]?.[0]).toContain('算力授权')
     click(zh.quoteReport)
     expect(prepareDraft.mock.calls[1]?.[1]).toMatchObject({ ...firstTarget, reportSummary: expect.stringContaining('8/89') })
     expect(prepareDraft.mock.calls[1]?.[1]).not.toHaveProperty('quote')
@@ -1336,7 +1336,7 @@ describe('Playground', () => {
       expect.objectContaining({ target: { itemId: first, version: 2, ownerId }, quote }))
     const [request] = prepareDraft.mock.calls[0]!
     expect(request).not.toMatch(/input_check|original-42/u)
-    expect(request).toContain(status === 'pending' ? '不要重新提交' : '审批')
+    expect(request).toContain(status === 'pending' ? '不要重新提交' : '算力授权')
   })
 
   it('shows the prerequisite as published and never borrows the new name when its source disappears', () => {

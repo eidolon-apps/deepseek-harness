@@ -6,6 +6,7 @@ import { defineTool, ToolContextUnavailableError, type ToolExecution } from '@de
 import type { EidolonWorkItem } from '../shared/training.ts'
 import { pinnedWork } from '../shared/research.ts'
 import { advise, adviceParameter, researchReview } from './advice.ts'
+import { computeDecision } from '../approval.ts'
 import { TrainingError } from './error.ts'
 import { findFactMessages } from './fact-locations.ts'
 import { requireFactReader, visiblePlan } from './fact-view.ts'
@@ -137,14 +138,14 @@ export function registerWorkTools(
   const recordFor = (exec: ToolExecution) => requireRecord(read(exec, folderOf(requireAgent(exec))))
   ctx.on('tools/pre-execute', async (exec, next) => {
     const decision = await next()
-    if (exec.name !== 'train_report' || decision.kind !== 'allow') return decision
+    if (exec.name !== 'train_report' || (decision.kind !== 'allow' && decision.kind !== 'ask')) return decision
     const { action, id, version, retryOf, run } = exec.arguments as { action: string; id: string; version: number; retryOf?: string; run?: string }
     if (action !== 'start' && action !== 'retry') return decision
     if (run !== undefined || (action === 'retry') !== !!retryOf) throw new TrainingError('Only a retry requires the exact prior run id.', 'BRIEF_INVALID')
     const record = recordFor(exec)
     const item = readyItem(record.work, id, version, retryOf)
     if (item.deliverable === 'standard') return decision
-    return { kind: 'ask', ...await reports.forApproval(record, item, exec, retryOf) }
+    return computeDecision(decision, await reports.forApproval(record, item, exec, retryOf))
   })
 
   ctx.tools.register(defineTool({
@@ -241,12 +242,12 @@ export function registerWorkTools(
 
   ctx.tools.register(defineTool({
     name: 'train_report',
-    description: 'Only start on a request to execute or produce the result. Stop before this call for preparation, planning or scope review. Start saves a standard locally or asks for one approval. Follow reconnects. Never retry an unknown outcome.',
+    description: 'Only start on a request to execute or produce the result. Stop before this call for preparation, planning or scope review. Start saves a standard locally or runs on Infra under the compute setting. Follow reconnects. Never retry an unknown outcome.',
     parameters: {
       id: { type: 'string', required: true },
       version: { type: 'integer', required: true, description: 'Item version returned by train_plan.' },
       run: { type: 'string', description: 'For follow or stop, pass the current run from read. Required after a retry to avoid acting on another attempt.' },
-      retryOf: { type: 'string', description: 'Required only for retry. Exact run of a stopped or failed experiment. Needs fresh approval and unchanged inputs.' },
+      retryOf: { type: 'string', description: 'Required only for retry. Exact run of a stopped or failed experiment. Requires unchanged inputs and a new authorization check.' },
       action: { type: 'string', required: true, enum: ['read', 'start', 'follow', 'stop', 'retry'], description: 'Start for requested delivery. Follow an existing call without resubmitting. Verify release after stop.' },
     },
     output: locatedOutput,

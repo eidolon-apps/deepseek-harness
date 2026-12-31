@@ -213,7 +213,7 @@ export function prepareBrief(record: TrainingRecord, args: BriefChange) {
     requireSourceConditions(record, brief)
   }
   const open = openPoints(brief)
-  if (draft.teacher) open.push('Review the teacher examples with train_review. Training requires a separate confirmation.')
+  if (draft.teacher) open.push('Review the teacher examples with train_review. Run authorization is checked separately.')
   const uncertain = unconfirmable(draft.standard, parts.test)
   const result: BriefWritten = {
     version: brief.version,
@@ -226,7 +226,7 @@ export function prepareBrief(record: TrainingRecord, args: BriefChange) {
     brief: describe(brief), open, ...uncertain.length === 0 ? {} : { too_few_rows_to_confirm: uncertain },
     note: open.length > 0
       ? 'Not ready to train yet.'
-      : `Ready. Only the user's confirmation on the card of train_run starts training${latest === undefined ? '' : '; confirmations of earlier versions no longer count'}.`,
+      : `Ready. Use train_run for requested training. The plugin checks compute authorization${latest === undefined ? '' : '. Earlier approvals do not carry over'}.`,
   }
   return { record, brief, result, copy, needsDecision }
 }

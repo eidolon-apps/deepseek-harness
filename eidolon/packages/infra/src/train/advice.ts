@@ -91,7 +91,7 @@ export function advise(request: Request, { plan, specialist }: State) {
       const scope = { item: position(work) }
       if (goal === 'retry' && current && work.experiment && work.selected && !work.missing.length
         && (work.status === 'failed' || work.status === 'stopped') && run === work.run && run && execute) {
-        return { ...hint('retry', 'Confirm inputs are unchanged. Request fresh approval with train_report retry and retryOf.'), ...scope }
+        return { ...hint('retry', 'Confirm inputs are unchanged. Use train_report retry with retryOf to check authorization again.'), ...scope }
       }
       if (goal === 'stop' && open.includes(work)) return { ...hint('stop', 'Use train_report stop with this run and verify release.'), ...scope }
       if (work.status === 'pending') return { ...hint('follow', 'Use train_report follow with this run. Never submit again.'), ...scope }
@@ -124,7 +124,7 @@ export function advise(request: Request, { plan, specialist }: State) {
     if (target.deliverable === 'experiment' ? goal === 'criteria' : expected[target.deliverable] !== goal) {
       return hint('review', 'This item was prepared for a different purpose. Confirm the requested scope.')
     }
-    return hint('request', 'Use train_report start for this exact selected version. A remote call requires a new approval.')
+    return hint('request', 'Use train_report start for this exact selected version. The plugin checks compute authorization before submission.')
   }
   if (goal === 'criteria') return hint('standard', 'Save the written standard in train_plan. Deliver only the criteria.')
   if (goal === 'prepare' && has.has('table') && has.has('table-audit') && !has.has('custom-method') && !has.has('program')) return hint('data', 'Use a train_plan data report for this table. Do not train.')

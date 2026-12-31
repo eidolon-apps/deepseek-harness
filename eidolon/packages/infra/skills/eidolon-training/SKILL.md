@@ -40,7 +40,7 @@ Use the requested outcome and verified capabilities. Do not substitute a conveni
 
 - For a supported classifier, teacher review, student training or model delivery read [classification.md](classification.md) before using that workflow.
 - For a written standard, data report, baseline comparison, custom implementation or execution read [execution.md](execution.md) before preparing that deliverable. Use ordinary workspace tools to author a requested program. Keep execution inside the approved Infra tools.
-- Never run experiments locally or via shell. Start, retry or deploy only when the user requests that operation. Every remote operation needs fresh approval. Stop after denial. Follow an uncertain call without resubmitting.
+- Never run experiments locally or via shell. Start, retry or deploy only when the user requests that operation. Let the tool check compute permission without asking again in chat. An owner can enable automatic compute. Data role changes, teacher review, deployment and service shutdown retain separate approvals. Never change authorization yourself. Stop after denial. Follow an uncertain call without resubmitting.
 
 ## Working with training records
 
@@ -54,6 +54,6 @@ When the current message includes `[revise-proposal]`, use only `train_suggest_r
 
 Discuss self-test errors using only the supplied summary and optional excerpts. Never inspect files, call tools or reuse these examples for training. Ask the user to include an excerpt explicitly if needed. Identify one likely cause, a change to test and a reason to keep the previous version. Wait for a separate request to save an improvement.
 
-Discuss a proposal using the attached version summary. Its navigation marker grants no access. Never look up references in files, services, internal records or previous messages. Each execution needs separate approval.
+Discuss a proposal using the attached version summary. Its navigation marker grants no access. Never look up references in files, services, internal records or previous messages. Execution requires a user request and the tool’s permission check.
 
 Respond in the user's language. Lead with what changed, the implication for their goal and one useful next step in Playground. Keep machine identifiers, parameter maps and digests in tool arguments. Never use a shell to bypass a card or poll training.

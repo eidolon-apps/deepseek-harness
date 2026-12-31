@@ -8,11 +8,10 @@ import { fileURLToPath } from 'node:url'
 import { z } from 'zod'
 import type { JobHandle, JobId, JobOutcome, JobRegistry } from '@deepseek-ai/dsh-jobs'
 import type { ToolExecution } from '@deepseek-ai/dsh-tools'
-import type { EidolonInfra } from '../service.ts'
 import { manifest, matchesOutputs } from './experiment.ts'
 import { approvalQuote, confirmationCard } from './approval.ts'
 import { TrainingError } from './error.ts'
-import { destination, destinationLabel, type Identity } from './identity.ts'
+import { checkGrant, computeGrant, destination, destinationLabel, type ComputeGrant, type ComputeInfra, type Identity } from './identity.ts'
 import { planView, readyItem, reportScores, type ReportOutcome, type ReportStart, type WorkItem, type WorkVersion } from './plan.ts'
 import { TrainingRecord, readLocalBytes, readLocalFile } from './record.ts'
 import { confirmedRelease, hasSubmission, stopOrder } from './release.ts'
@@ -129,7 +128,7 @@ function prepare(record: TrainingRecord, item: WorkItem, settings: Settings, acc
 
 /** Bind a report to its original record, DSH approval and site. A read never starts a call. */
 export class Reports {
-  private readonly cards = new Approvals<{ run: string; revision: number; orderHash: string; retryOf?: string }>()
+  private readonly cards = new Approvals<{ run: string; revision: number; orderHash: string; grant: ComputeGrant | undefined; retryOf?: string }>()
   private readonly active = new ManagedJobs<string>()
 
   /**
@@ -138,7 +137,7 @@ export class Reports {
    * @param settings - Host limits, compute and private order directory.
    */
   constructor(
-    private readonly infra: Pick<EidolonInfra, 'available' | 'python'>,
+    private readonly infra: ComputeInfra,
     private readonly jobs: Pick<JobRegistry, 'start'>,
     private readonly settings: Settings,
   ) {}
@@ -164,7 +163,7 @@ export class Reports {
    * @param item - a selected remote report version.
    * @param exec - one DSH approval and its cancellation signal.
    * @param retryOf - preceding released attempt, only for an explicit retry.
-   * @returns a bilingual description of every file sent and the allowed operation.
+   * @returns the confirmation card, or undefined for an automatically authorized operation.
    * @throws {TrainingError} before binding a card for protected inputs. Only the check is persisted.
    */
   async forApproval(record: TrainingRecord, item: WorkItem, exec: ToolExecution, retryOf?: string) {
@@ -179,7 +178,9 @@ export class Reports {
     }
     if (blocked) blockedInput(blocked, 'request')
     const { cpu, memory, seconds, orderHash } = submission
-    this.cards.bind(exec.token, { run, revision: record.revision, orderHash, ...retryOf && { retryOf } })
+    const grant = computeGrant(this.infra, account)
+    this.cards.bind(exec.token, { run, revision: record.revision, orderHash, grant, ...retryOf && { retryOf } })
+    if (grant) return
     const destination = destinationLabel(account)
     const details = `${item.title} (${item.id}) · ${String(cpu)} CPU · ${String(memory)} MiB`
     const files = item.files.map(file => JSON.stringify(file)).join(', ')
@@ -219,8 +220,9 @@ export class Reports {
     if (prepared.blocked) blockedInput(prepared.blocked, 'dispatch')
     const { order, submission } = prepared
     if (approved.orderHash !== submission.orderHash) stale()
+    checkGrant(this.infra, account, approved.grant)
     const authorization = authorize(record, exec, account, order)
-    const started = this.track(record, { ...submission, authorization }, follower, order)
+    const started = this.track(record, { ...submission, authorization }, follower, order, approved.grant)
     await started.published
     return started.job
   }
@@ -283,7 +285,7 @@ export class Reports {
     return start
   }
 
-  private track(record: TrainingRecord, submission: ReportStart, follower: Follower, order?: string) {
+  private track(record: TrainingRecord, submission: ReportStart, follower: Follower, order?: string, grant?: ComputeGrant) {
     const { run, id, version } = submission
     const command = order === undefined ? 'follow' : 'start'
     return this.active.start(this.jobs, {
@@ -294,25 +296,29 @@ export class Reports {
         this.recordOrder(record, submission, order)
         return record.commit().then(() => record.checkDispatch())
       } },
-      watch: (handle, signal) => this.watch(record, submission, command, handle, signal),
+      watch: (handle, signal) => this.watch(record, submission, command, handle, signal, grant),
       release: () => this.release(record, submission),
       uncertain: () => pending(submission),
     })
   }
 
-  private async watch(record: TrainingRecord, submission: ReportStart, command: 'start' | 'follow', handle: JobHandle, signal: AbortSignal): Promise<JobOutcome> {
+  private async watch(record: TrainingRecord, submission: ReportStart, command: 'start' | 'follow', handle: JobHandle, signal: AbortSignal, grant?: ComputeGrant): Promise<JobOutcome> {
     const { run, id, version, local } = submission
     let observed = -1
     let finished = false
     let submitted = false
     try {
       if (signal.aborted) return pending(submission)
+      if (grant?.signal.aborted) {
+        await this.end(record, submission, { status: 'failed' })
+        return { status: 'failed', detail: `${run} did not start because automatic compute authorization was revoked.` }
+      }
       const versioned = record.work.versions.find(entry => entry.start?.run === run)
       if (!versioned) mismatch()
       this.openOrder(record, versioned)
       const path = this.path(record, submission)
       const { exitCode } = await this.infra.python([LAUNCHER, command, path], {
-        signal,
+        signal, ...grant && { loginKey: grant.loginKey },
         onLine: line => {
           const stage = progress.safeParse(parse(line)).data?.stage
           if (!stage) return

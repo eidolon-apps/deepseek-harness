@@ -363,3 +363,5 @@ export type { BoardSnapshot, ExplorationPreview, ExplorationResult, LayoutInput,
 export type { Exploration } from './exploration.ts'
 
 export type { AssetList, AssetRequest, ReusableAsset } from './assets.ts'
+
+export type { InfraSettings, SettingsFailure, SettingsResult } from './settings.ts'

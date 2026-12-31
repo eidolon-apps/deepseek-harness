@@ -1,4 +1,4 @@
-/** Optional Training page for the existing right Sidebar. */
+/** Infra settings on the Plugins page and the optional training sidebar. */
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-api-remote-access/client'
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
@@ -35,6 +35,7 @@ import { TrainingTab, TrainingTitle, type TrainingInjected } from './TrainingTab
 import { en, NS, zh } from './locales.ts'
 import { stateAddress, TrainingFeed, HistoryReader, ReviewSamples } from './training-state.ts'
 import { TrainingResources } from './resource.ts'
+import { registerSettings } from './Settings.tsx'
 
 // Optional command service, also used by the built-in file picker.
 interface CommandRegistry {
@@ -61,13 +62,18 @@ export const inject = ['remote']
  */
 export async function apply(ctx: Context): Promise<() => Promise<void>> {
   const unmount = await ctx.remote.$mount(trainingRemote)
+  const settings = ctx.inject([
+    'remote', 'remote:eidolonSettings', 'remoteAccess', 'connection', 'resources', 'slots', 'locale',
+  ], scope => { registerSettings(scope, ID) })
   const watcher = ctx.inject([
     'remote', 'remote:eidolonTraining', 'remote:pluginInventory', 'remoteAccess', 'connection',
   ], followTraining)
   const dispose = async () => {
-    try { await watcher.dispose() } finally { await unmount() }
+    try { await watcher.dispose() } finally {
+      try { await settings.dispose() } finally { await unmount() }
+    }
   }
-  try { await watcher } catch (error) { await dispose(); throw error }
+  try { await Promise.all([watcher, settings]) } catch (error) { await dispose(); throw error }
   return dispose
 }
 

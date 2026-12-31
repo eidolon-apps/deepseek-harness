@@ -1,4 +1,4 @@
-/** One approval, one private student operation and a separately published receipt. */
+/** One authorization per private student operation and a separately published receipt. */
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -7,10 +7,11 @@ import { isDeepStrictEqual } from 'node:util'
 import type { Context } from '@deepseek-ai/cordis'
 import { defineTool, type PreToolDecision, type ToolExecution } from '@deepseek-ai/dsh-tools'
 import { z } from 'zod'
-import type { EidolonInfra } from '../service.ts'
+import { computeDecision } from '../approval.ts'
 import { approvalQuote, confirmationCard } from './approval.ts'
 import { TrainingError } from './error.ts'
-import { destination, destinationLabel, type Identity } from './identity.ts'
+import { Approvals } from './execution.ts'
+import { checkGrant, computeGrant, destination, destinationLabel, type ComputeGrant, type ComputeInfra as Infra, type Identity } from './identity.ts'
 import { canStart, isTrialInput, MAX_TRIAL_INPUTS, modelPage } from '../shared/learning.ts'
 import { deliverySchema, type Delivery } from './learning.ts'
 import type { ArtifactLocations } from './artifacts.ts'
@@ -39,7 +40,6 @@ const receipt = z.object({
 })
 type Receipt = z.infer<typeof receipt>
 const beforeLaunch = receipt.pick({ request: true, name: true, weights: true }).extend({ state: z.enum(['submitting', 'cancelled']) })
-type Infra = Pick<EidolonInfra, 'available' | 'python'>
 type Settings = Pick<RunSettings, 'home' | 'maxViewBytes'>
 
 function qualified(record: TrainingRecord, run: Run) {
@@ -173,8 +173,9 @@ async function scope(ctx: Context, infra: Infra, settings: Settings, receiver: T
 
 type Scope = Awaited<ReturnType<typeof scope>>
 
-async function execute(infra: Infra, checked: Scope, signal: AbortSignal) {
+async function execute(infra: Infra, checked: Scope, signal: AbortSignal, grant: ComputeGrant | undefined) {
   const { check, save, intent, stdin, path, classes } = checked
+  checkGrant(infra, stdin.identity, grant)
   await save(intent)
   const fresh = intent.action === 'deploy' || intent.action === 'trial'
   const launch = async (input: typeof stdin, lifetime: AbortSignal) => {
@@ -182,6 +183,7 @@ async function execute(infra: Infra, checked: Scope, signal: AbortSignal) {
     let phase: 'submitting' | 'cancelled' | undefined
     const result = await infra.python([script, path, plugin], {
       signal: lifetime, stdin: JSON.stringify(input),
+      ...grant && input.action !== 'stop' && { loginKey: grant.loginKey },
       onLine(line) {
         let value: unknown
         try { value = JSON.parse(line) } catch (_diagnostic) { return } // CLI diagnostics carry no evidence.
@@ -200,7 +202,10 @@ async function execute(infra: Infra, checked: Scope, signal: AbortSignal) {
   const cancelled = async () => {
     await save({ ...intent, state: 'cancelled' })
   }
-  try { check() } catch (cause) {
+  try {
+    check()
+    checkGrant(infra, stdin.identity, grant)
+  } catch (cause) {
     if (fresh) await cancelled()
     throw cause
   }
@@ -233,7 +238,7 @@ async function execute(infra: Infra, checked: Scope, signal: AbortSignal) {
   }
 }
 
-/** Register separate native approvals for every workspace-private operation.
+/** Deployment and stop always require confirmation. Automatic compute can cover trials and invocations.
  * @param ctx - the plugin lifetime.
  * @param service - the same Infra credentials and order store as training.
  * @param locations - latest user selections for cross-session trials.
@@ -241,29 +246,32 @@ async function execute(infra: Infra, checked: Scope, signal: AbortSignal) {
  */
 export function registerDelivery(ctx: Context, service: { infra: Infra; settings: Settings }, read: (exec: ToolExecution) => TrainingRecord | undefined,
   locations?: () => Pick<ArtifactLocations, 'references'> | undefined): void {
-  const cards = new WeakMap<ToolExecution['token'], string>()
+  const cards = new Approvals<{ key: string; grant: ComputeGrant | undefined }>()
   const trialTurns = new WeakMap<import('@deepseek-ai/dsh-session').Session, import('@deepseek-ai/dsh-session').SessionSeq>()
   const prepare = (exec: ToolExecution) => scope(ctx, service.infra, service.settings, read(exec), exec, locations?.())
   ctx.on('tools/pre-execute', async (exec, next): Promise<PreToolDecision> => {
     const prior = await next()
     const session = exec.agent?.session
+    const action = exec.name === 'train_deliver' ? argumentsSchema.safeParse(exec.arguments).data?.action : undefined
     if (session && (trialTurns.has(session) || exec.name === 'train_deliver')) {
       const turn = ctx.get('agents')?.turnBoundaryOf(session).openTurnStartSeq
       if (turn == null || turn !== trialTurns.get(session)) trialTurns.delete(session)
       if (trialTurns.has(session) && exec.name !== 'train_deliver') {
         return { kind: 'deny', reason: 'Report the selected model trial outcome and stop. Do not inspect files, storage or other conversations.' }
       }
-      if (turn != null && exec.name === 'train_deliver' && argumentsSchema.safeParse(exec.arguments).data?.action === 'trial'
+      if (turn != null && action === 'trial'
         && humanRequest(exec)?.text.includes('[eidolon-asset:')) trialTurns.set(session, turn)
     }
-    if (prior.kind !== 'allow' || exec.name !== 'train_deliver') return prior
-    const { key, card } = await prepare(exec)
-    cards.set(exec.token, key)
-    return { kind: 'ask', ...card }
+    const compute = action === 'trial' || action === 'invoke'
+    if (exec.name !== 'train_deliver' || (prior.kind !== 'allow' && !(compute && prior.kind === 'ask'))) return prior
+    const { key, card, stdin } = await prepare(exec)
+    const grant = compute ? computeGrant(service.infra, stdin.identity) : undefined
+    cards.bind(exec.token, { key, grant })
+    return computeDecision(prior, grant ? undefined : card)
   })
   ctx.tools.register(defineTool({
     name: 'train_deliver',
-    description: 'Explicit requests only. Try one accepted bundled text classifier or independently passed student temporarily (trial), deploy and test a private workspace function (deploy), call the existing function (invoke), or stop it (stop). Each operation needs separate approval. For trial only, a single model attached in this user message selects that exact source run. Use its run id, even when the current chat has no training runs. Other actions require the original conversation. No public endpoint. Never retry automatically.',
+    description: 'Explicit requests only. Try one accepted bundled text classifier or independently passed student temporarily (trial), deploy and test a private workspace function (deploy), call the existing function (invoke), or stop it (stop). Trial and invoke follow the compute setting. Deploy and stop always require confirmation. For trial only, a single model attached in this user message selects that exact source run. Use its run id, even when the current chat has no training runs. Other actions require the original conversation. No public endpoint. Never retry automatically.',
     parameters: {
       run: { type: 'string', required: true, description: 'Exact run, e.g. run-1.' },
       action: { type: 'string', required: true, enum: ['trial', 'deploy', 'invoke', 'stop'] },
@@ -272,12 +280,10 @@ export function registerDelivery(ctx: Context, service: { infra: Infra; settings
     output: locatedOutput,
     presentCall: args => ({ card: 'generic', kind: 'execute', title: actions[args.action].en }),
     execute: async (_args, exec) => {
-      const approved = cards.get(exec.token)
-      cards.delete(exec.token)
-      if (!approved) throw mismatch()
+      const approved = cards.take(exec.token)
       const checked = await prepare(exec)
-      if (approved !== checked.key) throw mismatch()
-      const result = await execute(service.infra, checked, exec.signal)
+      if (approved.key !== checked.key) throw mismatch()
+      const result = await execute(service.infra, checked, exec.signal, approved.grant)
       if (checked.selection) return json({ ...result, source: 'selected model', version: checked.selection.model.version })
       const web = ctx.get('webServer')
       const page = result.state === 'ready' && web?.port !== undefined

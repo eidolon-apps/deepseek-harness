@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Eidolon Infra",
-    "description": "在对话里使用 Eidolon Infra 的算力训练和运行模型。",
+    "description": "管理云端账号、SDK 地址和算力授权，使用 eidolon 命令或对话工具运行 CPU 和 GPU 实验。",
     "detail": "docs/DETAIL.zh.md"
   }
 }

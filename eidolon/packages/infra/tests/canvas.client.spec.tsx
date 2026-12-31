@@ -1582,13 +1582,16 @@ it('keeps the ordinary chat link for citations, uncertain calls and receipts wit
   expect(reveal).toHaveBeenLastCalledWith(use, 'delivery', expect.any(AbortSignal))
 })
 
-it('keeps private model actions in plain language with the selected run, separate approval and workspace impact', () => {
+it('uses compute permission for trials and calls and separate approval for publication and shutdown', () => {
   for (const language of [zh, en]) {
     for (const prompt of [language.trialPrompt, language.deployPrompt, language.invokePrompt, language.stopPrompt]) {
       expect(prompt).not.toMatch(/train_deliver|JSON/u)
       expect(prompt).not.toContain('{version}')
       expect(prompt).toContain('{run}')
-      expect(prompt).toMatch(/单独确认|separate approval/u)
+      if (prompt === language.trialPrompt || prompt === language.invokePrompt) {
+        expect(prompt).toMatch(/算力授权|compute permission/u)
+        expect(prompt).not.toMatch(/单独确认|separate approval/u)
+      } else expect(prompt).toMatch(/单独确认|separate approval/u)
       if (prompt !== language.stopPrompt) {
         expect(prompt).toMatch(/仅作.*输入数据|input data/u)
         expect(prompt).toContain('{missingInput}')
@@ -1814,7 +1817,7 @@ it('names the version to check before it has independent results', () => {
   render()
   click(container.querySelector('article')!, zh.reviewResults)
   expect(container.textContent).not.toContain('试用或发布模型')
-  click(container, '检查复测条件')
+  click(container, '申请独立复测')
   expect(draft).toHaveBeenLastCalledWith(expect.stringContaining('run-1'), expect.objectContaining(target))
 })
 
@@ -1838,7 +1841,7 @@ it('offers review and training on separate turns from a saved revision and hides
   }
   render()
   click(container, zh.requestTraining)
-  expect(draft).toHaveBeenLastCalledWith(expect.stringContaining('训练确认卡'), expect.objectContaining({ target: brief.target }))
+  expect(draft).toHaveBeenLastCalledWith(expect.stringContaining('算力授权'), expect.objectContaining({ target: brief.target }))
   publication.snapshot = address => address.includes('/commit/') ? untrained : { ...untrained, selected }
   render()
   expect(container.textContent).not.toContain(zh.requestTraining)

@@ -13,10 +13,10 @@ it('packs everything the installed plugin reads', () => {
   expect(paths).toEqual(expect.arrayContaining([
     'cordis.patch.yml', 'icon.svg', 'lib/index.js', 'lib/train/index.js', 'lib/train/work-tools.js', 'lib/client.js',
     'lib/train/playgrounds/board-remote.js', 'lib/train/playgrounds/board.js', 'lib/train/playgrounds/watch.js',
-    'lib/shared/board.d.ts', 'lib/shared/exploration.d.ts', 'lib/shared/artifacts.d.ts',
+    'lib/shared/board.d.ts', 'lib/settings.js', 'lib/shared/settings.d.ts', 'lib/shared/exploration.d.ts', 'lib/shared/artifacts.d.ts',
     'lib/types/client/index.d.ts', 'lib/shared/training.d.ts', 'lib/typert.host.js', 'lib/typert.host.d.ts',
     'lib/typert.remote-client.js', 'lib/typert.remote-client.d.ts', 'lib/typert.remote-client.d.ts.map',
-    'locale/en.json', 'locale/zh.json', 'python/requirements.lock', 'skills/eidolon-infra/SKILL.md',
+    'locale/en.json', 'locale/zh.json', 'locale/playgrounds/zh.json', 'locale/train/zh.json', 'python/requirements.lock', 'skills/eidolon-infra/SKILL.md',
     'skills/eidolon-training/SKILL.md', 'skills/eidolon-training/classification.md', 'skills/eidolon-training/execution.md', 'train/launch.py', 'train/job.py', 'train/identity.py', 'train/report.py', 'train/experiment.py',
     ...['label.py', 'llm.py', 'verification.py'].map(file => `skills/eidolon-training/teacher/${file}`),
     ...['train.py', 'predict.py', 'learner.py', 'requirements.txt', 'stage.py'].map(file => `skills/eidolon-training/student/${file}`),
@@ -30,12 +30,13 @@ it('publishes strict, cancellable record and training methods without client dir
   const methods = [trainingRemote.methods['eidolonTraining/selfTestErrors'], trainingRemote.methods['eidolonTraining/snapshot']]
   const names = ['assets', 'followTraining', 'history', 'reviewExamples', 'selfTestErrors', 'snapshot']
   const board = ['artifacts', 'board', 'followBoard', 'preview', 'saveLayout', 'saveProposal']
-  const paths = [...board.map(name => `eidolonBoard/${name}`), ...names.map(name => `eidolonTraining/${name}`)]
+  const settings = ['probe', 'setAutoCompute', 'switchSite', 'watch']
+  const paths = [...settings.map(name => `eidolonSettings/${name}`), ...board.map(name => `eidolonBoard/${name}`), ...names.map(name => `eidolonTraining/${name}`)].sort()
   expect(Object.keys(trainingRemote.methods).sort()).toEqual(paths)
   expect(TYPERT).toMatchObject({
     package: trainingRemote.package,
     face: 'host',
-    invocations: paths.map(path => ({ id: `${trainingRemote.package}#${path}`, cancellation: { parameter: 'signal' }, parameters: [{ codec: { mode: 'strict' } }] })),
+    invocations: paths.map(path => ({ id: `${trainingRemote.package}#${path}`, cancellation: { parameter: 'signal' }, parameters: path === 'eidolonSettings/watch' ? [] : [{ codec: { mode: 'strict' } }] })),
   })
   const session = { sessionId: 'demo' }
   const review = trainingRemote.methods['eidolonTraining/reviewExamples'].input({ strict: true }).create()

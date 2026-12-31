@@ -59,15 +59,18 @@ let current: () => TrainingRecord
 async function host(maxReportBytes = 4096) {
   const jobs = new Jobs()
   const commands: string[] = []
+  const launchKeys: (string | undefined)[] = []
+  const autoCompute = vi.fn<() => AbortSignal | undefined>()
   const control = {
     beforeReceipt: Promise.resolve(), identity: { ...account }, hold: false, lost: false, stopFails: false, mismatch: '', unreadable: false, available: true,
   }
-  const python: EidolonInfra['python'] = async ([program, action, path], { signal, onLine }) => {
+  const python: EidolonInfra['python'] = async ([program, action, path], { signal, onLine, loginKey }) => {
     if (program.endsWith('identity.py')) {
       onLine(JSON.stringify(control.identity))
       return { exitCode: 0, stderr: '' }
     }
     commands.push(action!)
+    launchKeys.push(loginKey)
     const file = (suffix: string) => path!.replace(/\.json$/u, suffix)
     const order = JSON.parse(readFileSync(path!, 'utf8'))
     const emit = (stage: string) => onLine(JSON.stringify({ stage, line: 'private-log' }))
@@ -114,7 +117,7 @@ async function host(maxReportBytes = 4096) {
     home: join(root, 'private-orders'), maxReportBytes, maxViewBytes: 64 * 1024, reportSeconds: 300, cpuCores: 1, cpuMemoryMiB: 1024,
     maxExperimentGpus: 1, gpuCores: 2, gpuMemoryMiB: 4096,
   }
-  const reports = new Reports({ python, available: () => control.available }, jobs, settings)
+  const reports = new Reports({ python, available: () => control.available, autoCompute }, jobs, settings)
   const logs: SessionEventMap['tool/result'][] = []
   const { registry, workspaceId, store } = await playgroundHost(ctx, root)
   const sessionId = brandString<SessionId>('test')
@@ -155,7 +158,7 @@ async function host(maxReportBytes = 4096) {
   current = record
   const item = (id: string, version = 1) => reports.summary(record())!.items.find(value => value.id === id && value.version === version)
   const orderPath = () => join(settings.home, record().id, item('policy')!.run + '.json')
-  return { store, sessionId, registry, agent, session, ask, control, commands, jobs, logs, plan, nextStep, report, record, item, orderPath }
+  return { store, sessionId, registry, agent, session, ask, control, commands, jobs, logs, plan, nextStep, report, record, item, orderPath, autoCompute, launchKeys }
 }
 
 const experiment = {
@@ -184,6 +187,84 @@ it('reviews an unknown task, exact scope and missing evidence without writes, ap
   expect(await review({ ...scope, version: 2 })).toMatchObject({ route: 'review', target: { missing: ['reference set'] } })
   expect(await review({ ...scope, version: 3 })).toMatchObject({ route: 'resolve' })
   expect(store.get(sessionId)?.revision).toBe(2)
+  expect(ask).not.toHaveBeenCalled()
+  expect(commands).toEqual([])
+})
+
+it.each(['report', 'experiment'])('authorizes a %s without prompting, keeps the original login private and asks again after revocation', async kind => {
+  const { plan, report, commands, ask, jobs, logs, orderPath, autoCompute, control, launchKeys } = await host()
+  const loginKey = 'ac'.repeat(32)
+  Object.assign(control.identity, { loginKey })
+  const authorization = new AbortController()
+  autoCompute.mockReturnValue(authorization.signal)
+  inputs()
+  const selected = kind === 'experiment' ? experiment : measured
+  await plan({ ...data, items: [selected, review] })
+  expect((await report()).error).toBeUndefined()
+  expect(await jobs.outcomes[0]).toMatchObject({ status: 'completed' })
+  expect(ask).not.toHaveBeenCalled()
+  expect(launchKeys).toEqual([loginKey])
+  expect(JSON.stringify([logs, readFileSync(orderPath(), 'utf8')])).not.toContain(loginKey)
+  authorization.abort()
+  ask.mockResolvedValueOnce('rejected')
+  expect((await report({ ...start, id: 'handoff' })).error?.info?.code).toBe('APPROVAL_REJECTED')
+  expect(ask).toHaveBeenCalledOnce()
+  expect(commands).toEqual(['start'])
+})
+
+it('keeps a failed experiment for an explicit retry and checks the current permission for each attempt', async () => {
+  const { item, plan, report, commands, ask, jobs, autoCompute, control } = await host()
+  inputs()
+  Object.assign(control.identity, { loginKey: 'ab'.repeat(32) })
+  const grant = new AbortController()
+  autoCompute.mockReturnValue(grant.signal)
+  control.mismatch = 'partial'
+  await plan(custom)
+  await report()
+  expect(await jobs.outcomes[0]).toMatchObject({ status: 'failed' })
+  expect(commands).toEqual(['start'])
+  expect(ask).not.toHaveBeenCalled()
+  const retry = { ...start, action: 'retry', retryOf: item('policy')?.run }
+  grant.abort()
+  ask.mockResolvedValueOnce('rejected')
+  expect((await report(retry)).error?.info?.code).toBe('APPROVAL_REJECTED')
+  expect(commands).toEqual(['start'])
+  autoCompute.mockReturnValue(new AbortController().signal)
+  control.mismatch = ''
+  expect((await report(retry)).error).toBeUndefined()
+  expect(await jobs.outcomes[1]).toMatchObject({ status: 'completed' })
+  expect(item('policy')).toMatchObject({ status: 'done', attempts: [{ run: retry.retryOf, status: 'failed' }] })
+  expect(ask).toHaveBeenCalledOnce()
+  expect(commands).toEqual(['start', 'start'])
+})
+
+it('refuses a new experiment when the automatic grant is replaced during preparation', async () => {
+  const { plan, report, commands, ask, autoCompute, control } = await host()
+  Object.assign(control.identity, { loginKey: 'ab'.repeat(32) })
+  autoCompute.mockImplementation(() => new AbortController().signal)
+  inputs()
+  await plan(custom)
+  expect((await report()).error?.info?.code).toBe('BRIEF_OUTDATED')
+  expect(ask).not.toHaveBeenCalled()
+  expect(commands).toEqual([])
+})
+
+it('closes a queued experiment without submitting if authorization ends while saving the order', async () => {
+  const { plan, report, commands, store, ask, jobs, autoCompute, control, item } = await host()
+  Object.assign(control.identity, { loginKey: 'ab'.repeat(32) })
+  const grant = new AbortController()
+  autoCompute.mockReturnValue(grant.signal)
+  inputs()
+  await plan(custom)
+  const publish = store.publish.bind(store)
+  vi.spyOn(store, 'publish').mockImplementationOnce(async request => {
+    const result = await publish(request)
+    grant.abort()
+    return result
+  })
+  expect((await report()).error).toBeUndefined()
+  expect(await jobs.outcomes[0]).toMatchObject({ status: 'failed', detail: expect.stringContaining('revoked') })
+  expect(item('policy')?.status).toBe('failed')
   expect(ask).not.toHaveBeenCalled()
   expect(commands).toEqual([])
 })

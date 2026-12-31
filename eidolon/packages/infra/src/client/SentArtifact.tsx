@@ -22,6 +22,15 @@ import css from './Chat.module.css'
 /** Sent references share the same renderer, independent of the input codec. */
 export const SENT = 'eidolon-reference'
 
+// Existing messages keep the picker text they were sent with.
+const pickerPrefixes = [
+  ...[zh, en].flatMap(copy => [copy.reuseEvidence, copy.modelContext]),
+  '我选了其他对话里的模型。请核对记录，只有在我明确要求试用并确认后才调用。',
+  'I selected a model from another chat. Verify the record and only run it after I explicitly request and confirm a trial.',
+  '来自其他会话的只读材料。使用前核对文件或模型记录，操作需要单独授权。',
+  'Read-only material from another session. Verify the file or model record before use. Operations require separate approval.',
+].map(line => line + '\n')
+
 declare module '@deepseek-ai/dsh-client-ui-conversation/client' {
   interface UserTextDataMap {
     [SENT]: { citation: ArtifactCitation | null } & (
@@ -105,7 +114,7 @@ export const referenceRule: UserTextRule<typeof SENT> = {
     }
     if (asset && (!proposal || proposal.start < from || asset.start < proposal.start)
         && (!artifact || artifact.start < from || asset.start < artifact.start)) {
-      const prefix = [zh, en].flatMap(copy => [copy.reuseEvidence, copy.modelContext]).map(line => line + '\n').find(value =>
+      const prefix = pickerPrefixes.find(value =>
         asset.start - value.length >= from && text.endsWith(value, asset.start)
           && (asset.start === value.length || text[asset.start - value.length - 1] === '\n'))
       return { id: SENT, start: asset.start - (prefix?.length ?? 0), end: asset.end, data: { assetId: asset.id, citation } }
@@ -217,7 +226,7 @@ function SentAsset({ t, sessionId, useResource, assetId, citation, openEvidence,
     row.id === assetId && row.citation.messageSeq === citation.messageSeq && row.citation.messageId === citation.messageId
     && row.citation.turnSeq === citation.turnSeq && row.asset && raw.endsWith('\n' + assetBody(row.asset)))
   if (!entry || !entry.asset) {
-    const fromPicker = [zh, en].some(copy => raw.startsWith(copy.reuseEvidence + '\n') || raw.startsWith(copy.modelContext + '\n'))
+    const fromPicker = pickerPrefixes.some(prefix => raw.startsWith(prefix))
     if (!fromPicker) return <span>{raw}</span>
     return <Tag tone="neutral">{t(status === 'loading' ? 'loading' : 'reuseUnavailable')}</Tag>
   }

@@ -1,6 +1,7 @@
 /** The card that starts training: what will run, on what, and for how long at most. */
 
 import type { Context } from '@deepseek-ai/cordis'
+import { computeDecision } from '../approval.ts'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { PreToolDecision } from '@deepseek-ai/dsh-tools'
 import { z } from 'zod'
@@ -71,7 +72,7 @@ export function approvalText({ draft, facts }: Brief, identity: Identity): { en:
 }
 
 /**
- * Ask before every {@link RUN_TOOL} call that can start training. Without anyone to answer, DSH refuses the call.
+ * Ask before starting training unless the destination already has automatic compute authorization.
  * @param ctx - the plugin's Context, which owns the listener.
  * @param runs - checks whether the version can be trained.
  * @param folderOf - an agent's working directory.
@@ -79,12 +80,12 @@ export function approvalText({ draft, facts }: Brief, identity: Identity): { en:
 export function registerApproval(ctx: Context, runs: Runs, folderOf: (agent: Agent) => string): void {
   ctx.on('tools/pre-execute', async (exec, next): Promise<PreToolDecision> => {
     const decision = await next()
-    if (exec.name !== RUN_TOOL || decision.kind !== 'allow' || exec.agent === undefined) return decision
+    if (exec.name !== RUN_TOOL || (decision.kind !== 'allow' && decision.kind !== 'ask') || exec.agent === undefined) return decision
     const { version } = exec.arguments as { readonly version?: unknown }
     const folder = folderOf(exec.agent)
     const record = toolRecord(ctx, exec, folder)
     if (record === undefined) throw new TrainingError('write the brief before starting training', 'BRIEF_NOT_READY')
-    const { brief, identity } = await runs.forApproval(record, Number(version), exec)
-    return { kind: 'ask', ...confirmationCard(record, approvalText(brief, identity)) }
+    const { brief, identity, automatic } = await runs.forApproval(record, Number(version), exec)
+    return computeDecision(decision, automatic ? undefined : confirmationCard(record, approvalText(brief, identity)))
   })
 }

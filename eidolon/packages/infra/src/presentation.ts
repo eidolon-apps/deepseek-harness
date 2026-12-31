@@ -80,7 +80,7 @@ export function present(view: InfraState, text: Text): ConnectorAccountDisplay {
     case 'connected':
       return {
         phase: 'connected', status: text('status.connected'), badge: text('badge.connected'),
-        buttons: [{
+        buttons: [{ label: text('action.reconnect'), command: SIGN_IN }, {
           label: text('action.signOut'), command: { kind: 'start', operation: 'sign-out' },
           confirm: { title: text('signOut.title'), body: text('signOut.body'), label: text('action.signOut') },
         }],

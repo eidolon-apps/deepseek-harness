@@ -7,10 +7,41 @@ import { TrainingError } from './error.ts'
 
 const IDENTITY = fileURLToPath(new URL('../../train/identity.py', import.meta.url))
 const label = z.string().max(256).regex(/^[^\p{Cc}\p{Cf}]*$/u)
-const identity = z.strictObject({ site: label.min(1), workspace: label.min(1), user: label, environment: label })
+const identity = z.strictObject({
+  site: label.min(1), workspace: label.min(1), user: label, environment: label,
+  loginKey: z.string().regex(/^[a-f0-9]{64}$/u).optional(),
+})
 
-/** Destination recorded only on the confirmation card and the Host's private order. */
+/** The transient login key never enters a confirmation, order, receipt or model message. */
 export type Identity = z.infer<typeof identity>
+
+/** A launcher without account-scoped automatic authorization requires confirmation. */
+export type ComputeInfra = Pick<EidolonInfra, 'available' | 'python' | 'autoCompute'>
+
+/** Host-only authorization for one signed-in account. Revocation blocks new launches and leaves running jobs alone. */
+export interface ComputeGrant {
+  readonly signal: AbortSignal
+  readonly loginKey: string
+}
+
+/** @param infra - account service. @param account - authenticated destination.
+ * @returns the active grant or undefined when the caller must request confirmation.
+ */
+export function computeGrant(infra: ComputeInfra, account: Identity): ComputeGrant | undefined {
+  if (!account.loginKey) return
+  const signal = infra.autoCompute?.(account)
+  if (signal && !signal.aborted) return { signal, loginKey: account.loginKey }
+}
+
+/** @param infra - account service. @param account - rechecked destination.
+ * @param grant - automatic authorization captured at preparation, absent for a confirmed operation.
+ * @throws when the original grant or sign-in no longer applies.
+ */
+export function checkGrant(infra: ComputeInfra, account: Identity, grant: ComputeGrant | undefined): void {
+  if (grant && (account.loginKey !== grant.loginKey || infra.autoCompute?.(account) !== grant.signal || grant.signal.aborted)) {
+    throw new TrainingError('Automatic compute authorization changed. No call was submitted. Review the current settings before continuing.', 'BRIEF_OUTDATED')
+  }
+}
 
 /**
  * @param infra - the same managed CLI that will run the launcher.
@@ -27,7 +58,12 @@ export async function destination(infra: Pick<EidolonInfra, 'available' | 'pytho
     const { exitCode } = await infra.python([IDENTITY], { signal, onLine: line => { lines.push(line) } })
     signal.throwIfAborted()
     unreachable = exitCode === 4
-    if (exitCode === 0 && lines.length === 1) return identity.parse(JSON.parse(lines[0]!))
+    if (exitCode === 0 && lines.length === 1) {
+      const { loginKey, ...account } = identity.parse(JSON.parse(lines[0]!))
+      // Existing order digests and the Python launcher compare the four destination fields.
+      if (loginKey) Object.defineProperty(account, 'loginKey', { value: loginKey })
+      return account
+    }
   } catch (cause) {
     signal.throwIfAborted()
     throw new TrainingError(message, 'INFRA_FAILED', { cause })

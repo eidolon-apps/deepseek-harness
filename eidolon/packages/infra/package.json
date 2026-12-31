@@ -35,12 +35,16 @@
       "default": "./lib/typert.remote-client.js"
     },
     "./locale/*.json": "./locale/*.json",
+    "./playgrounds/locale/*.json": "./locale/playgrounds/*.json",
+    "./train/locale/*.json": "./locale/train/*.json",
     "./package.json": "./package.json",
     "./cordis.patch.yml": "./cordis.patch.yml"
   },
   "files": [
     "icon.svg",
     "locale/*.json",
+    "locale/playgrounds/*.json",
+    "locale/train/*.json",
     "docs",
     "lib/*.js",
     "lib/client-notices.txt",
@@ -75,6 +79,7 @@
         "@deepseek-ai/dsh-client-locale",
         "@deepseek-ai/dsh-client-resources",
         "@deepseek-ai/dsh-client-ui-input-trigger",
+        "@deepseek-ai/dsh-client-ui-plugin-manager",
         "@deepseek-ai/dsh-client-ui-renderer",
         "@deepseek-ai/dsh-client-ui-session",
         "@deepseek-ai/dsh-client-ui-sidebar-right"
@@ -135,6 +140,7 @@
     "@deepseek-ai/dsh-client-ui-connector-account": "0.4.0-alpha.1",
     "@deepseek-ai/dsh-client-ui-conversation": "0.4.0-alpha.1",
     "@deepseek-ai/dsh-client-ui-input-trigger": "0.4.0-alpha.1",
+    "@deepseek-ai/dsh-client-ui-plugin-manager": "0.4.0-alpha.1",
     "@deepseek-ai/dsh-client-ui-primitives": "0.4.0-alpha.1",
     "@deepseek-ai/dsh-client-ui-renderer": "0.4.0-alpha.1",
     "@deepseek-ai/dsh-client-ui-session": "0.4.0-alpha.1",

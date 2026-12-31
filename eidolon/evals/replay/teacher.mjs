@@ -72,7 +72,7 @@ export function teacherReview(cwd, sessionId, teacher) {
       assert.deepEqual(denied, { ...batch, decision: 'reject' })
       assert.deepEqual(allowed, { ...batch, decision: 'accept' })
       assert.match(reject, /Do not request training/u)
-      assert.match(accept, /separate training card/u)
+      assert.match(accept, /plugin checks compute authorization/u)
       for (const text of [accept, reject]) {
         assert.match(text, /sampledDisagreements out of sampleSize/u)
         assert.match(text, /Never claim human review/u)

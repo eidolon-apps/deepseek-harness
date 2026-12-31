@@ -80,7 +80,7 @@ export function registerTools(ctx: Context, runs: Runs, folderOf: (agent: Agent)
   const briefs = new Approvals<ReturnType<typeof prepareBrief>>()
   const briefTool = defineTool({
     name: 'train_brief',
-    description: 'Save a training brief. For inspection or proposals alone use train_inspect or train_plan. New row assignments require a user decision and fix training, self-test and acceptance roles in this Session. After refusal, stop and wait for a new request. Training requires separate approval. Supply goal, data, input, answer, main and limits initially, then only changes to the latest version or based_on. Returns the version, changes, counts, outstanding requirements and limits with too few acceptance rows.',
+    description: 'Save a training brief. For inspection or proposals alone use train_inspect or train_plan. New row assignments require a user decision and fix training, self-test and acceptance roles in this Session. After refusal, stop and wait for a new request. Run authorization is checked separately. Supply goal, data, input, answer, main and limits initially, then only changes to the latest version or based_on. Returns the version, changes, counts, outstanding requirements and limits with too few acceptance rows.',
     parameters: {
       goal: { type: 'string', description: 'What the user wants, in their own words.' },
       teacher: teacherParameter,
@@ -115,7 +115,7 @@ export function registerTools(ctx: Context, runs: Runs, folderOf: (agent: Agent)
           params: { type: 'json', description: 'Map of training parameters. Numbers, strings and booleans set keys. Set a key to null to remove it. Omitted keys carry over from the selected version.' },
         },
       },
-      minutes: { type: 'integer', description: 'Most minutes one confirmation may use, training and acceptance together.' },
+      minutes: { type: 'integer', description: 'Maximum minutes per run, training and acceptance together.' },
       chosen_by_agent: {
         type: 'array', items: { type: 'string', enum: MARKABLE },
         description: 'Top-level names only for values you chose. Use ["method"] for any proposed method parameters or summary, never dotted names. `limits` marks every limit of the call.',
@@ -171,14 +171,15 @@ export function registerTools(ctx: Context, runs: Runs, folderOf: (agent: Agent)
 
   ctx.tools.register(defineTool({
     name: RUN_TOOL,
-    description: 'Ask the user to confirm training the newest version of the brief on Eidolon Infra, and submit it when they confirm. The card shows the connected site and workspace, method, hardware and time limit. One confirmation covers one training and its acceptance. You are told when the run ends. After a refusal, do not start training another way. Show the card again only when asked.',
-    parameters: { version: { type: 'integer', required: true, description: 'The newest version, which the user is asked to confirm.' } },
+    description: 'Train the newest brief on Eidolon Infra only when requested. The plugin asks for confirmation unless automatic compute is enabled for this account. One run includes training and acceptance. Wait for the completion notice. After a refusal, stop until asked again.',
+    parameters: { version: { type: 'integer', required: true, description: 'The newest brief version.' } },
     output: locatedOutput,
     presentCall: args => ({ card: 'generic', kind: 'execute', title: `Train version ${String(args.version)} on Eidolon Infra` }),
     execute: async (args, exec) => {
-      const { record, ...started } = await runs.startApproved(() => read(exec), args.version, follower(exec), exec)
+      const { record, automatic, ...started } = await runs.startApproved(() => read(exec), args.version, follower(exec), exec)
+      const approval = automatic ? 'Automatic compute is enabled for this run.' : 'The user approved this run.'
       return located(exec, record, args.version, {
-        ...started, note: 'The user approved this run. DSH queued the order locally. No further confirmation is needed. This receipt does not establish whether Infra accepted the order or training began. End the turn and wait for the background update. Do not poll or resubmit.',
+        ...started, note: approval + ' DSH queued the order locally. No further confirmation is needed. This receipt does not establish whether Infra accepted the order or training began. End the turn and wait for the background update. Do not poll or resubmit.',
       }, started.run)
     },
   }))

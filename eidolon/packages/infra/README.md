@@ -11,9 +11,13 @@ Describe a task, prepare data, evaluate existing predictions or train a model in
 - the `eidolon` command, which the agent runs in its shell;
 - the account on the plugin's page: sign in, see who is connected, sign out;
 - the `eidolon-infra` skill, which explains the command and its limits to the agent;
-- an approval request before the agent runs an `eidolon` command that starts compute or deletes something.
+- one setting for automatic compute across the managed command and the research tools.
 
-It follows the same structure as DSH's Feishu plugin and registers with the same service, `ctx.cliAccounts`.
+In **Plugins → Eidolon Infra → Settings**, the Host owner can test a trusted SDK address without sending a login. Enter the HTTPS origin and SDK port. **Restore default** edits the field. **Switch and sign in** verifies the new account before changing the destination. Sign in again from the account card to change accounts on the same site. Local history stays in place. Follow earlier work at its original site. Old site credentials stay separate until revoked.
+
+**Automatically use Eidolon Infra compute (Credit)** is off by default. Turning it on authorizes all Sessions in this Host profile to use compute with this login, workspace and environment. Covered operations include training, remote reports and retries, evaluation, trials, inference and direct calls to the bundled client for `run`, `python`, `shell` and `image build`. With the switch off, expect a prompt per operation. Deployment, service shutdown, resource deletion, changes to training data roles, teacher review and independent DSH policies keep their own checks. The trial website and guest links use their own controls.
+
+Permission survives a restart with the same login. If account checks fail, automatic use pauses. The owner can still turn it off. Signing in again, signing out or switching sites requires new permission. Turning it off blocks further automatic submissions and leaves running work in place. Remote code may send selected files and use workspace Credit. Expense queries and spending caps are unavailable. Reading local history starts no job. A remote program that lists history still uses compute.
 
 ## The `eidolon` command
 
@@ -54,7 +58,7 @@ For custom Python, save a selected `train_plan` item with `deliverable: "experim
 
 A complete manifest lets you request execution. If the Host detects reserved rows or cannot verify a protected input, the item keeps the affected file and reason on reopen. There is no execution card or run. Review the material and request a fresh check. A denied card also creates no run.
 
-Request `train_report` with `start` for the selected id and version. Check destination, files, dependencies and limits before granting one approval. Use `read` to inspect results, `follow` to reconnect or `stop` to cancel. Only a failed or stopped experiment can use `retry` with the last run in `retryOf`. Changed inputs need a new version. Missing files leave partial evidence. Complete results can be referenced in another chat as program measurements and file digests. That reference transfers neither files nor access to a volume.
+Request `train_report` with `start` for the selected id and version. Check destination, files, dependencies and limits before requesting execution. Use `read` to inspect results, `follow` to reconnect or `stop` to cancel. Only a failed or stopped experiment can use `retry` with the last run in `retryOf`. Changed inputs need a new version. Missing files leave partial evidence. Complete results can be referenced in another chat as program measurements and file digests. That reference transfers neither files nor access to a volume.
 
 If the connection fails, check the account in **Plugins → Eidolon Infra** and the configured site connection. The agent is instructed to stop. The general DSH shell still supports local programming.
 
@@ -107,8 +111,8 @@ The `eidolon-training` skill guides the agent on when to suggest training. These
 | `train_brief` | Save a brief. A new row assignment or input and answer mapping needs a local decision first. Declining preserves the prior brief and skips template copying. Approval grants no execution rights. |
 | `train_baseline` | The DSH Host scores a constant answer, keywords or a prediction column on the brief’s self-test rows |
 | `train_review` | Check the teacher version, instructions and training excerpts on a native approval card. A decision applies to that batch and saves no training order |
-| `train_verify` | By default, check a supplied report locally. Use `evaluate` to request approval to reload and score on site. Return aggregates only |
-| `train_run` | Trains one version and judges it, after the user confirms a card |
+| `train_verify` | By default, check a supplied report locally. Use `evaluate` to request compute to reload and score on site. Return aggregates only |
+| `train_run` | Trains one version and judges it, with compute permission |
 | `train_status` | Reports versions, runs, and results |
 | `train_errors` | Shows self-test mistakes. Pass up to ten source record numbers in `rows` to return only those mistakes, numbered from one after the header |
 | `train_stop` | Stops a run |
@@ -116,7 +120,7 @@ The `eidolon-training` skill guides the agent on when to suggest training. These
 
 The plugin checks each version before submission.
 
-- Training starts only after confirmation. The card names the destination, method, hardware, time limit and row count. Changing the connected workspace invalidates the approval.
+- By default, the confirmation card identifies the destination, method, hardware, time limit and row count. Changing the connected workspace invalidates approval.
 - Within a Session, records shared by versions with the same table digest keep their original role in training, self-test or acceptance. Input and answer columns cannot trade roles on shared self-test or acceptance records. Changing the table bytes creates a different digest. Reserve independent acceptance data when revising a table.
 - The plugin recomputes classes from training rows at submission. It sends `classes` when there are at most 200 distinct answers, each on one line of at most 120 characters, with at least two rows per answer on average. Otherwise it sends `null`.
 - The plugin rejects byte-for-byte copies of the source table in the training code. Only prediction receives acceptance inputs, without answers. The agent can see training logs. Acceptance reports progress and generic failures only. Other tool calls that name the folder holding the divided rows are refused.
@@ -132,7 +136,7 @@ Copying a directory does not transfer training history. Local orders, results an
 1. Agree on outputs, a baseline and unacceptable errors. Keep held-out questions, answers and baseline predictions with the evaluator. Register their digest and a critical false-positive rule with the Session.
 2. Bring authorized labels or run the [example teacher](skills/eidolon-training/teacher/label.py) with `eidolon python`. It learns a classifier for each field from labeled demonstrations on the site, then predicts labels for new texts. The instruction describes the task for review. Check a small batch before scaling. You can stop after generation or review.
 3. In `train_brief`, identify the teacher, input and call digests, and optionally the source in `teacher.inputSource`. Use `current` for a reference label or earlier prediction. Only paired training rows count toward disagreement. In `train_review`, check both labels and the reason. Web prioritizes disagreements in up to three excerpts. On a summary-only client, check the listed source rows before deciding. The sample does not estimate error rates. Dismissing the card records no decision. Review each new version. Accepting the batch permits label use. Starting `train_run` requires separate approval. An internal test against teacher labels measures agreement only.
-4. For a separate check, specify the weights file, holdout digest and critical limit before training. With the bundled single-GPU student, one label field and a configured holdout, request independent evaluation in the original training session. Check the separate `train_verify` approval. A fresh GPU container reloads the read-only weights and reproduces the acceptance predictions. An independent CPU task scores the separate holdout. Each run allows one such evaluation. After an interruption the Host attempts to stop that app. If release is unknown, check the original site and report before proceeding.
+4. For a separate check, specify the weights file, holdout digest and critical limit before training. With the bundled single-GPU student, one label field and a configured holdout, request independent evaluation in the original training session. Check the scope of `train_verify`. A fresh GPU container reloads the read-only weights and reproduces the acceptance predictions. An independent CPU task scores the separate holdout. Each run allows one such evaluation. After an interruption the Host attempts to stop that app. If release is unknown, check the original site and report before proceeding.
 
 You can also use the [report helper](skills/eidolon-training/teacher/verification.py) to write `.verification.json` beside the original order, then use `check` with `train_verify` to recompute scores locally. Mismatched weights, orders, predictions or inputs prevent acceptance. The plugin cannot authenticate an external report’s author or establish independence. Exceeding a critical limit fails the retest. Verification does not deploy models.
 
@@ -151,9 +155,9 @@ When amending `method.params` in `train_brief`, omitted keys keep their values f
 
 Open **Playground** in Web or Desktop. Follow a named result from chat to **Research progress**. **View receipts** lists the evidence. Use **Find node** to return. Keep coding in the same Session.
 
-**Branch from here**, **Redo** and **Select for comparison** prepare a draft in the main composer. Choose a second node to check comparability. Under **Comparison goal**, you can also choose to interpret existing evidence, design a fair comparison or check retest requirements. Preview both sources and the request before adding them. Running a retest requires separate approval. A revision keeps its source. A replacement shares only explicitly retained inputs.
+**Branch from here**, **Redo** and **Select for comparison** prepare a draft in the main composer. Choose a second node to check comparability. Under **Comparison goal**, you can also choose to interpret existing evidence, design a fair comparison or check retest requirements. Preview both sources and the request before adding them. Retesting uses compute permission. A revision keeps its source. A replacement shares only explicitly retained inputs.
 
-Use DSH’s native `ask_user_question` when different interpretations would change the work. Answer in chat or dismiss the question. Execution requires a separate grant. A `train_plan` lookup links to the exact item without changing the plan.
+Use DSH’s native `ask_user_question` when different interpretations would change the work. Answer in chat or dismiss the question. Execution requires compute permission. A `train_plan` lookup links to the exact item without changing the plan.
 
 Choose **View record** in chat to locate the recorded operation. For example, **Service stopped** reports its outcome. Opening the record cannot stop the service again. Open **Model and service** to check the latest operation.
 
@@ -163,7 +167,7 @@ Internal acceptance and independent evaluation have separate cards. The combined
 
 Use **Find training run** to bring a run into view. Choose a run when several are available. A completed report can be recovered from a published result for the same task, version and run. **View original record** shows its submission state.
 
-When `train_run` returns a run number, you have approved that run and DSH has queued its order locally. No further confirmation in Playground is needed. The agent is instructed to wait for the background update without polling or resubmitting. The site receipt confirms acceptance, and the `training` stage indicates that training is underway.
+When `train_run` returns a run number, that run has compute permission and DSH has queued its order locally. No further confirmation in Playground is needed. The agent is instructed to wait for the background update without polling or resubmitting. The site receipt confirms acceptance, and the `training` stage indicates that training is underway.
 
 If the overview cannot load its cards, select **Retry** to read the current page again. Retrying never resubmits training. After a brief disconnection, the launcher resumes checking the same call. A lost connection does not imply that training stopped.
 
@@ -195,13 +199,13 @@ The plugin bundles the program without writing scripts to the user folder. Exper
 For the bundled classifier, set `priority_label` and a finite `miss_cost` above one together in `method.params` to reflect the relative cost of missing one class. Prediction adds `ln(miss_cost)` to that logit. Training loss, scoring rules and answers stay unchanged. Without these settings the largest logit wins. Independent tests and trials verify the original settings and weights.
 
 1. Select self-test errors and ask for causes or an improvement plan. Preview the draft before sending. Discuss one testable change, such as distinguishing praise for the product from praise for something else. Keep the examples in the self-test set.
-2. Describe which errors matter in Chat or select **Try a different approach** under evaluation. The agent pins the original run with `preserve_from_run`. The host rejects changes to data, partitions, code, base, teacher, baseline or evaluation conditions. Check the revision and approve training separately. Approve any teacher label use first.
+2. Describe which errors matter in Chat or select **Try a different approach** under evaluation. The agent pins the original run with `preserve_from_run`. The host rejects changes to data, partitions, code, base, teacher, baseline or evaluation conditions. Check the revision before requesting training. Approve any teacher label use first.
 3. Compare experiments under evaluation. For labeled text, compare missed, extra and total selected cases. For single-GPU students, also request independent tests of whole-record errors and critical false positives. Repeated use of reserved examples supports comparison only. Collect independent data before wider use.
-4. Check the selected run or expand the reference actions. Preview the trial and add it to Chat. Supply 1 to 10 lines of new examples of up to 512 characters each, subject to model limits. Approve compute after sending. Check predictions in order and the temporary resource release receipt.
+4. Check the selected run or expand the reference actions. Preview the trial and add it to Chat. Supply 1 to 10 lines of new examples of up to 512 characters each, subject to model limits. Confirm if prompted. Check predictions in order and the temporary resource release receipt.
 5. Specify a model, audience and one test input in the original chat or preview private deployment from **Model and service**. Approval creates a private Modal `classify` function in the connected workspace. Publication requires a first prediction with matching weights. Choose **Predictions in chat** on a delivery card to see predictions in input order in the original message.
-6. Each delivery card records a single result. Check **Latest action** under **Model and service**. On an older card, expand **Original action** to check its record. Before another call or shutdown, verify the function name in the latest record and choose **Preview call** or **Preview stop**. Each requires fresh approval. Stopping affects all callers in this workspace and retains weights and history. Check that the **Stop service** card shows **Stopped**.
+6. Each delivery card records a single result. Check **Latest action** under **Model and service**. On an older card, expand **Original action** to check its record. Before another call or shutdown, verify the function name in the latest record and choose **Preview call** or **Preview stop**. Stopping always requires approval. Stopping affects all callers in this workspace and retains weights and history. Check that the **Stop service** card shows **Stopped**.
 
-In a different chat in the same workspace, add data, a model or an evaluation. For an eligible model choose **Add and prepare a trial**, add examples, send and approve. The receiving chat keeps the receipt. Open the signed-in trial page for a published version without redeploying. Manage and stop it in the original chat.
+In a different chat in the same workspace, add data, a model or an evaluation. For an eligible model choose **Add and prepare a trial**, add examples, send and confirm if prompted. The receiving chat keeps the receipt. Open the signed-in trial page for a published version without redeploying. Manage and stop it in the original chat.
 
 When you see **No result yet**, check the operation in chat. If it is still running, wait for the result. If it was interrupted, check the function name and request a stop. Do not resubmit. Until the outcome is confirmed, **Check private function status** offers only **Preview stop**.
 
@@ -228,13 +232,13 @@ Owner clients can check choices with `eidolonBoard.preview` in a bound main Sess
 | Texts, instructions and allowed labels for the language model, or texts and labeled examples for the seed classifier | Connected Eidolon Infra workspace | When running the selected teacher. The reference column and held-out materials stay out of the teacher request |
 | Training excerpts with teacher and reference labels | DSH approval clients that receive localized prompts | During a review. The approval reason in the session records a summary and row IDs. Protect the local table and verification file like the original material |
 | Sample row numbers and excerpts of training inputs and both labels | Authenticated owner client | When expanding the sample in the side pane. Collapsing it hides the excerpts |
-| Original acceptance inputs, sealed inputs, predictions, baseline and answers | Connected Eidolon Infra workspace | After separate evaluation approval, the GPU receives inputs alone. The CPU scorer receives predictions, baseline and answers |
+| Original acceptance inputs, sealed inputs, predictions, baseline and answers | Connected Eidolon Infra workspace | With evaluation authorized, the GPU receives inputs alone. The CPU scorer receives predictions, baseline and answers |
 | Trial inputs, run and operation | DSH draft, Session and conversation model | Remove the draft before sending to withhold inputs. Sending shares them with the model. Approval cards show inputs. Declining compute retains the sent message |
-| New inputs, student settings and weight identifier | Connected Eidolon Infra workspace | After separate approval for a trial, deployment or invocation. The Session and conversation model receive predictions. The Session records the action, digests and status. Stopping retains sent inputs and results |
+| New inputs, student settings and weight identifier | Connected Eidolon Infra workspace | With compute permission for trials and calls, or separate approval for deployment. The Session and conversation model receive predictions. The Session records the action, digests and status. Stopping retains sent inputs and results |
 | One trial page input | DSH host and published workspace function | Submitted on demand. Results return to the page without adding a Chat message. Avoid sensitive data |
 | Public repository, revision and file names | Hugging Face and, if selected for worker downloads, HF Mirror | Only when staging a model. The connected workspace receives either the files or a list of assets with their sizes and digests |
-| The rows that the brief names, the class names, and the training code. Self-test and acceptance rows go without their answers | Eidolon Infra | After the user confirms the card of a run |
-| Complete files for the selected data or baseline report, their digests and column settings | The connected Eidolon Infra workspace | After confirmation for this item version |
+| The rows that the brief names, the class names, and the training code. Self-test and acceptance rows go without their answers | Eidolon Infra | With compute permission for that run |
+| Complete files for the selected data or baseline report, their digests and column settings | The connected Eidolon Infra workspace | With compute permission for this item version |
 | The references you send, and what the agent reads, including task descriptions, report summaries, the brief and the rows that `train_inspect` and `train_errors` show | The model provider of the conversation | With the requests of the conversation |
 | The code and files that an `eidolon` command names | Eidolon Infra | When the agent runs that command |
 
@@ -254,7 +258,8 @@ Set these for the `eidolon-infra` entry in the profile's `cordis.patch.yml`:
 
 | Setting | Meaning |
 | --- | --- |
-| `serverUrl` | The bundle defaults to `https://api.eidolon.internal`. To switch sites, supply the HTTPS API address |
+| `serverUrl` | The bundle default is `https://api.eidolon.internal`. The effective launch configuration supplies the default SDK origin. A saved override applies only while this default remains unchanged |
+| `lockServerUrl` | Set to `true` to pin the configured address. A custom console, CA or tunnel always pins it |
 | `python` | Python 3.11 to 3.15 to install the command with. Default: the one in the DSH desktop app, then the first suitable one on `PATH` |
 | `home` | Folder for the command, its settings, and the sign-in. Default: `eidolon-infra` in the DSH home |
 | `consoleUrl` | For development: address of the console when the browser reaches it through a local port |
@@ -281,14 +286,14 @@ All of them are in the `home` folder of `eidolon-infra`:
 
 | File | Content |
 | --- | --- |
-| `site.json` | The settings above, written by the plugin at each start |
+| `site.json` | Active SDK address, routing settings, deployment default for an override and a login-bound permission digest when enabled. Profiles sharing this folder share the site and sign-in. Use separate folders for independent accounts |
 | `credentials-<site>.toml` | The sign-in, readable by the user only. Whoever has this file can use the account |
 | `cli/` | The Python environment. Deleting it makes the plugin install it again |
 
 ## Known limits
 
 - The agent runs under the same system user as the person, so it can read the sign-in file. The skill tells it not to; nothing prevents it.
-- The approval request reads the command text. It prevents mistakes; an agent that puts the call into a script and runs it another way is not stopped. With approvals turned off in DSH, these commands are refused.
+- The approval check matches visible command text. Wrappers and arbitrary scripts can hide remote actions. A direct managed command is required for automatic use. The bundled client rejects unreviewed `run` calls from the DSH shell.
 - Installation needs access to the Python package index.
 - The training code has internet access while it runs, because it may download a base model. It can therefore send the training rows elsewhere; the agent writes it, so read it before you confirm.
 - The acceptance rows are kept from the agent by the plugin, not by the system: a script can still open the folder, and the rows are also in the user's own table.

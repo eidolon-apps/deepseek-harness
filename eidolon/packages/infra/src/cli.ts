@@ -114,7 +114,14 @@ export class EidolonCli {
     }
   }
 
-  private async run(argv: readonly [string, ...string[]], signal: AbortSignal): Promise<string> {
+  /** @param url - validated SDK origin. @param signal - bounded request lifetime.
+   * @returns the anonymous gRPC check output.
+   */
+  async probe(url: string, signal: AbortSignal): Promise<string> {
+    return this.run([this.executable, 'auth', 'probe', url], signal, 4)
+  }
+
+  private async run(argv: readonly [string, ...string[]], signal: AbortSignal, acceptedExitCode = 0): Promise<string> {
     const program = await this.subprocess.resolveExecutable(argv[0], undefined, signal)
     signal.throwIfAborted()
     const handle = this.subprocess.spawn({
@@ -126,7 +133,7 @@ export class EidolonCli {
       const outcome = await handle.done
       signal.throwIfAborted()
       const text = (stream: 'stdout' | 'stderr'): string => (handle.collected[stream] as SubprocessOutputReader).readFrom(0).text
-      if (outcome.exitCode !== 0) {
+      if (outcome.exitCode !== 0 && outcome.exitCode !== acceptedExitCode) {
         throw new Error(`eidolon-infra: ${argv.slice(0, 4).join(' ')} exited with ${String(outcome.exitCode ?? outcome.signal)}\n${text('stderr')}`.trimEnd())
       }
       return text('stdout')

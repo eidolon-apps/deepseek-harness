@@ -9,14 +9,14 @@ import { z } from 'zod'
 import { withFileLock } from '@deepseek-ai/dsh-atomic-write'
 import type { JobHandle, JobId, JobOutcome, JobRegistry, JobSpec } from '@deepseek-ai/dsh-jobs'
 import type { ToolExecution } from '@deepseek-ai/dsh-tools'
-import type { EidolonInfra, ProgramOutcome } from '../service.ts'
+import type { ProgramOutcome } from '../service.ts'
 import { answerWith, checkBaseline } from './baseline.ts'
 import { openPoints, type Brief } from './brief.ts'
 import { methodCode, TEXT_ROUTE, type Code } from './code.ts'
 import { requireSourceConditions, runBaseline } from './comparison.ts'
 import { TrainingError } from './error.ts'
 import { evaluationScope, predictionDigest, verifyReport } from './verification.ts'
-import { destination, destinationLabel, type Identity } from './identity.ts'
+import { checkGrant, computeGrant, destination, destinationLabel, type ComputeGrant, type ComputeInfra, type Identity } from './identity.ts'
 import { TrainingRecord, trainingCurve, type Run, type RunResult } from './record.ts'
 import { Approvals, authorize, ManagedJobs } from './execution.ts'
 import { confirmedRelease, hasSubmission, stopOrder } from './release.ts'
@@ -75,8 +75,9 @@ export interface Prepared { readonly table: Table; readonly parts: Parts; readon
 /** The runs of every record this Host has open. */
 export class Runs {
   private readonly followed = new ManagedJobs<Progress>()
+  private readonly evaluations = new Approvals<{ binding: string; grant: ComputeGrant | undefined }>()
   private readonly cards = new Approvals<{
-    local: string; identity: Identity; revision: number; sessionId: TrainingRecord['sessionId']
+    local: string; identity: Identity; revision: number; sessionId: TrainingRecord['sessionId']; grant: ComputeGrant | undefined
   }>()
 
   /**
@@ -85,7 +86,7 @@ export class Runs {
    * @param settings - resources and folders.
    */
   constructor(
-    private readonly infra: Pick<EidolonInfra, 'available' | 'python'>, private readonly jobs: Pick<JobRegistry, 'start'>,
+    private readonly infra: ComputeInfra, private readonly jobs: Pick<JobRegistry, 'start'>,
     private readonly settings: RunSettings,
   ) {}
 
@@ -124,18 +125,19 @@ export class Runs {
   }
 
   /**
-   * Bind the card to one execution. DSH dispatches that execution only after confirmation.
+   * Bind the checked order to one execution, with its automatic authorization if available.
    * @param record - the record when DSH requests confirmation.
    * @param version - the proposed version.
    * @param exec - the registry's single-call identity.
-   * @returns the checked brief and authenticated recipient to display.
+   * @returns the checked brief, recipient and whether a confirmation can be skipped.
    */
-  async forApproval(record: TrainingRecord, version: number, exec: Pick<ToolExecution, 'token' | 'signal'>): Promise<{ brief: Brief; identity: Identity }> {
+  async forApproval(record: TrainingRecord, version: number, exec: Pick<ToolExecution, 'token' | 'signal'>) {
     const { brief } = this.prepare(record, version)
     const local = localBinding(record, brief, nextRun(record))
     const identity = await destination(this.infra, exec.signal)
-    this.cards.bind(exec.token, { local, identity, revision: record.revision, sessionId: record.sessionId })
-    return { brief, identity }
+    const grant = computeGrant(this.infra, identity)
+    this.cards.bind(exec.token, { local, identity, revision: record.revision, sessionId: record.sessionId, grant })
+    return { brief, identity, automatic: !!grant }
   }
 
   /**
@@ -149,12 +151,13 @@ export class Runs {
    */
   async startApproved(
     readRecord: () => TrainingRecord | undefined, version: number, follower: Follower, exec: Pick<ToolExecution, 'token' | 'signal' | 'callId'>,
-  ): Promise<{ record: TrainingRecord; run: string; job: JobId }> {
+  ): Promise<{ record: TrainingRecord; run: string; job: JobId; automatic: boolean }> {
     const card = this.cards.take(exec.token)
     const identity = await destination(this.infra, exec.signal)
     if (!isDeepStrictEqual(identity, card.identity)) {
       throw new TrainingError('The Eidolon Infra destination changed. Check the connected account and request a new card.', 'BRIEF_OUTDATED')
     }
+    checkGrant(this.infra, identity, card.grant)
     const record = readRecord()
     if (record === undefined) throw new TrainingError('the approved record is no longer here', 'BRIEF_OUTDATED')
     const { brief } = record
@@ -172,13 +175,14 @@ export class Runs {
       const { request, order, path } = this.prepareOrder(record, version, identity)
       const run = request.id
       if (existsSync(path)) throw new TrainingError('This order already exists. Reconcile the previous run.', 'RECORD_DAMAGED')
+      checkGrant(this.infra, identity, card.grant)
       const authorization = authorize(record, exec, identity, order)
       record.append({ ...request, authorization })
       await record.commit()
       try {
         writeFileSync(path, order, { mode: 0o600, flag: 'wx', flush: true })
         record.checkDispatch()
-        return { record, run, job: this.follow(record, run, 'start', follower) }
+        return { record, run, job: this.follow(record, run, 'start', follower, card.grant), automatic: !!card.grant }
       } catch (cause) {
         await this.end(record, run, { status: 'failed', error: 'not started: the approved order could not be dispatched' })
         throw new TrainingError('No call was submitted. Check the record and request a new card.', 'BRIEF_OUTDATED', { cause })
@@ -295,18 +299,18 @@ export class Runs {
     return { rows: judge(parts.dev, dev, run.end.result.hand_over_below), table, brief }
   }
 
-  private follow(record: TrainingRecord, run: string, command: 'start' | 'follow', follower: Follower): JobId {
+  private follow(record: TrainingRecord, run: string, command: 'start' | 'follow', follower: Follower, grant?: ComputeGrant): JobId {
     const key = this.key(record, run)
     return this.followed.start(this.jobs, {
       ...follower, key, kind: 'training', label: `${run} on Eidolon Infra`, stopped: `${run} was stopped`,
       initial: { stage: command === 'start' ? 'preparing' : 'checking' },
-      watch: (handle, signal) => this.watch(record, run, command, handle, signal),
+      watch: (handle, signal) => this.watch(record, run, command, handle, signal, grant),
       release: progress => this.release(record, run, progress.seconds),
       uncertain: () => ({ status: 'failed', detail: `Could not verify the outcome of ${run}. Reconcile it with train_status.` }),
     }).job
   }
 
-  private async watch(record: TrainingRecord, run: string, command: 'start' | 'follow', handle: JobHandle, signal: AbortSignal): Promise<JobOutcome> {
+  private async watch(record: TrainingRecord, run: string, command: 'start' | 'follow', handle: JobHandle, signal: AbortSignal, grant?: ComputeGrant): Promise<JobOutcome> {
     let finished = false
     let accepting = false
     let submitting = false
@@ -353,10 +357,15 @@ export class Runs {
     }
     let ended: ProgramOutcome | undefined
     if (signal.aborted) return { status: 'killed', detail: `Tracking stopped. Check ${run} with train_status.` }
+    if (grant?.signal.aborted) {
+      const detail = `${run} did not start because automatic compute authorization was revoked.`
+      await this.end(record, run, { status: 'failed', error: detail })
+      return { status: 'failed', detail }
+    }
     try {
       this.checkOrder(record, record.run(run))
       if (command === 'start') record.checkDispatch()
-      ended = await this.infra.python([LAUNCHER, command, path], { onLine, signal })
+      ended = await this.infra.python([LAUNCHER, command, path], { onLine, signal, ...grant && { loginKey: grant.loginKey } })
     } catch (_launchFailure) {
       // The client error can contain private data. The markers below still distinguish an uncertain submission.
     }
@@ -393,7 +402,7 @@ export class Runs {
    * @param signal - cancellation during account lookup.
    * @returns a fresh scope and fixed evaluator request. Only the confirmation text may be displayed.
    */
-  async evaluation(record: TrainingRecord, id: string, signal: AbortSignal) {
+  private async evaluation(record: TrainingRecord, id: string, signal: AbortSignal) {
     const { holdoutFile, maxViewBytes } = this.settings
     if (!holdoutFile || !maxViewBytes) {
       throw new TrainingError('No sealed set configured. The Host operator can configure holdoutFile outside the workspace or supply an independent report. Do not ask for the answers.', 'BRIEF_NOT_READY')
@@ -410,22 +419,38 @@ export class Runs {
     }
     const args = [EVALUATOR, path, PLUGIN, holdoutFile, orderDigest, fileDigest] as const
     const binding = JSON.stringify([record.sessionId, record.revision, args, identity])
-    return { text, binding, args, path, orderDigest }
+    return { text, binding, args, path, orderDigest, identity }
+  }
+
+  /**
+   * @param record - current training record.
+   * @param id - run selected for evaluation.
+   * @param exec - one DSH invocation.
+   * @returns the confirmation text unless automatic compute covers this evaluation.
+   */
+  async forEvaluation(record: TrainingRecord, id: string, exec: ToolExecution) {
+    const { text, binding, identity } = await this.evaluation(record, id, exec.signal)
+    const grant = computeGrant(this.infra, identity)
+    this.evaluations.bind(exec.token, { binding, grant })
+    if (!grant) return text
   }
 
   /**
    * @param record - selected record, rechecked after approval.
    * @param id - run named by the confirmation.
-   * @param card - private scope of the one-use confirmation.
-   * @param signal - cancellation of this invocation.
+   * @param exec - original DSH invocation.
    */
-  async evaluate(record: TrainingRecord, id: string, card: string, signal: AbortSignal): Promise<void> {
-    const { binding, args, path, orderDigest } = await this.evaluation(record, id, signal)
-    if (card !== binding) throw new TrainingError('The evaluation changed. Review the latest scope before proceeding.', 'BRIEF_OUTDATED')
+  async evaluate(record: TrainingRecord, id: string, exec: ToolExecution): Promise<void> {
+    const { signal } = exec
+    const card = this.evaluations.take(exec.token)
+    const { binding, args, path, orderDigest, identity } = await this.evaluation(record, id, signal)
+    if (card.binding !== binding) throw new TrainingError('The evaluation changed. Review the latest scope before proceeding.', 'BRIEF_OUTDATED')
     record.checkDispatch()
+    const { grant } = card
+    checkGrant(this.infra, identity, grant)
     const request = randomUUID()
     const onLine = () => {} // The Host reads only the bounded report after confirmed release.
-    const result = await this.infra.python([...args, request], { signal, onLine }).catch(() => undefined)
+    const result = await this.infra.python([...args, request], { signal, onLine, ...grant && { loginKey: grant.loginKey } }).catch(() => undefined)
     if (result?.exitCode === 0) return
     const stop = [EVALUATOR, '--stop', path, PLUGIN, orderDigest, request] as const
     const release = await this.infra.python(stop, { signal: AbortSignal.timeout(STOP_TIMEOUT_MS), onLine }).catch(() => undefined)

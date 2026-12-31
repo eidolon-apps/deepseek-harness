@@ -163,7 +163,10 @@ export async function createHost(): Promise<InfraHost> {
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   const pages: InfraPage[] = []
-  ctx.provide('connectorAccounts', { register: (page: InfraPage) => { pages.push(page); return () => {} } })
+  ctx.provide('connectorAccounts', {
+    register: (page: InfraPage) => { pages.push(page); return () => {} },
+    start: (key: string, action: 'sign-in') => pages.find(page => page.key === key)!.source.start(action),
+  })
   await ctx.plugin(CliAccounts, { commandTimeoutMs: 5_000 })
   const home = mkdtempSync(join(tmpdir(), 'eidolon-infra-'))
   return {

@@ -159,7 +159,7 @@ export type ReportOutcome = z.infer<typeof finish>['outcome']
 /** Approved input columns refer to recorded predictions, never to a model invoked by the report. */
 export type WorkItem = z.infer<typeof item>
 
-/** An explicit retry keeps the failed attempt and requires a new approval for identical inputs. */
+/** An explicit retry preserves the failed attempt and rechecks authorization for identical inputs. */
 export interface WorkVersion {
   readonly revision: number
   readonly item: WorkItem

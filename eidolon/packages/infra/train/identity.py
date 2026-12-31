@@ -14,11 +14,11 @@ class SiteUnreachable(RuntimeError):
     """A transport failure is independent of account credentials."""
 
 
-def identity() -> dict[str, str]:
+def identity(*, host: bool = False) -> dict[str, str]:
     """Use the same CLI profile and authenticated client as the call about to run."""
     status = io.StringIO()
     with contextlib.redirect_stdout(status):
-        code = auth.status()
+        code = auth.status(host=True) if host else auth.status()
     account = json.loads(status.getvalue())
     if account.get("state") == "unreachable":
         raise SiteUnreachable
@@ -29,6 +29,7 @@ def identity() -> dict[str, str]:
     if url.username or url.password or url.query or url.fragment:
         raise RuntimeError("The site address contains private parameters.")
     return {
+        **({"loginKey": account["login_key"]} if host and account.get("login_key") else {}),
         "site": server,
         "workspace": account["workspace"],
         "user": account.get("user", ""),
@@ -38,6 +39,6 @@ def identity() -> dict[str, str]:
 
 if __name__ == "__main__":
     try:
-        print(json.dumps(identity()))
+        print(json.dumps(identity(host=True)))
     except SiteUnreachable:
         raise SystemExit(4) from None

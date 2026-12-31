@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Eidolon Infra",
-    "description": "Train and run models on Eidolon Infra from conversations.",
+    "description": "Manage the cloud account, SDK address and compute permission. Run CPU and GPU experiments with the eidolon command or in chat.",
     "detail": "docs/DETAIL.md"
   }
 }

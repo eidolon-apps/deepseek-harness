@@ -28,18 +28,41 @@ HELP = """
 """
 
 
-def _auth(site: sites.Site, arguments: list[str]) -> int:
+def _site(expected: str | None) -> sites.Site:
+    site = sites.load()
+    if expected is not None and expected != site.server_url:
+        raise sites.SiteError("The Eidolon Infra site changed. Review the new destination before running.")
+    return site
+
+
+def _auth(arguments: list[str], expected: str | None) -> int:
     parser = argparse.ArgumentParser(prog="eidolon auth", description="The Eidolon Infra account of this computer")
     commands = parser.add_subparsers(dest="command", required=True)
-    commands.add_parser("status", help="show the signed-in account")
-    login = commands.add_parser("login", help="sign in through the browser")
+    probe = commands.add_parser("probe", help="test an SDK address without signing in")
+    probe.add_argument("url")
+    status = commands.add_parser("status", help="show the signed-in account", allow_abbrev=False)
+    status.add_argument("--host", action="store_true", help=argparse.SUPPRESS)
+    login = commands.add_parser("login", help="sign in through the browser", allow_abbrev=False)
     login.add_argument("--expires-in-seconds", type=int, default=None, help="default: the longest the workspace allows")
+    login.add_argument("--server-url", help=argparse.SUPPRESS)
+    login.add_argument("--host", action="store_true", help=argparse.SUPPRESS)
     commands.add_parser("logout", help="revoke the token and forget it")
     parsed = parser.parse_args(arguments)
+    if parsed.command == "probe":
+        return auth.probe(parsed.url)
+    if os.environ.get("DSH_SHELL") == "1" and (
+        getattr(parsed, "host", False) or getattr(parsed, "server_url", None) is not None
+    ):
+        raise sites.SiteError("Manage the Eidolon Infra connection on the Plugins page in DSH.")
+    if parsed.command == "login" and parsed.server_url is not None:
+        site = sites.Site(sites.server_url(parsed.server_url))
+    else:
+        site = _site(expected)
+    sites.apply(site, anonymous=parsed.command == "login")
     if parsed.command == "status":
-        return auth.status()
+        return auth.status(host=parsed.host)
     if parsed.command == "login":
-        return auth.login(site, parsed.expires_in_seconds)
+        return auth.login(site, parsed.expires_in_seconds, host=parsed.host)
     return auth.logout(site)
 
 
@@ -68,12 +91,17 @@ def _signed_in(work: Callable[[], object]) -> None:
 
 def main() -> None:
     arguments = sys.argv[1:]
+    command = arguments[0] if arguments else None
+    expected_site = os.environ.pop("DSH_EIDOLON_SITE", None)
+    expected_login = os.environ.pop("DSH_EIDOLON_LOGIN", None)
+    expected_grant = os.environ.pop("DSH_EIDOLON_GRANT", None)
     try:
-        site = sites.load()
+        if command == "auth":
+            sys.exit(_auth(arguments[1:], expected_site))
+        site = _site(expected_site)
     except sites.SiteError as error:
         print(f"eidolon: {error}", file=sys.stderr)
         sys.exit(2)
-    command = arguments[0] if arguments else None
     # Shell wrappers can hide a submission from DSH's command review. Refuse before importing the user's job.
     if (
         command == "run"
@@ -91,8 +119,14 @@ def main() -> None:
         print(f"eidolon: `{command}` is not available here; use {REPLACED[command]}.", file=sys.stderr)
         sys.exit(2)
     sites.apply(site)
-    if command == "auth":
-        sys.exit(_auth(site, arguments[1:]))
+    if expected_login is not None and not auth.matches_login(expected_login):
+        print("eidolon: cannot verify the approved login. Check the account and request approval again.", file=sys.stderr)
+        sys.exit(3)
+    if (expected_grant is not None or expected_login is not None) and (
+        not expected_login or not expected_grant or not sites.grant_active(site, expected_grant)
+    ):
+        print("eidolon: compute permission changed. No job submitted. Request approval again.", file=sys.stderr)
+        sys.exit(2)
     if command is not None and not command.startswith("-") and "--help" not in arguments and auth.saved_token() is None:
         # The client's own message would send people to modal.com.
         print(f"eidolon: not signed in to Eidolon Infra. {SIGN_IN}", file=sys.stderr)

@@ -596,7 +596,7 @@ it('preserves ordinary user text and recognizes only complete history hints and 
   expect(referenceRule.match('Keep' + previous + ' extra', 0, facts)).toBeUndefined()
   const id = 'a'.repeat(64)
   const ref = '[eidolon-asset:' + id + ']\n{"kind":"model"}\n{"volume":"test"}'
-  for (const hint of [zh.reuseEvidence, zh.modelContext]) {
+  for (const hint of [zh.reuseEvidence, zh.modelContext, '我选了其他对话里的模型。请核对记录，只有在我明确要求试用并确认后才调用。']) {
     const withHint = 'Keep\n' + hint + '\n' + ref
     expect(referenceRule.match(withHint, 0, facts)).toMatchObject({ start: 5, end: withHint.length })
   }
