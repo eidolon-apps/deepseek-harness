@@ -1,5 +1,6 @@
 """Check launcher failure and recovery with the bundled SDK. No site call or data processing."""
 
+import hashlib
 import json
 import sys
 import tempfile
@@ -100,6 +101,41 @@ class Launcher(unittest.TestCase):
                     self.invoke(command)
         self.assertFalse(self.order.stopping.exists())
         self.lookup.assert_not_called()
+
+    def test_controller_lookup_failure_preserves_deployment_without_submitting_inputs(self):
+        scripts = ("identity.py", "job.py", "launch.py", "report.py")
+        hashes = "".join(hashlib.sha256(Path(launch.__file__).with_name(name).read_bytes()).hexdigest() for name in scripts)
+        order = self.write(dict(kind="report", identity=self.site, volume="test", cpu=2, memory=1024,
+                                implementation=hashlib.sha256(hashes.encode()).hexdigest(), python="3.13", seconds=120))
+        app = self.enterContext(patch.object(launch.modal, "App")).return_value
+        app.app_id = "ap-test"
+        self.enterContext(patch.object(launch.modal, "Image"))
+        self.enterContext(patch.object(launch.modal, "Volume"))
+        controller = self.enterContext(patch.object(launch.modal, "Function")).from_name.return_value
+        controller.hydrate.side_effect = launch.exception.NotFoundError()
+        with self.assertRaises(launch.exception.NotFoundError):
+            order.submit()
+        controller.spawn.assert_not_called()
+        self.assertEqual(self.say.call_args_list, [call("preparing"), call("deployed")])
+        self.assertEqual(order.app_path.read_text(), app.app_id)
+        self.assertIsNone(order.call)
+        self.assertTrue(order.submitting.exists())
+
+    def test_follow_after_a_launcher_upgrade_resolves_the_original_receipt_without_redeploying(self):
+        order = self.write(dict(kind="report", identity=self.site, local="binding", implementation="older"))
+        order.submitting.write_text("nonce")
+        order.app_path.write_text("ap-original")
+        receipt = {"call": "fc-original", "nonce": "nonce"}
+        restore = self.enterContext(patch.object(launch.modal.FunctionCall, "from_id"))
+        restore.return_value.get.return_value = {"nonce": "nonce", "report": {"rows": 4}}
+        with patch.object(launch.Order, "submit") as submit, patch.object(launch.Order, "stop") as stop, \
+                patch.object(launch.Order, "read", return_value=receipt):
+            self.invoke("follow")
+        submit.assert_not_called()
+        stop.assert_called_once()
+        restore.assert_called_once_with("fc-original")
+        self.assertEqual(order.call, "fc-original")
+        self.assertEqual(json.loads(order.result_path.read_text())["report"], {"rows": 4})
 
     def test_wrong_volume_receipt_cannot_recover_a_lost_call(self):
         self.order.submitting.write_text("nonce")

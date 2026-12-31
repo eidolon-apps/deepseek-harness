@@ -373,7 +373,7 @@ export function revisePlan(history: WorkHistory, args: unknown): Omit<z.infer<ty
     const issue = parsed.error.issues[0]!
     const field = issue.path.join('.') || 'plan'
     if (issue.path.includes('branch')) invalid(`Check ${field}. Set branch.intent to alternative or continue. Use only an earlier id, version and optional run in branch.from.`)
-    if (issue.path.includes('facts')) invalid(`Check ${field}. Bind each field and message only once. Supply only turnSeq, a later messageSeq and messageId from train_plan locate in this conversation.`)
+    if (issue.path.includes('facts')) invalid(`Check ${field}. Bind each field and message only once. Use a unique exact quote or a message with turnSeq, a later messageSeq and messageId from train_plan locate in this conversation.`)
     if (issue.code === 'unrecognized_keys') {
       if (issue.keys.includes('prerequisites')) invalid('Set dependsOn with item ids only. The plan records the exact prerequisite versions.')
       const keys = issue.keys.map(key => /^[a-zA-Z][a-zA-Z0-9_]{0,63}$/u.test(key) ? key : '<unknown>')
@@ -579,7 +579,9 @@ export function planView(
     }
   })
   return { ownerId, revision: history.revision, goal: history.goal, items,
-    origins: history.versions.map(({ item, revision }) => ({ id: item.id, version: item.version, revision })),
+    origins: history.versions.map(({ item, revision, goal }) => ({
+      id: item.id, version: item.version, revision, ...goal !== history.goal && { originalGoal: goal },
+    })),
     ...history.observations.length && { observations: history.observations.map(row => row.check).reverse() },
     ...items.some(entry => entry.deliverable === 'proposal') && { changedIds: history.changedIds } }
 }

@@ -18,7 +18,7 @@ import { Plan } from '../src/client/Plan.tsx'
 import { DraftReview } from '../src/client/Playground.tsx'
 import { preferencePrompt } from '../src/client/ProposalReference.ts'
 import { ReportReference } from '../src/client/ReportReference.tsx'
-import { researchSource } from '../src/client/ResearchReference.ts'
+import { attemptName, researchSource } from '../src/client/ResearchReference.ts'
 import { ResearchTrail } from '../src/client/ResearchTrail.tsx'
 import { artifactReference, type ArtifactOccurrence } from '../src/shared/artifacts.ts'
 import type { Exploration } from '../src/shared/exploration.ts'
@@ -373,6 +373,25 @@ it.each([zh, en])('dismisses the success notice after $append and keeps later fe
   } finally {
     vi.useRealTimers()
   }
+})
+
+it.each([zh, en])('distinguishes deployment from a call ID without offering a second start in $pendingWork', async copy => {
+  const { t, render, container, submit } = await setup(copy)
+  for (const [stage, label] of [['deployed', copy.pendingCall], ['submitted', copy.pendingOutcome], ['preparing', copy.pendingWork]] as const) {
+    const item = { ...study, status: 'pending' as const, run: 'report-private', stage }
+    render(item)
+    expect(container.textContent).toContain(label)
+    expect(container.textContent).toContain(copy.experimentFollow)
+    expect(container.textContent).not.toContain(copy.experimentStart)
+    expect(attemptName(item, item.run, t)).toBe(t('researchAttempt', { number: 1, state: label }))
+  }
+  render({ ...study, status: 'running', run: 'report-private', stage: 'deployed' })
+  expect(container.textContent).toContain(copy.deployed)
+  expect(container.textContent).not.toContain(copy.pendingCall)
+  render({ ...study, status: 'running', run: 'report-private', stage: 'finished' })
+  expect(container.textContent).toContain(copy.checkingReceipt)
+  expect(container.textContent).not.toContain(copy.finished)
+  expect(submit).not.toHaveBeenCalled()
 })
 
 it('keeps an edited draft when a run request is stale and appends only a status question for an uncertain run', async () => {

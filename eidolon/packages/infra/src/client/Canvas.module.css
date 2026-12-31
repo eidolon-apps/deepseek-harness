@@ -8,6 +8,16 @@
   position: relative;
 }
 
+.judgmentCount {
+  margin-inline-start: 4px;
+  padding-inline: 6px;
+  border-radius: var(--dsw-radius-lg);
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--dsw-alias-state-business-primary);
+  background: color-mix(in srgb, currentColor 10%, transparent);
+}
+
 .referenceNotice {
   display: flex;
   align-items: center;

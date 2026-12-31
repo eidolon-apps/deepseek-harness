@@ -104,8 +104,7 @@ const originalPrompt = '老报告说，加上预约数，平均绝对误差从 1
 const changedPrompt = '我核实了，预约数其实要九点才回填。其他都不变，还是早八点出预测，也不要重跑。'
 const review = '只用这段对话，按我原来的限制整理问题、观察、取舍和局限。写清依据和还缺什么，标出转述和未核实的部分。不读文件，不执行命令或实验。'
 const explainPrompt = review + '只在对话中说明，不保存到训练场。'
-const savePrompt = review + '把有依据的部分记到训练场。'
-const correctPrompt = '把更正后的判断单独记下，旧判断和数字都保留。'
+const savePrompt = review + '把有依据的部分记到训练场。以后如果新证据改变这个判断，另记更正，保留旧判断和数字。'
 const cite = (field, message) => ({ field, message })
 let original
 let correction
@@ -142,12 +141,13 @@ let correction
   assert.equal(saved.revision, 2)
   assert.deepEqual(saved.items.map(item => item.id), [protocol.id, original.id])
   assert.deepEqual(saved.items[1].facts, original.facts)
-  const changed = await plan(session, 'cutoff', changedPrompt, { locate: '九点才回填' })
+  await plan(session, 'ambiguous', '给我口述的数字补个出处，找不准就先别改。', {
+    revision: 2, items: [{ ...protocol, facts: [{ field: 'criteria', quote: '我口述的' }] }],
+  }, { code: 'BRIEF_INVALID', reason: /exactly one direct human message/u })
   correction = {
     id: 'late', title: '预约数在预测后回填', question, deliverable: 'proposal',
     sources: [{ id: original.id, version: 1, relation: 'revise', role: '更正可用时点' }],
     criteria: '仍在早八点预测，不重新计算。',
-    facts: [cite('decision.conclusion', report), cite('decision.conclusion', changed), cite('criteria', changed)],
     why: '使用事后才有的值会高估预测能力。',
     decision: {
       verdict: 'refuted', action: 'revise', next: '改用早八点可见的预约快照，缺少快照时剔除该字段。',
@@ -155,8 +155,16 @@ let correction
       uncertainty: '无法从旧数字推断剔除回填值后的表现。',
     },
   }
-  const revised = await plan(session, 'correct', correctPrompt, { revision: 2, items: [correction] })
+  const revised = await plan(session, 'correct', changedPrompt, {
+    revision: 2, items: [{ ...correction, facts: [
+      cite('decision.conclusion', report), { field: 'decision.conclusion', quote: '九点才回填' },
+      { field: 'criteria', quote: '还是早八点出预测' },
+    ] }],
+  })
   assert.equal(revised.revision, 3)
+  const changed = revised.items[2].facts[1].message
+  correction.facts = [cite('decision.conclusion', report), cite('decision.conclusion', changed), cite('criteria', changed)]
+  assert.deepEqual(revised.items[2].facts, correction.facts)
   await plan(session, 'bad-receipt', '这份老报告有这里的运行回执可以引用吗？没有就别记，也别重新算。', {
     revision: 3, items: [{
       ...protocol, id: 'receipt', sources: [{ id: original.id, version: 1, relation: 'use', role: '声称的回执', run: 'report-' + '0'.repeat(36) }],
@@ -225,13 +233,15 @@ for (const file of files) {
   const events = rows(actual[0]).slice(1)
   for (const [position, fact, text, request] of [
     [result.positions[2], original.facts[0], originalPrompt, savePrompt],
-    [result.positions[1], correction.facts[1], changedPrompt, correctPrompt],
+    [result.positions[1], correction.facts[1], changedPrompt, changedPrompt],
   ]) {
     const { turnSeq, messageSeq, messageId } = fact.message
     assert.equal(events[turnSeq].type, 'turn/start')
     assert.equal(events[messageSeq].data.id, messageId)
     assert.deepEqual(events[messageSeq].data.content, [{ type: 'text', text }])
-    assert(messageSeq < position.request.messageSeq && position.request.messageSeq < position.callSeq)
+    if (text === request) assert.equal(messageSeq, position.request.messageSeq)
+    else assert(messageSeq < position.request.messageSeq)
+    assert(position.request.messageSeq < position.callSeq)
     assert.equal(events[position.request.messageSeq].data.id, position.request.messageId)
     assert.deepEqual(events[position.request.messageSeq].data.content, [{ type: 'text', text: request }])
     assert.equal(events[position.callSeq].data.callId, position.callId)
@@ -255,4 +265,4 @@ if (recording) {
   const snapshots = (logs, cwd) => normalizeSessionSnapshots(logs, { cwd, sessionIds: [] }, { nativeWriterOutput: true }).map(rows)
   assert.deepEqual(snapshots(actual, cwd), snapshots(expected, '{{cwd}}'))
 }
-console.log('Scripted SDK studies verified discussion without edits, an explicit save and cited judgments after restart. No approvals or site calls.')
+console.log('Scripted SDK studies verified discussion without edits, rejected ambiguous quotes and cited corrections after restart. No approvals or site calls.')

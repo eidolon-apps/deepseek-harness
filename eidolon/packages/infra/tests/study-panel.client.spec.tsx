@@ -71,7 +71,10 @@ function mount(copy: Record<string, string> = zh) {
   const panel = () => host.querySelector<HTMLElement>('[role=tabpanel]:not([hidden])')!
   const button = (text: string, scope: HTMLElement = host) => [...scope.querySelectorAll('button')].find(el => el.textContent === text)!
   const click = (text: string, scope = panel()) => act(() => { button(text, scope).click() })
-  const review = () => click(t('studyReview'), host)
+  const review = () => act(() => {
+    const tabs = host.querySelectorAll<HTMLButtonElement>('[role=tab]')
+    Array.from(tabs).find(tab => tab.textContent?.startsWith(t('studyReview')))!.click()
+  })
   const row = (text: string) => [...panel().querySelectorAll('li')].find(item => item.textContent?.includes(text))!
   const expand = (text: string) => act(() => { row(text).querySelector<HTMLButtonElement>('button[aria-expanded]')!.click() })
   return { host, t, render, panel, button, click, row, expand, review, prepareDraft, showRequest, select }
@@ -85,6 +88,7 @@ it.each([zh, en])('opens $studyReview from the keyboard for one question without
   act(() => { tab.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true })) })
   expect(document.activeElement).toBe(button(copy.studyReview))
   expect(panel().textContent).toContain(proposal.question)
+  expect(panel().textContent).not.toContain(copy.studyJudgments)
   expect(panel().textContent).not.toContain(copy.branchHere)
   expand(proposal.question)
   expect(panel().textContent).not.toContain(copy.attempts)
@@ -198,6 +202,167 @@ const check: ResearchObservation = {
   inspection: { on: 'training', filters: 1, briefVersion: 1, trainingDigest: 'b'.repeat(64) },
   measurements: [{ name: 'conflicts', value: 0 }],
 }
+
+it.each([zh, en])('browses $studyJudgments by publication and keeps the selected evidence during updates', copy => {
+  const { render, review, panel, row, select, prepareDraft, t, expand } = mount(copy)
+  const earlier: EidolonWorkItem = {
+    ...original, title: 'Queues', sources: [
+      { id: trial.id, version: 1, relation: 'compare', role: 'Unfinished output', run: partial.run },
+      { id: check.id, version: 2, relation: 'use', role: 'Restricted group' },
+    ],
+  }
+  const revised: EidolonWorkItem = {
+    ...proposal, title: 'Counterexample', id: brandString<EidolonWorkId>('revised'),
+    decision: { verdict: 'refuted', action: 'revise', conclusion: 'The queue grew.', uncertainty: 'Few samples.' },
+    sources: [{ id: earlier.id, version: 1, relation: 'revise', role: 'Different hours' }],
+  }
+  const last: EidolonWorkItem = {
+    ...proposal, title: 'Later shift', id: brandString<EidolonWorkId>('last'),
+    decision: { verdict: 'unresolved', action: 'wait', conclusion: 'No readings yet.', uncertainty: 'Missing evidence.' },
+  }
+  function update(items: EidolonWorkItem[]) {
+    const origins = items.map(({ id, version }, index) => ({ id, version, revision: index + 1 }))
+    render({ ...plan, revision: items.length, items: [trial, ...items.toReversed()], observations: [check], origins })
+  }
+  update([earlier, revised])
+  review()
+  const choices = () => Array.from(panel().querySelectorAll<HTMLButtonElement>('button[aria-pressed]'))
+  const first = () => panel().querySelector('li')
+  const [prior, current] = choices()
+  expect(current!.getAttribute('aria-label')).toContain(copy.studyLatest)
+  expect(current!.getAttribute('aria-label')).toContain(copy.researchRefuted)
+  expect(first()).toBe(row(revised.title))
+  expect(prior!.getAttribute('aria-label')).toContain(copy.studyUnrated)
+  expand(trial.question)
+  act(() => { prior!.focus(); prior!.click() })
+  const browsing = first()!
+  expect(browsing).toBe(row(earlier.title))
+  expect(browsing.textContent).toContain(copy.researchCorrections)
+  expect(browsing.textContent).toContain(copy.checkFilteredTraining)
+  expect(browsing.textContent).toContain('delay · 0')
+  expect(browsing.textContent).toContain('summary.csv')
+  expect(browsing.textContent).not.toContain(t('researchAttempt', { number: 2, state: copy.done }))
+  update([earlier, revised, last])
+  expect(first()).toBe(browsing)
+  expect(document.activeElement).toBe(prior)
+  expect(prior!.getAttribute('aria-pressed')).toBe('true')
+  expect(choices()[2]!.getAttribute('aria-label')).toContain(copy.studyLatest)
+  expect(choices()[2]!.getAttribute('aria-label')).toContain(copy.researchUnresolved)
+  act(() => { choices()[2]!.click() })
+  expect(first()).toBe(row(last.title))
+  expect(first()!.textContent).toContain(last.decision!.uncertainty)
+  expect(browsing.textContent).not.toContain('delay · 0')
+  expect(row(trial.question).textContent).toContain('delay · 0')
+  expect(panel().querySelectorAll('li')).toHaveLength(4)
+  expect(select).not.toHaveBeenCalled()
+  expect(prepareDraft).not.toHaveBeenCalled()
+})
+
+it('follows new publications until the reader opens a judgment, even when titles match', () => {
+  const { render, review, panel, row, expand } = mount(en)
+  const newer = { ...original, id: trial.id, decision: { ...original.decision!, conclusion: 'Need to replicate.' } }
+  const third = { ...original, id: check.id, decision: { ...original.decision!, conclusion: 'Scope changed.' } }
+  function publish(items: EidolonWorkItem[]) {
+    const origins = items.map(({ id, version }, index) => ({ id, version, revision: index + 1 }))
+    render({ ...plan, items, origins, revision: items.length })
+  }
+  publish([original])
+  review()
+  publish([original, newer])
+  const entry = row(newer.decision.conclusion)
+  expect(panel().querySelector('li')).toBe(entry)
+  expand(newer.decision.conclusion)
+  publish([original, newer, third])
+  expect(panel().querySelector('li')).toBe(entry)
+  expect(entry.textContent).toContain(newer.decision.uncertainty)
+  const active = panel().querySelector('button[aria-pressed=true]')
+  expect(active?.getAttribute('aria-label')).not.toContain(en.studyLatest)
+  expect(panel().textContent).toContain(third.decision.conclusion)
+})
+
+it.each([zh, en])('keeps judgments with their recorded goals when the user changes direction in $studyReview', copy => {
+  const { render, review, row, panel, prepareDraft, select, host, t } = mount(copy)
+  const goal = 'Shorten waiting time'
+  const other = 'Reduce storage cost'
+  const second = { ...original, id: check.id, decision: { ...original.decision!, conclusion: 'No further delay.' } }
+  const third = { ...original, id: brandString<EidolonWorkId>('cost'), decision: { ...original.decision!, conclusion: 'Cost is unknown.' } }
+  const design = { ...proposal, id: trial.id, title: 'Sampling plan' }
+  const items = [design, original, second]
+  const origins = items.map(({ id, version }, index) => ({ id, version, revision: index + 1 }))
+  render({ ...plan, goal, revision: 3, items, origins })
+  const count = () => host.querySelector('[role=tab] [role=img]')?.getAttribute('aria-label')
+  expect(count()).toBe(t('studyJudgmentCount', { count: 2 }))
+  review()
+  const choices = () => Array.from(panel().querySelectorAll<HTMLButtonElement>('button[aria-pressed]'))
+  const first = () => panel().querySelector('li')
+  expect(first()).toBe(row(second.decision.conclusion))
+  expect(choices()[1]!.textContent).toContain(copy.studyLatest)
+  const changed = {
+    ...plan, goal: other, revision: 4, items: [{ ...design, version: 2 }, original, second, design],
+    origins: [...origins.map(origin => ({ ...origin, originalGoal: goal })), { id: design.id, version: 2, revision: 4 }],
+  }
+  render(changed)
+  expect(count()).toBe(t('studyJudgmentCount', { count: 2 }))
+  expect(panel().textContent).toContain(other)
+  expect(panel().textContent).toContain(copy.studyNoCurrentJudgment)
+  expect(panel().textContent).not.toContain(copy.studyLatest)
+  expect(panel().querySelector('button[aria-pressed=true]')).toBeNull()
+  expect(first()?.textContent).not.toContain(goal)
+  expect(row(second.decision.conclusion).textContent).toContain(copy.studyEarlierGoal + ' · ' + goal)
+  const earlier = choices()[0]!
+  expect(earlier.getAttribute('aria-label')).toContain(goal)
+  act(() => { earlier.focus(); earlier.click() })
+  const reading = first()
+  expect(reading?.textContent).toContain(original.decision!.uncertainty)
+  render({ ...changed, revision: 5, items: [...changed.items, third],
+    origins: [...changed.origins, { id: third.id, version: 1, revision: 5 }] })
+  expect(document.activeElement).toBe(earlier)
+  expect(first()).toBe(reading)
+  expect(reading?.textContent).toContain(goal)
+  expect(earlier.getAttribute('aria-pressed')).toBe('true')
+  expect(earlier.textContent).not.toContain(copy.studyLatest)
+  expect(choices()[2]!.textContent).toContain(copy.studyLatest)
+  expect(panel().textContent).not.toContain(copy.studyNoCurrentJudgment)
+  act(() => { choices()[2]!.click() })
+  expect(first()).toBe(row(third.decision.conclusion))
+  expect(first()?.textContent).not.toContain(goal)
+  expect(prepareDraft).not.toHaveBeenCalled()
+  expect(select).not.toHaveBeenCalled()
+})
+
+it('keeps an open judgment and its keyboard focus when a goal change makes it historical', () => {
+  const { render, review, row, panel } = mount(en)
+  const second = { ...original, id: trial.id, decision: { ...original.decision!, conclusion: 'Needs review.' } }
+  const items = [original, second]
+  const origins = items.map(({ id, version }, index) => ({ id, version, revision: index + 1 }))
+  render({ ...plan, items, origins, revision: 2 })
+  review()
+  const selected = panel().querySelector<HTMLButtonElement>('button[aria-pressed=true]')!
+  act(() => { selected.focus(); selected.click() })
+  const reading = row(second.decision.conclusion)
+  render({ ...plan, revision: 3, goal: 'Manage costs', items: [...items, { ...proposal, id: check.id }],
+    origins: [...origins.map(origin => ({ ...origin, originalGoal: plan.goal })), { id: check.id, version: 1, revision: 3 }] })
+  expect(document.activeElement).toBe(selected)
+  expect(selected.getAttribute('aria-label')).toContain(plan.goal)
+  expect(panel().querySelector('li')).toBe(reading)
+  expect(reading.textContent).toContain(second.decision.uncertainty)
+  expect(reading.textContent).toContain(en.studyEarlierGoal + ' · ' + plan.goal)
+  expect(panel().textContent).not.toContain(en.studyLatest)
+  expect(panel().textContent).toContain(en.studyNoCurrentJudgment)
+})
+
+it('does not name a latest judgment when a publication is shared or an origin is unavailable', () => {
+  const { render, review, panel } = mount(en)
+  const second = { ...original, id: trial.id, title: 'Another assessment' }
+  const items = [original, second]
+  const origins = items.map(({ id, version }) => ({ id, version, revision: 1 }))
+  render({ ...plan, items, origins })
+  review()
+  expect(panel().textContent).toContain(en.studyJudgments)
+  expect(panel().textContent).not.toContain(en.studyLatest)
+  render({ ...plan, items, origins: origins.slice(0, 1) })
+  expect(panel().textContent).not.toContain(en.studyLatest)
+})
 
 it.each([zh, en])('distinguishes matching trials with the same display names as the map in $studyReview', copy => {
   const { t, render, review, row, expand, click, select, prepareDraft } = mount(copy)
@@ -349,7 +514,7 @@ it('shows the report on its attempt and keeps an open run out of citation action
   expect(prepareDraft).not.toHaveBeenCalled()
 })
 
-it('removes the review when work is unavailable, belongs to another conversation or consists only of checks', () => {
+it('removes the review for unavailable or foreign work and offers it for checks alone', () => {
   const { render, review, host, expand, button, select, prepareDraft } = mount()
   render({ ...plan, items: [original] })
   review()
@@ -361,8 +526,9 @@ it('removes the review when work is unavailable, belongs to another conversation
   render({ ...plan, ownerId: brandString<SessionId>('other') })
   expect(host.textContent).not.toContain(proposal.question)
   render({ ...plan, revision: 0, items: [], observations: [check] })
-  expect(button(zh.studyReview)).toBeUndefined()
+  expect(button(zh.studyReview)).toBeDefined()
   expect(host.textContent).toContain(check.title)
+  expect(host.textContent).not.toContain(zh.studyJudgments)
   expect(select).not.toHaveBeenCalled()
   expect(prepareDraft).not.toHaveBeenCalled()
 })

@@ -8,7 +8,7 @@ import type { PrepareDraft } from './draft.ts'
 import type { NS } from './locales.ts'
 import { ReportReference } from './ReportReference.tsx'
 import { DraftReview } from './Playground.tsx'
-import { attemptName, workTitles } from './ResearchReference.ts'
+import { attemptName, pendingWorkLabel, workTitles } from './ResearchReference.ts'
 import css from './TrainingTab.module.css'
 
 type Copy = PropsLocale<typeof NS>
@@ -16,15 +16,15 @@ const tone: Record<EidolonWorkItem['status'], TagTone> = {
   proposed: 'neutral', blocked: 'warning', ready: 'info', running: 'info', pending: 'warning',
   done: 'neutral', failed: 'danger', stopped: 'neutral',
 }
-const stages = ['checking', 'preparing', 'submitting', 'submitted', 'queued', 'cleaning', 'executing', 'saving', 'reloading', 'releasing', 'unreachable', 'finished'] as const
+const stages = ['checking', 'preparing', 'deployed', 'submitting', 'submitted', 'queued', 'cleaning', 'executing', 'saving', 'reloading', 'releasing', 'unreachable', 'finished'] as const
 
 /** @param t - current locale. @param item - authorized work version. @returns last observed stage or durable status. */
 export function workState(t: Copy['t'], item: EidolonWorkItem) {
   const stage = stages.find(key => key === item.stage)
-  if (stage && item.status === 'running') return t(stage)
+  if (stage && item.status === 'running') return t(stage === 'finished' ? 'checkingReceipt' : stage)
   if (item.status === 'blocked' && item.inputBlock) return t('requestBlocked')
   if (item.status === 'failed') return t('runFailed')
-  if (item.status === 'pending') return t('pendingWork')
+  if (item.status === 'pending') return pendingWorkLabel(item.stage, t)
   if (item.status === 'ready' && item.deliverable === 'standard') return t('draftStandard')
   return t(item.status)
 }

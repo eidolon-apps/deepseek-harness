@@ -1,13 +1,15 @@
 /** Read-only review of one live plan. Navigation delegates to the original version and attempt controls. */
-import { useMemo, useState } from 'react'
+import { useMemo } from 'react'
 import { Button, IconChevronDownOutlineRegular, IconChevronRightOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
 import type { ArtifactCitation } from '../shared/artifacts.ts'
+import { researchKey } from '../shared/research.ts'
 import type { EidolonFact, EidolonPlan, EidolonWorkItem } from '../shared/training.ts'
 import type { NS } from './locales.ts'
 import { CheckSummary, relations, workRequirements, workState } from './Plan.tsx'
 import { attemptName } from './ResearchReference.ts'
+import { StudyChecks, StudyLinks, type CheckSelection, type StudyLocations } from './StudyChecks.tsx'
 import { studyReview, type StudyAttempt, type StudyRecord, type StudySource } from './study-review.ts'
 import canvas from './Canvas.module.css'
 import css from './StudyReview.module.css'
@@ -15,10 +17,19 @@ import css from './StudyReview.module.css'
 type Copy = PropsLocale<typeof NS>
 type Messages = Copy & { showRequest(request: ArtifactCitation): void }
 type Navigation = Messages & {
+  locations: StudyLocations
   titles: ReadonlyMap<string, string>
   openRecord(key: string, run?: string): void
 }
 type Review = Navigation & { records: ReadonlyMap<string, StudyRecord> }
+type ReviewRow = StudyRecord & { origin: NonNullable<EidolonPlan['origins']>[number] | undefined }
+
+/** Reading position within the current Session navigation. All content comes from the live plan. */
+export type StudyReading = {
+  pin?: { key: string; inspect: boolean }
+  expanded?: ReadonlySet<string>
+  checks?: CheckSelection
+}
 
 const fields = {
   question: 'researchQuestion', criteria: 'criteria', method: 'method', why: 'researchReason',
@@ -107,13 +118,64 @@ function Citation({ source, t, records, titles, openRecord }: Review & { source:
 }
 
 const verdicts = { supported: 'researchSupported', refuted: 'researchRefuted', unresolved: 'researchUnresolved' } as const
+const judgmentLabels = { ...verdicts, unrated: 'studyUnrated' } as const
 const directions = { continue: 'researchContinue', revise: 'researchRevise', wait: 'researchWait', stop: 'researchStop' } as const
 
-function RecordRow({ record, plan, ...props }: Review & { record: StudyRecord; plan: EidolonPlan }) {
+// A plan can list an older version after its correction or publish several judgments together.
+function judgmentOrder(rows: readonly ReviewRow[]) {
+  const decisions = rows.filter(row => row.item.decision)
+  const ordered = decisions.every(row => row.origin)
+  if (ordered) decisions.sort((left, right) => left.origin!.revision - right.origin!.revision)
+  const matching = decisions.filter(row => !row.origin?.originalGoal)
+  if (!ordered || !matching.length) return { decisions, initial: matching[0] }
+  const recent = matching.at(-1)!
+  const previous = matching.at(-2)
+  if (previous && previous.origin!.revision === recent.origin!.revision) {
+    return { decisions, initial: matching.find(row => row.origin!.revision === recent.origin!.revision) }
+  }
+  return { decisions, initial: recent, latest: recent }
+}
+
+function Judgments({ t, titles, decisions, current, latest, inspect }: Pick<Navigation, 't' | 'titles'> & {
+  decisions: readonly ReviewRow[]
+  current: StudyRecord | undefined
+  latest: StudyRecord | undefined
+  inspect(key: string): void
+}) {
+  const seen = new Set(decisions.map(row => row.item.decision!.verdict ?? 'unrated'))
+  return <div className={css.judgments} role="group" aria-label={t('studyJudgments')}>
+    <div className={css.legend}>
+      <strong>{t('studyJudgments')}</strong>
+      {Array.from(seen, verdict => <span key={verdict}>
+        <span className={css.mark} data-verdict={verdict} />{t(judgmentLabels[verdict])}
+      </span>)}
+      {decisions.some(row => row.origin?.originalGoal) && <span>
+        <span className={css.earlier} />{t('studyEarlierGoal')}
+      </span>}
+    </div>
+    <div className={css.choices}>
+      {decisions.map((row, index) => {
+        const verdict = row.item.decision!.verdict ?? 'unrated'
+        const label = [t('studyJudgment', { number: index + 1 }), t(judgmentLabels[verdict]), titles.get(row.key)]
+        const originalGoal = row.origin?.originalGoal
+        if (originalGoal) label.push(t('studyEarlierGoal'), originalGoal)
+        if (row === latest) label.push(t('studyLatest'))
+        return <Button key={row.key} className={css.choice} size="sm" aria-label={label.join(' · ')}
+          data-earlier={!!originalGoal} aria-pressed={current === row} onClick={() => inspect(row.key)}>
+          <span className={css.mark} data-verdict={verdict} />{index + 1}
+          {row === latest && <span>{t('studyLatest')}</span>}
+        </Button>
+      })}
+    </div>
+  </div>
+}
+
+function RecordRow({ record, plan, expanded, toggle, ...props }: Review & {
+  record: ReviewRow; plan: EidolonPlan; expanded: boolean; toggle(): void
+}) {
   const { t, openRecord, titles, showRequest } = props
   const { key, item, attempts, sources, corrections } = record
   const { decision, criteria, why, method, model } = item
-  const [expanded, expand] = useState(false)
   const ToggleIcon = expanded ? IconChevronDownOutlineRegular : IconChevronRightOutlineRegular
   const title = titles.get(key) ?? item.title
   const stated = item.facts?.some(fact => fact.field === 'decision.conclusion')
@@ -123,12 +185,12 @@ function RecordRow({ record, plan, ...props }: Review & { record: StudyRecord; p
   const previewGap = !decision && !!missing && !expanded
   const incomplete = attempts.filter(attempt => attempt.result?.missing.length).length
   return <li className={css.row}>
-    <Button size="sm" className={css.summary} aria-expanded={expanded} onClick={() => expand(!expanded)}>
+    <Button size="sm" className={css.summary} aria-expanded={expanded} onClick={toggle}>
       <span className={css.question}>
+        {record.origin?.originalGoal && <span className={canvas.metadata + ' ' + css.preview}>
+          {t('studyEarlierGoal')} · {record.origin.originalGoal}
+        </span>}
         <strong>{title}</strong>
-        {decision && <span className={css.preview}><span className={canvas.metadata}>{t('researchDecision')} · </span>{decision.conclusion}</span>}
-        {previewGap && <span className={css.preview}>{t('needs', { items: missing })}</span>}
-        {!decision && !previewGap && item.question !== item.title && <span className={css.preview}>{item.question}</span>}
       </span>
       <span className={css.state}>
         {decision?.verdict && <span>{t(verdicts[decision.verdict])}</span>}
@@ -141,6 +203,9 @@ function RecordRow({ record, plan, ...props }: Review & { record: StudyRecord; p
         {incomplete > 0 && <span className={css.warning}>{t('studyIncomplete', { count: incomplete })}</span>}
         {!!corrections.length && <span className={css.warning}>{t('researchCorrections')}</span>}
       </span>
+      {decision && <span className={css.preview}><span className={canvas.metadata}>{t('researchDecision')} · </span>{decision.conclusion}</span>}
+      {previewGap && <span className={css.preview}>{t('needs', { items: missing })}</span>}
+      {!decision && !previewGap && item.question !== item.title && <span className={css.preview}>{item.question}</span>}
       <ToggleIcon size={14} />
     </Button>
     {expanded && <div className={css.expanded}>
@@ -150,6 +215,10 @@ function RecordRow({ record, plan, ...props }: Review & { record: StudyRecord; p
         </span>
         <Button size="sm" variant="outline" onClick={() => openRecord(key)}>{t('studyOpen')}</Button>
       </div>
+      {sources.length > 0 && <div className={css.group}>
+        <strong>{t('studySources')}</strong>
+        {sources.map(source => <Citation {...props} key={JSON.stringify(source.ref)} source={source} />)}
+      </div>}
       {(why || criteria || method || model || decision || missing) && <dl className={css.terms}>
         {decision && item.question !== item.title && <><dt>{t('researchQuestion')}</dt><dd>{item.question}</dd></>}
         {why && <><dt>{t('researchReason')}</dt><dd>{why}</dd></>}
@@ -161,6 +230,7 @@ function RecordRow({ record, plan, ...props }: Review & { record: StudyRecord; p
         {decision?.next && <><dt>{t('researchNext')}</dt><dd>{decision.next}</dd></>}
       </dl>}
       {decision?.action === 'stop' && <span className={canvas.metadata}>{t('studyStop')}</span>}
+      <StudyLinks plan={plan} item={item} {...props} />
       <FactLinks t={t} item={item} showRequest={showRequest} />
       {corrections.map(id => <Button size="sm" className={css.link} key={id} onClick={() => openRecord(id)}>
         <span>{t('revisedTo')} · {titles.get(id)}</span><IconChevronRightOutlineRegular size={14} />
@@ -169,27 +239,47 @@ function RecordRow({ record, plan, ...props }: Review & { record: StudyRecord; p
         <strong>{t('attempts')}</strong>
         {attempts.map(attempt => <Attempt key={attempt.run} attempt={attempt} record={record} t={t} openRecord={openRecord} />)}
       </div>}
-      {sources.length > 0 && <div className={css.group}>
-        <strong>{t('studySources')}</strong>
-        {sources.map(source => <Citation {...props} key={JSON.stringify(source.ref)} source={source} />)}
-      </div>}
     </div>}
   </li>
 }
 
 /**
  * @param props - authorized work and callbacks for opening the matching record or original message.
- * @returns independent disclosures in plan order. Expanding a row leaves the graph selection unchanged.
+ * @returns one disclosure per version. Only judgments for the current goal are promoted unless the reader selects one.
  */
-export function StudyReview({ plan, ...props }: Navigation & { plan: EidolonPlan }) {
-  const records = useMemo(() => new Map(studyReview(plan).map(row => [row.key, row])), [plan])
+export function StudyReview({ plan, reading, change, ...props }: Navigation & {
+  plan: EidolonPlan; reading: StudyReading; change(value: StudyReading): void
+}) {
+  const { rows, records, decisions, latest, initial } = useMemo(() => {
+    const origins = new Map(plan.origins?.map(origin => [researchKey(origin), origin]))
+    const rows = studyReview(plan).map(row => ({ ...row, origin: origins.get(row.key) }))
+    return { rows, records: new Map(rows.map(row => [row.key, row])), ...judgmentOrder(rows) }
+  }, [plan])
+  const { pin } = reading
+  const current = decisions.find(row => row.key === pin?.key) ?? initial
+  const ordered = rows.filter(row => row !== current)
+  if (current) ordered.unshift(current)
   return <>
     {plan.goal.trim() && <div className={css.goal}>
       <span className={canvas.metadata}>{props.t('studyGoal')}</span>
       <strong>{plan.goal}</strong>
     </div>}
-    <ul className={css.review}>
-      {Array.from(records.values(), record => <RecordRow key={record.key} plan={plan} record={record} records={records} {...props} />)}
-    </ul>
+    <StudyChecks plan={plan} {...props} selection={reading.checks} change={checks => change({ ...reading, checks })} />
+    {decisions.length > 0 && !initial && <div className={canvas.metadata}>{props.t('studyNoCurrentJudgment')}</div>}
+    {decisions.length > 1 && <Judgments t={props.t} titles={props.titles} decisions={decisions}
+      current={current} latest={latest} inspect={key => change({ ...reading, pin: { key, inspect: true } })} />}
+    {ordered.length > 0 && <ul className={css.review}>
+      {ordered.map(record => {
+        const { key } = record
+        const open = (pin?.key === key && pin.inspect) || !!reading.expanded?.has(key)
+        return <RecordRow key={key} plan={plan} record={record} records={records} expanded={open} toggle={() => {
+          const expanded = new Set(reading.expanded)
+          if (open) expanded.delete(key)
+          else expanded.add(key)
+          const hold = current === record || (!current && record.item.decision && !open)
+          change({ ...reading, expanded, ...hold && { pin: { key, inspect: false } } })
+        }} {...props} />
+      })}
+    </ul>}
   </>
 }

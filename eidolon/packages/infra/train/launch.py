@@ -160,8 +160,16 @@ class Order:
         if self.stopping.exists():
             self.stop()
             return
+        controller = modal.Function.from_name(order["app"], "run")
+        if self.experiment or self.report:
+            say("deployed")
+            # Resolve the deployed entry before submitting inputs. A lookup failure has no call ID.
+            controller.hydrate()
+            if self.stopping.exists():
+                self.stop()
+                return
         say("submitting")
-        call = modal.Function.from_name(order["app"], "run").spawn(sent)
+        call = controller.spawn(sent)
         self.call_path.write_text(call.object_id)
         say("submitted")
 

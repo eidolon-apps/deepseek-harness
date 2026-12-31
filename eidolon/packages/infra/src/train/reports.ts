@@ -1,7 +1,7 @@
 /** Approval, dispatch and recovery of single-item CPU reports via the connected Infra launcher and DSH Jobs. */
 
 import { createHash, randomUUID } from 'node:crypto'
-import { mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { extname, join, resolve, sep } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { fileURLToPath } from 'node:url'
@@ -25,13 +25,27 @@ declare module '@deepseek-ai/dsh-jobs' {
 
 const SCRIPTS = fileURLToPath(new URL('../../train/', import.meta.url))
 const LAUNCHER = join(SCRIPTS, 'launch.py')
-const stages = ['checking', 'preparing', 'submitting', 'submitted', 'queued', 'cleaning', 'executing', 'saving', 'releasing', 'reloading', 'finished']
+const stages = ['checking', 'preparing', 'deployed', 'submitting', 'submitted', 'queued', 'cleaning', 'executing', 'saving', 'releasing', 'reloading', 'finished'] as const
+type Stage = typeof stages[number]
 const hash = (data: string | Buffer): string => createHash('sha256').update(data).digest('hex')
 const result = z.object({
   run: z.string(), local: z.string(), error: z.string().optional(),
   seconds: z.number().nonnegative().optional(), report: reportScores.optional(), experiment: manifest.optional(),
 })
-const progress = z.object({ stage: z.string() })
+const progress = z.object({ stage: z.enum([...stages, 'unreachable']) })
+
+/** A local marker describes the last saved identifier, never an execution result or permission. */
+function recordedStage(path: string, limit: number): Stage | undefined {
+  const call = path.replace(/\.json$/u, '.call')
+  const app = path.replace(/\.json$/u, '.app')
+  try {
+    if (existsSync(call)) return /^fc-[\w-]+$/u.test(readLocalFile(call, limit)) ? 'submitted' : undefined
+    if (existsSync(app) && /^ap-[\w-]+$/u.test(readLocalFile(app, limit))) return 'deployed'
+  } catch (_unreadable) {
+    // A missing, linked or unreadable marker leaves the order unconfirmed.
+    return undefined
+  }
+}
 
 interface Settings extends Pick<RunSettings, 'home' | 'cpuCores' | 'cpuMemoryMiB' | 'gpuCores' | 'gpuMemoryMiB' | 'holdoutFile'> {
   readonly maxExperimentGpus: number
@@ -144,10 +158,29 @@ export class Reports {
 
   /**
    * @param record - authorized local history.
-   * @returns aggregate reports without source files or private order details.
+   * @returns aggregate reports without source files or private order details. Unconfirmed
+   * attempts expose at most the last local marker for an order verified on this Host.
    */
   summary(record: TrainingRecord) {
-    return planView(record.work, record.sessionId, record.reportVolume, this.active)
+    const view = planView(record.work, record.sessionId, record.reportVolume, this.active)
+    if (!view || !record.work.open.size) return view
+    const saved = new Map<string, Stage>()
+    for (const entry of record.work.versions) {
+      if (!entry.start || entry.outcome || this.active.has(entry.start.run)) continue
+      try {
+        const start = this.openOrder(record, entry)
+        const stage = recordedStage(this.path(record, start), this.settings.maxViewBytes)
+        if (stage) saved.set(start.run, stage)
+      } catch (failure) {
+        // A different Host, inaccessible order or stale binding must not hide the rest of the plan.
+        if (!(failure instanceof TrainingError)) throw failure
+      }
+    }
+    if (!saved.size) return view
+    return { ...view, items: view.items.map(item => {
+      const stage = item.status === 'pending' && item.run && saved.get(item.run)
+      return stage ? { ...item, stage } : item
+    }) }
   }
 
   /**
@@ -304,7 +337,8 @@ export class Reports {
 
   private async watch(record: TrainingRecord, submission: ReportStart, command: 'start' | 'follow', handle: JobHandle, signal: AbortSignal, grant?: ComputeGrant): Promise<JobOutcome> {
     const { run, id, version, local } = submission
-    let observed = -1
+    let observed: Stage | undefined
+    const unconfirmed = () => pending(submission, observed, command)
     let finished = false
     let submitted = false
     try {
@@ -317,14 +351,16 @@ export class Reports {
       if (!versioned) mismatch()
       this.openOrder(record, versioned)
       const path = this.path(record, submission)
+      if (command === 'follow') observed = recordedStage(path, this.settings.maxViewBytes)
       const { exitCode } = await this.infra.python([LAUNCHER, command, path], {
         signal, ...grant && { loginKey: grant.loginKey },
         onLine: line => {
           const stage = progress.safeParse(parse(line)).data?.stage
           if (!stage) return
-          const index = stages.indexOf(stage)
-          if (stage !== 'unreachable' && (index === -1 || index < observed)) return
-          if (index >= 0) observed = index
+          if (stage !== 'unreachable') {
+            if (observed && stages.indexOf(stage) < stages.indexOf(observed)) return
+            observed = stage
+          }
           const tracker = this.active.get(run)
           if (tracker) tracker.progress = stage
           if (stage === 'submitting' || stage === 'submitted') submitted = true
@@ -334,18 +370,18 @@ export class Reports {
       })
       if (signal.aborted) return { status: 'killed', detail: `Tracking stopped. Check ${run} before continuing.` }
       if (!finished || exitCode !== 0) {
-        if (command === 'follow' || submitted || hasSubmission(path)) return pending(submission)
+        if (command === 'follow' || submitted || hasSubmission(path)) return unconfirmed()
       } else {
         const data = readLocalFile(path.replace(/\.json$/u, '.result.json'), this.settings.maxViewBytes)
         const receipt = result.safeParse(parse(data)).data
         if (!receipt || receipt.run !== run || receipt.local !== local
-          || [receipt.error, receipt.report, receipt.experiment].filter(field => field !== undefined).length !== 1) return pending(submission)
+          || [receipt.error, receipt.report, receipt.experiment].filter(field => field !== undefined).length !== 1) return unconfirmed()
         const { report, seconds, error } = receipt
         const item = record.work.versions.find(entry => entry.start?.run === run)?.item
         if (item?.experiment && error === undefined) {
           const data = receipt.experiment
           if (!data || report || seconds === undefined || !matchesOutputs(item.experiment, data)
-            || data.files.reduce((sum, file) => sum + file.bytes, 0) > this.settings.maxReportBytes) return pending(submission)
+            || data.files.reduce((sum, file) => sum + file.bytes, 0) > this.settings.maxReportBytes) return unconfirmed()
           const { releaseDigest: proof } = confirmedRelease(path, this.settings.maxViewBytes, true)
           const complete = !data.missing.length
           await this.end(record, submission, { status: complete ? 'done' : 'failed', experiment: data, seconds }, proof)
@@ -365,7 +401,7 @@ export class Reports {
       return { status: 'failed', detail: `${id} v${String(version)} failed. Check the site and approved inputs before revising the plan.` }
     } catch (_failure) {
       // The launcher may already have submitted the call. Its stderr can contain private data.
-      return pending(submission)
+      return unconfirmed()
     }
   }
 
@@ -398,6 +434,18 @@ export class Reports {
   }
 }
 
-function pending({ id, version }: ReportStart): JobOutcome {
-  return { status: 'failed', detail: `${id} v${String(version)} is unconfirmed. Use train_report follow to check the original call. Do not resubmit.` }
+function pending({ id, version }: ReportStart, stage?: Stage, command?: 'start' | 'follow'): JobOutcome {
+  let checkpoint = ''
+  if (stage === 'preparing') checkpoint = ' Deployment is unconfirmed.'
+  if (stage === 'deployed') checkpoint = ' Deployment was recorded. No call ID was confirmed.'
+  if (stage === 'submitting') checkpoint = ' Entry resolved. Input transfer or submission may be incomplete. No call ID was confirmed.'
+  if (stage === 'submitted' || stage === 'queued' || stage === 'cleaning' || stage === 'executing' || stage === 'saving') {
+    checkpoint = ' A call ID was recorded. The outcome is unverified.'
+  }
+  if (stage === 'releasing') checkpoint = ' Resource release is unconfirmed.'
+  if (stage === 'reloading' || stage === 'finished') checkpoint = ' The result and release checks have not both been verified.'
+  const recovery = command === 'follow'
+    ? 'Report what remains unknown. Avoid repeated checks without new evidence or a request to keep monitoring.'
+    : 'Use train_report follow to check the original order.'
+  return { status: 'failed', detail: `${id} v${String(version)} is unconfirmed.${checkpoint} ${recovery} Use stop only for requested cancellation. Do not resubmit.` }
 }

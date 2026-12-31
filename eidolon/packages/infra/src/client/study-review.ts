@@ -60,7 +60,7 @@ function attempts(item: EidolonWorkItem): readonly StudyAttempt[] {
 /**
  * @param plan - live plan from the owning Session, including any historical work versions.
  * @returns work in plan order with each source resolved independently. Unavailable versions and
- * attempts stay missing. Standalone checks remain in the relationship view.
+ * attempts stay missing. The review lists standalone checks separately.
  */
 export function studyReview(plan: EidolonPlan): readonly StudyRecord[] {
   const { records, corrections } = researchIndex(plan)

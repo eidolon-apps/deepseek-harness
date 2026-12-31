@@ -62,7 +62,7 @@ async function host(maxReportBytes = 4096) {
   const launchKeys: (string | undefined)[] = []
   const autoCompute = vi.fn<() => AbortSignal | undefined>()
   const control = {
-    beforeReceipt: Promise.resolve(), identity: { ...account }, hold: false, lost: false, stopFails: false, mismatch: '', unreadable: false, available: true,
+    beforeReceipt: Promise.resolve(), identity: { ...account }, hold: false, lost: false, interrupt: '', stopFails: false, mismatch: '', unreadable: false, available: true,
   }
   const python: EidolonInfra['python'] = async ([program, action, path], { signal, onLine, loginKey }) => {
     if (program.endsWith('identity.py')) {
@@ -85,11 +85,23 @@ async function host(maxReportBytes = 4096) {
     }
     if (action === 'start') {
       writeFileSync(file('.submitting'), 'request')
+      emit('preparing')
+      if (control.interrupt === 'preparing') return { exitCode: 1, stderr: 'private-error' }
       writeFileSync(file('.app'), 'ap-test')
+      emit('deployed')
+      if (control.interrupt === 'deployed') return { exitCode: 1, stderr: 'private-error' }
+      emit('submitting')
       if (control.lost) return { exitCode: 1, stderr: 'private-error' }
     }
     writeFileSync(file('.call'), 'fc-test')
     emit('submitted')
+    if (control.interrupt) {
+      emit(control.interrupt)
+      emit('unreachable')
+      emit('preparing')
+      emit('private-diagnostic')
+      return { exitCode: 1, stderr: 'private-error' }
+    }
     if (control.hold) {
       await new Promise<void>(resolve => signal.addEventListener('abort', () => resolve(), { once: true }))
       return { exitCode: null, stderr: 'private-aborted' }
@@ -296,17 +308,19 @@ it('reattaches after reopening SQLite, rejects duplicate dispatch and indexes ve
   first.control.lost = true
   await first.plan(custom)
   await first.report()
-  await first.jobs.outcomes[0]
+  expect(await first.jobs.outcomes[0]).toMatchObject({ detail: expect.stringContaining('Input transfer or submission') })
   const run = first.item('policy')!.run!
-  expect(first.item('policy')?.status).toBe('pending')
+  expect(first.item('policy')).toMatchObject({ status: 'pending', stage: 'deployed' })
   await ctx.fiber.dispose()
   ctx = new Context()
   const { report, jobs, item, store, sessionId, ask, commands } = await host()
+  expect(item('policy')).toMatchObject({ run, status: 'pending', stage: 'deployed' })
   expect((await report()).error?.info?.code).toBe('RUN_ACTIVE')
   expect((await report({ ...start, action: 'retry', retryOf: run })).isError).toBe(true)
   expect((await report({ ...start, action: 'follow' })).isError).toBeFalsy()
   expect(await jobs.outcomes[0]).toMatchObject({ status: 'completed' })
   expect(item('policy')).toMatchObject({ run, status: 'done', result: { run, metrics: [{ name: 'gain', value: 0.25 }] } })
+  expect(item('policy')?.stage).toBeUndefined()
   expect(reusableAssets(store.get(sessionId)!)).toMatchObject([{ run, summary: { type: 'experiment', files: 2, metrics: 1 } }])
   expect(ask).not.toHaveBeenCalled()
   expect([...first.commands, ...commands]).toEqual(['start', 'follow'])
@@ -498,6 +512,10 @@ it('pins a judgment to an exact measurement across reopen without granting execu
   if (part.type !== 'text') throw new Error('Expected exact check')
   expect(JSON.parse(part.text)).toEqual({ revision: 1, check: first })
   expect((await plan({ revision: 1, goal: 'A different limit', items: [design('new-limit', 'Check new limit')] })).isError).toBeFalsy()
+  const changed = logs.at(-1)!.message.content[0]!
+  if (changed.type !== 'text') throw new Error('Expected the new plan')
+  expect(changed.text).not.toContain('Check the limit')
+  expect(changed.text).not.toContain('originalGoal')
   expect(record().work.latest.get(result.id)?.item.version).toBe(1)
   expect(ask).not.toHaveBeenCalled()
   expect(commands).toEqual([])
@@ -1035,6 +1053,7 @@ it('recovers a lost call without a second approval or submission, rejecting a mo
   expect(item('policy')?.status).toBe('pending')
   const order = readFileSync(orderPath())
   writeFileSync(orderPath(), '{}')
+  expect(item('policy')?.stage).toBeUndefined()
   const follow = { ...start, action: 'follow' }
   expect((await report(follow)).error?.info?.code).toBe('RECORD_DAMAGED')
   writeFileSync(orderPath(), order)
@@ -1043,6 +1062,69 @@ it('recovers a lost call without a second approval or submission, rejecting a mo
   expect(commands).toEqual(['start', 'follow'])
   expect(ask).toHaveBeenCalledOnce()
   expect(item('policy')?.status).toBe('done')
+})
+
+it.each([
+  ['preparing', undefined, 'Deployment is unconfirmed'],
+  ['deployed', 'deployed', 'No call ID was confirmed'],
+  ['submitted', 'submitted', 'A call ID was recorded'],
+  ['releasing', 'submitted', 'Resource release is unconfirmed'],
+  ['reloading', 'submitted', 'result and release checks'],
+] as const)('reports the last confirmed point at %s without disclosing identifiers or a result', async (interrupt, marker, detail) => {
+  const { control, jobs, plan, report, item, commands, logs } = await host()
+  inputs()
+  control.interrupt = interrupt
+  await plan(custom)
+  await report()
+  const outcome = await jobs.outcomes[0]
+  expect(outcome).toMatchObject({ status: 'failed', detail: expect.stringContaining(detail) })
+  expect(outcome?.detail).toMatch(/follow.*stop.*Do not resubmit/u)
+  const current = item('policy')
+  expect(current?.status).toBe('pending')
+  expect(current?.stage).toBe(marker)
+  expect(current?.result).toBeUndefined()
+  await report({ ...start, action: 'read' })
+  expect(JSON.stringify([logs, outcome])).not.toMatch(/private-|ap-test|fc-test/u)
+  expect(commands).toEqual(['start'])
+})
+
+it('reports uncertainty after an inconclusive follow and keeps the same attempt available for a later check', async () => {
+  const { control, jobs, plan, report, item, commands } = await host()
+  inputs()
+  control.interrupt = 'submitted'
+  await plan(custom)
+  await report()
+  await jobs.outcomes[0]
+  const run = item('policy')!.run
+  const follow = { ...start, action: 'follow', run }
+  await report(follow)
+  const checked = await jobs.outcomes[1]
+  expect(checked?.detail).toMatch(/A call ID was recorded.*Avoid repeated checks.*Do not resubmit/u)
+  expect(checked?.detail).not.toContain('Use train_report follow')
+  expect(item('policy')).toMatchObject({ status: 'pending', run })
+  control.interrupt = ''
+  await report(follow)
+  expect(await jobs.outcomes[2]).toMatchObject({ status: 'completed' })
+  expect(item('policy')).toMatchObject({ status: 'done', run })
+  expect(commands).toEqual(['start', 'follow', 'follow'])
+})
+
+it('withholds malformed or linked call markers while keeping the original pending item readable', async () => {
+  const { control, jobs, plan, report, item, orderPath, commands } = await host()
+  control.lost = true
+  await plan(data)
+  await report()
+  await jobs.outcomes[0]
+  const file = orderPath().replace(/\.json$/u, '.call')
+  writeFileSync(file, 'fc-test\nprivate-log')
+  expect(item('policy')?.stage).toBeUndefined()
+  rmSync(file)
+  const foreign = join(folder, 'foreign-marker')
+  writeFileSync(foreign, 'fc-test')
+  linkSync(foreign, file)
+  expect(item('policy')?.stage).toBeUndefined()
+  expect(item('policy')?.status).toBe('pending')
+  expect(commands).toEqual(['start'])
 })
 
 it.each(['cancel', 'stop', 'unconfirmed', 'dispose', 'job_kill', 'custom'])('handles %s while a report is running', async (action) => {

@@ -53,7 +53,8 @@ export function reportCompletion(card: ResultCard, history: PlaygroundHistory | 
  * @param history - the same Session’s current published commits.
  * @param occurrences - authorized messages on the loaded pages.
  * @param run - exact attempt when the reference names a result.
- * @returns the first message publishing this version. Never substitutes a read of a newer revision.
+ * @returns a save with its preceding user message, or the earliest loaded result for the same commit.
+ * A read can share the commit of a save or check, so the result alone cannot establish first publication.
  */
 export function researchOrigin(
   plan: EidolonPlan, item: EidolonWorkItem | ResearchObservation, history: PlaygroundHistory | undefined,
@@ -72,7 +73,8 @@ export function researchOrigin(
   const matches = occurrences.filter(row => !row.citation && row.target.ownerId === plan.ownerId && row.commitId === commits[0]!.commitId
     && (report ? row.kinds.includes('report') && row.target.itemId === item.id && row.target.version === item.version
       : row.kinds.includes('plan') && row.target.plan && row.target.version === revision))
-  return matches.sort((a, b) => a.resultSeq - b.resultSeq)[0]
+  const save = matches.find(row => row.target.plan && row.request)
+  return save ?? matches.sort((a, b) => a.resultSeq - b.resultSeq)[0]
 }
 
 function published(record: TrainingHead, entry: ArtifactOccurrence, kind: ArtifactKind): ResultAddress {

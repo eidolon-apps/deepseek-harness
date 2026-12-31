@@ -9,7 +9,7 @@ import { advise, adviceParameter, researchReview } from './advice.ts'
 import { computeDecision } from '../approval.ts'
 import { TrainingError } from './error.ts'
 import { findFactMessages } from './fact-locations.ts'
-import { requireFactReader, visiblePlan } from './fact-view.ts'
+import { requireFactQuote, requireFactReader, visiblePlan } from './fact-view.ts'
 import type { ArtifactLocations } from './artifacts.ts'
 import { json, locatedOutput, navigate } from './output.ts'
 import { criteriaLimit, readyItem, revisePlan } from './plan.ts'
@@ -26,18 +26,21 @@ const attempt = {
   ...reference,
   run: { type: 'string', description: 'Pin an exact finished attempt. Omit for the design alone.' },
 } as const
-const fact = {
-  type: 'object', additionalProperties: false,
+const field = {
+  type: 'string', required: true, enum: ['question', 'criteria', 'why', 'method', 'decision.conclusion', 'decision.uncertainty'],
+} as const
+const message = {
+  type: 'object', required: true, additionalProperties: false,
   properties: {
-    field: { type: 'string', required: true, enum: ['question', 'criteria', 'why', 'method', 'decision.conclusion', 'decision.uncertainty'] },
-    message: {
-      type: 'object', required: true, additionalProperties: false,
-      properties: {
-        turnSeq: { type: 'integer', required: true }, messageSeq: { type: 'integer', required: true },
-        messageId: { type: 'string', required: true },
-      },
-    },
+    turnSeq: { type: 'integer', required: true }, messageSeq: { type: 'integer', required: true },
+    messageId: { type: 'string', required: true },
   },
+} as const
+const fact = {
+  oneOf: [
+    { type: 'object', additionalProperties: false, properties: { field, quote: { type: 'string', required: true } } },
+    { type: 'object', additionalProperties: false, properties: { field, message } },
+  ],
 } as const
 const change = {
   type: 'object', additionalProperties: false,
@@ -78,7 +81,7 @@ const change = {
     },
     facts: {
       type: 'array', items: fact,
-      description: 'Bind a field to the exact human message that supplied it. Use positions from locate, never the later save request or a guessed position. For measurements use sources instead.',
+      description: 'Cite a user statement by field with a short exact quote unique to one direct human message here, or a message position from locate. Cite the original statement, never a later save request. A link does not verify the claim. Use sources for tool measurements.',
     },
     sources: {
       type: 'array', description: 'Pin exact earlier decision or train_inspect check versions. A check grants no file access. New choice: use shared design. Replacement: use shared parent and replace old choice. Editing a proposal\'s files, method or model requires revise pinned to its current version. Comparison: compare each candidate. Sources grant no permission.',
@@ -114,6 +117,7 @@ function requireRecord(record: TrainingRecord | undefined): TrainingRecord {
 }
 
 function evidence(item: EidolonWorkItem): string {
+  if (item.status === 'pending') return 'The original attempt is unconfirmed. If follow brings no new evidence, explain the gap. Do not resubmit.'
   if (item.experiment) return item.result
     ? 'Artifacts were reloaded on Infra. Metrics are program outputs, not independent validation. Check missing files.'
     : 'No verified experiment outputs. Follow the original job if its state is uncertain.'
@@ -150,7 +154,7 @@ export function registerWorkTools(
 
   ctx.tools.register(defineTool({
     name: 'train_plan',
-    description: 'Read with {}. To save a decision include revision (0 on first edit) and items. Pin earlier versions in items[].sources. Put judgments in items[].decision. Never select proposals. For review only use lookup or advise. Never executes.',
+    description: 'Read with {}. Save with revision (0 on first edit) and items. For an ongoing record, save each judgment that changes a choice once in items[].decision within the user’s current scope. Pin earlier versions in items[].sources. Never select proposals. For review only use lookup or advise. Never executes.',
     parameters: {
       advise: adviceParameter,
       locate: {
@@ -211,7 +215,14 @@ export function registerWorkTools(
         return navigate(exec, record, { ownerId: view.ownerId, itemId: item.id, version }, { revision: record.work.revision, goal: saved.goal, item, ...researchReview(view, [item]) })
       }
       if (Object.keys(args).length > 0) {
-        const update = revisePlan(record.work, args)
+        const items = args.items?.map(item => {
+          if (!item.facts) return item
+          const facts = item.facts.map(source => 'message' in source ? source : {
+            field: source.field, message: requireFactQuote(agent.session, source.quote, requireFactReader(locations?.())),
+          })
+          return { ...item, facts }
+        })
+        const update = revisePlan(record.work, items ? { ...args, items } : args)
         exec.signal.throwIfAborted()
         record.append(update)
         await record.commit()

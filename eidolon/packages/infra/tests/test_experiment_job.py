@@ -125,6 +125,8 @@ class ExperimentJob(unittest.TestCase):
             with self.assertRaises(ConnectionError):
                 launcher.Order(path).submit()
             self.assertFalse(path.with_suffix(".call").exists())
+            controller.hydrate.assert_called_once_with()
+            self.assertEqual([event.args[0] for event in launcher.say.call_args_list], ["preparing", "deployed", "submitting"])
             launcher.Order(path).follow()
             controller.spawn.assert_called_once()
             process.assert_called_once()

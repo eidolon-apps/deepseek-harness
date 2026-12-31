@@ -3,7 +3,7 @@ import type { Session } from '@deepseek-ai/dsh-session'
 import type { ArtifactCitation } from '../shared/artifacts.ts'
 import type { EidolonPlan } from '../shared/training.ts'
 import type { ArtifactLocations } from './artifacts.ts'
-import { verifiedFactMessages } from './fact-locations.ts'
+import { findFactMessages, verifiedFactMessages } from './fact-locations.ts'
 import { TrainingError } from './error.ts'
 import type { Entry } from './record.ts'
 
@@ -11,6 +11,21 @@ import type { Entry } from './record.ts'
 export function requireFactReader(locations: ArtifactLocations | undefined): ArtifactLocations {
   if (!locations) throw new TrainingError('Message locations are unavailable. Reopen the conversation before citing a message.', 'BRIEF_NOT_READY')
   return locations
+}
+
+/**
+ * @param session - authorized main Session of the edit.
+ * @param quote - literal phrase supplied for one field of a user report.
+ * @param locations - active reader registered by the Host.
+ * @returns the original message position for publication checks, without the quoted text.
+ * @throws {TrainingError} if the phrase fails to identify exactly one direct human message.
+ */
+export function requireFactQuote(session: Session, quote: string, locations: ArtifactLocations): ArtifactCitation {
+  const messages = findFactMessages(session, quote, locations)
+  if (messages.length !== 1) {
+    throw new TrainingError('No change saved. A quote must match exactly one direct human message here. Use a more specific phrase or train_plan locate. Ask if the source is unclear.', 'BRIEF_INVALID')
+  }
+  return messages[0]!
 }
 
 /**

@@ -65,6 +65,7 @@ let last
   await track('initial', { action: 'start' }, 'failed')
   const { item } = await send('unknown', 'train_report', { ...target, action: 'read' })
   assert.equal(item.status, 'pending')
+  assert.equal(item.stage, 'deployed')
   assert.equal(item.result, undefined)
   first = item.run
   assert.deepEqual(commands(), [{ action: 'start', run: first }])
@@ -72,6 +73,10 @@ let last
 {
   await using harness = new DeepSeekHarness(options)
   const { send, track } = await open(harness, true)
+  const reopened = await send('check-order', 'train_report', { ...target, action: 'read' })
+  assert.deepEqual([reopened.item.run, reopened.item.status, reopened.item.stage], [first, 'pending', 'deployed'])
+  assert.match(reopened.evidence, /no new evidence.*Do not resubmit/u)
+  assert(!JSON.stringify(reopened).includes('ap-' + first))
   const retry = { ...target, action: 'retry', retryOf: first }
   const advice = await send('ask', 'train_plan', { advise: { ...target, goal: 'retry', run: first, execute: true } })
   assert.equal(advice.route, 'follow')

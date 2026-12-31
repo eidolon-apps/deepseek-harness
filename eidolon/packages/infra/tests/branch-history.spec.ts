@@ -143,6 +143,31 @@ it('accepts a human statement supporting the conclusion alone, without granting 
   expect(read([first, correction], 'corrected').facts?.[0]?.message).toEqual(later)
 })
 
+it('projects goals per publication without revising past judgments or persisting display labels', () => {
+  const base = edit([], [design('base')])
+  const decision = { verdict: 'supported', conclusion: 'Meets the threshold', uncertainty: 'Small sample', action: 'stop' }
+  const finding = edit([base], [{ ...design('finding'), decision, why: 'No further checks requested', sources: [source('base', 'use')] }])
+  const log = [base, finding]
+  const change = plan.parse({ ...revisePlan(workHistory(log), { revision: 2, goal: 'Estimate cost' }), at })
+  const history = workHistory([...log, change])
+  expect(change.items.map(item => item.id)).toEqual(['base'])
+  expect(history.latest.get('finding')?.item).toEqual(finding.items[0])
+  const view = planView(history, owner, 'local')!
+  expect(view.origins).toEqual([
+    { ...target('base'), revision: 1, originalGoal: base.goal },
+    { ...target('finding'), revision: 2, originalGoal: base.goal },
+    { ...target('base', 2), revision: 3 },
+  ])
+  for (const item of view.items) expect(item).not.toHaveProperty('originalGoal')
+  const back = edit([...log, change], [])
+  expect(planView(workHistory([...log, change, back]), owner, 'local')!.origins).toEqual([
+    { ...target('base'), revision: 1 },
+    { ...target('finding'), revision: 2 },
+    { ...target('base', 2), revision: 3, originalGoal: change.goal },
+    { ...target('base', 3), revision: 4 },
+  ])
+})
+
 const hash = 'a'.repeat(64)
 const digests = [hash, 'b'.repeat(64)]
 const attempt = start.parse({

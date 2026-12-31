@@ -15,7 +15,7 @@ import type { ToolExecution } from '@deepseek-ai/dsh-tools'
 import { expect, it, onTestFinished } from 'vitest'
 import { pinnedWork } from '../src/shared/research.ts'
 import { ArtifactLocations } from '../src/train/artifacts.ts'
-import { visiblePlan } from '../src/train/fact-view.ts'
+import { requireFactQuote, visiblePlan } from '../src/train/fact-view.ts'
 import { planView, revisePlan } from '../src/train/plan.ts'
 import { EidolonTraining } from '../src/train/remote.ts'
 import { toolRecord } from '../src/train/tool-record.ts'
@@ -64,7 +64,7 @@ async function fixture() {
   const edit = {
     revision: 0, goal: 'Review the count', items: [{
       id: 'a', title: 'Coverage', deliverable: 'proposal', question: 'Which group?', criteria: '42 observations',
-      facts: [{ field: 'criteria', message: location }],
+      facts: [{ field: 'criteria', message: requireFactQuote(session, 'The count was 42', locations) }],
     }],
   }
   return { open, sessionId, workspaceId, store, denied, read, edit, location }
@@ -91,6 +91,7 @@ it('rechecks positions before publishing, including a revocation while queued', 
   await valid.commit()
   const saved = store.get(sessionId)!
   expect(JSON.stringify(saved.entries)).toContain(location.messageId)
+  expect(JSON.stringify(saved.entries)).not.toContain('The count was 42')
   expect(JSON.stringify(saved.entries)).not.toContain('Private annotation')
 })
 

@@ -106,6 +106,17 @@ export function workTitles(plan: EidolonPlan | undefined, t: Copy): Map<string, 
 }
 
 /**
+ * @param stage - last confirmed milestone for the unresolved attempt, when available.
+ * @param t - active locale.
+ * @returns a progress label that leaves execution and release unconfirmed.
+ */
+export function pendingWorkLabel(stage: string | undefined, t: Copy) {
+  if (stage === 'deployed') return t('pendingCall')
+  if (stage === 'submitted') return t('pendingOutcome')
+  return t('pendingWork')
+}
+
+/**
  * @param item - the selected design, with earlier attempts in submission order.
  * @param run - the exact attempt recorded in the reference.
  * @param t - active locale.
@@ -115,7 +126,7 @@ export function attemptName(item: EidolonWorkItem, run: string, t: Copy) {
   const earlier = item.attempts ?? []
   if (item.run === run && (citedAttempt(item, run) || followsRun(item, run))) {
     const status = item.status === 'failed' ? 'runFailed' : item.status
-    const state = t(status === 'pending' ? 'pendingWork' : status)
+    const state = status === 'pending' ? pendingWorkLabel(item.stage, t) : t(status)
     return t('researchAttempt', { number: earlier.length + 1, state })
   }
   const index = earlier.findIndex(row => row.run === run)

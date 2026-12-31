@@ -47,7 +47,7 @@ The [Product Hunt notes and original image links](../references/monostate/README
 ## Owners and dependencies
 
 
-**[Session G · Guidance and acceptance](session-g/README.md).** G1 offers optional examples. G2 extends work with materials and records to [research in natural language and Playground](session-g/README.md#studies), including requests without a program, external results and managed experiments. G3 supplies product criteria. B independently verifies P3. G4 distinguishes human understanding, UI behavior, model performance and live execution. Development order leaves the user's research path open.
+**[Session G · Guidance and acceptance](session-g/README.md).** G1 offers optional examples. G2 extends work with materials and records to [research in natural language and Playground](session-g/README.md#studies), including requests without a program, external results and managed experiments. [Execution receipts and research progress](session-g/README.md#linkage) separates recorded evidence, display and execution checks. G3 supplies product criteria. B independently verifies P3. G4 distinguishes human understanding, UI behavior, model performance and live execution. Development order leaves the user's research path open.
 
 **Session A · Product delivery.** The table lists engineering responsibilities for A1–A10. Earlier P0–P2 tests cover recording and execution. Live site checks require a specific evidence gap and separate authorization.
 

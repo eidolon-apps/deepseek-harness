@@ -10,6 +10,7 @@ import { deepFreeze } from '@deepseek-ai/dsh-util-values'
 import { expect, it, onTestFinished, vi } from 'vitest'
 import { ArtifactLocations } from '../src/train/artifacts.ts'
 import { findFactMessages, hasFactMessage, verifiedFactMessages } from '../src/train/fact-locations.ts'
+import { requireFactQuote } from '../src/train/fact-view.ts'
 
 const key = 'eidolon/artifacts'
 const id = SessionId('facts')
@@ -46,6 +47,17 @@ function say(session: Session, start: SessionEvent<'turn/start'>, text: string) 
   const event = session.append('user/message', message, { surfaceOp: 'append' })
   return { turnSeq: start.seq, messageSeq: event.seq, messageId: message.id }
 }
+
+it('binds a literal phrase only when it identifies one direct human message', async () => {
+  const { session, locations } = await live()
+  const start = session.append('turn/start', { turn: 1 })
+  const original = say(session, start, 'Count 64. I checked 64 twice.')
+  say(session, start, '> second-hand count 81\n\nCount revised to 46. @survey-2025.csv')
+  expect(requireFactQuote(session, '64', locations)).toEqual(original)
+  for (const quote of [' ', 'Count', 'count 81', 'survey-2025.csv', 'not reported']) {
+    expect(() => requireFactQuote(session, quote, locations)).toThrow(/exactly one direct human message/u)
+  }
+})
 
 it('keeps original counts and corrections separate from both save requests and returns every exact candidate', async () => {
   const { session, data, locations } = await live()
@@ -157,6 +169,7 @@ it('withdraws a position when a logged message projection changes the text under
   expect(hasFactMessage(session, original, locations)).toBe(false)
   expect(findFactMessages(session, '74', locations)).toEqual([])
   expect(findFactMessages(session, '47', locations)).toEqual([])
+  expect(() => requireFactQuote(session, 'Stated 74', locations)).toThrow(/exactly one/u)
 })
 
 it('excludes inherited messages and all side or subagent messages while retaining a fork’s own words', async () => {
@@ -174,6 +187,8 @@ it('excludes inherited messages and all side or subagent messages while retainin
     expect(hasFactMessage(child, parent, locations)).toBe(false)
     expect(hasFactMessage(child, own, locations)).toBe(origin === 'rewind')
     expect(findFactMessages(child, '83', locations)).toEqual(origin === 'rewind' ? [own] : [])
+    if (origin === 'rewind') expect(requireFactQuote(child, '83', locations)).toEqual(own)
+    else expect(() => requireFactQuote(child, '83', locations)).toThrow(/exactly one/u)
   }
 })
 

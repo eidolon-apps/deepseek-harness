@@ -24,11 +24,12 @@ export function apply(ctx) {
       assert.deepEqual(order.files.map(row => row.file), ['study.py'])
       const file = suffix => path.replace(/\.json$/u, suffix)
       const save = (suffix, text) => writeFileSync(file(suffix), text, { flag: 'wx', mode: 0o600 })
-      const app = 'app-' + run
-      const call = 'call-' + run
+      const app = 'ap-' + run
+      const call = 'fc-' + run
       if (action === 'start') {
         save('.submitting', 'request')
         save('.app', app)
+        onLine('{"stage":"deployed"}')
         onLine('{"stage":"submitting"}')
         if (!retryOf) return { exitCode: 1, stderr: 'Simulated loss of the initial response' }
       } else {

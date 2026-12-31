@@ -40,11 +40,11 @@ Eidolon Infra 与 Modal 客户端兼容，因此 `eidolon` 运行的是 Python �
 
 另试一种办法时用 `branch: { intent: "alternative", from: { id, version } }` 固定指定的起点。沿用原工作继续时用 `continue`。若起点是某次已结束的尝试，在 `from` 中补上 `run`。意图不明时省略 `branch`。`dependsOn` 在发布时固定前置工作。自定义执行用 `approvedInputs` 展示该次获批的文件摘要。
 
-单独给 `train_plan` 传入 `locate`，值为用户消息中的原文片段。多处匹配时先消除歧义，再用 `facts: [{ field: "criteria", message }]` 绑定返回的位置。可指定 `question`、`criteria`、`method`、`why`、`decision.conclusion` 或 `decision.uncertainty`。显式列表替换全部绑定。省略列表只保留未改字段的绑定。`unavailableFacts` 标出无法再核验原话的字段。
+在 `train_plan` 保存时用 `facts: [{ field: "criteria", quote }]` 直接引用非敏感原话片段。片段必须唯一匹配当前授权主会话中一条用户原文，否则整次编辑不保存。也可单独调用 `locate` 消除歧义，再以 `message` 代替 `quote` 传入位置。研究记录仅保存位置，DSH 调用日志会记录工具参数。可指定 `question`、`criteria`、`method`、`why`、`decision.conclusion` 或 `decision.uncertainty`。显式列表替换全部绑定。省略列表只保留未改字段的绑定。`unavailableFacts` 标出无法再核验原话的字段。
 
 `train_inspect` 的 `check` 指向本地实测摘要。统计范围可以是整表或已核实的训练行，筛选条件只作用于相应范围。用 `train_plan` 空参读取 `observations`，用 `lookup` 指定 `id` 和 `version` 取回对应事实。翻页复用原统计。同一文件的不同统计范围可分别引用。
 
-受托记录判断时，另建不可执行的 `proposal`，在 `sources` 中引用早先的版本。只有用户直接给出结论且没有其他来源时，才可仅将 `decision.conclusion` 绑定到该条原话。引用执行结果时加上已结束的 `run`。用 `decision.verdict` 表示证据支持、反驳或尚不能判断，`decision.conclusion` 和 `decision.uncertainty` 分别说明结论与限制。用 `decision.action` 建议下一步，在条目的 `why` 中说明成本或价值。停止时省略 `decision.next`，其他动作需填写。既有判断不可覆盖。建议不会授权执行。
+委托持续记录研究时，插件提示模型在证据改变选择或支持停止时保存一次判断。只讨论、判断未变或撤回委托后可以不写。受托记录判断时，另建不可执行的 `proposal`，在 `sources` 中引用早先的版本。只有用户直接给出结论且没有其他来源时，才可仅将 `decision.conclusion` 绑定到该条原话。引用执行结果时加上已结束的 `run`。用 `decision.verdict` 表示证据支持、反驳或尚不能判断，`decision.conclusion` 和 `decision.uncertainty` 分别说明结论与限制。用 `decision.action` 建议下一步，在条目的 `why` 中说明成本或价值。停止时省略 `decision.next`，其他动作需填写。既有判断不可覆盖。建议不会授权执行。
 
 方案涉及判据、来源或判断时，常规读写结果包含相关的 `review`。训练技能按需读取[执行细则](skills/eidolon-training/execution.md)。训练场的**研究进展**可沿当前对话里的具体工作查看来源和后续引用。打开历史快照时保留原版本。重试后打开旧判断的运行引用，只显示那次尝试的结果。返回条目后可查看当前状态。
 
@@ -99,7 +99,7 @@ Eidolon Infra 与 Modal 客户端兼容，因此 `eidolon` 运行的是 Python �
 3. 站点隔离输入或指定答案缺失的记录。相同输入的参考答案或预测不一致时，整组进入冲突项。其余同组记录保留第一条。按保留记录比较去掉首尾空白的值。预测留空计入不一致。没有保留记录时无法估计表现。
 4. 在报告中展开产物信息。站点卷 `eidolon-reports-…` 上每次运行各有一份 `data.jsonl` 和 `index.jsonl`。前者保存清洗后的选定列，后者按文件和记录号列出处理原因、对应输出行和适用的对比结果。编号从 1 开始，表头不计。独立容器只读重载验证文件。仍需按任务标准判断结果。
 
-状态待核对时，请让 agent 用 `train_report` 的 `follow` 续查同一项、同一版本。需要取消时用 `stop` 并等待站点确认。修改同名文件后可以要求以相同条件新建一版。每个远端版本都需重新确认，旧报告不会改变。
+部署标记、调用号、已核验结果和释放确认分别记录。只有部署标记时，无法判断是否执行。外部复算不补写原运行的回执。状态待核对时，请让 agent 用 `train_report` 的 `follow` 续查同一项、同一版本。续查没有新证据时先说明已确认的阶段和缺口。用户要求继续监测或出现新线索时，仍可查询原作业。需要取消时用 `stop` 并等待站点确认。修改同名文件后可以要求以相同条件新建一版。每个远端版本都需重新确认，旧报告不会改变。
 
 ## 训练
 

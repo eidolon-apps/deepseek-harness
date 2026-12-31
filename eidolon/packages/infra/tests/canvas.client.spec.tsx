@@ -1338,6 +1338,91 @@ it('keeps the chosen review across loading and new evidence, and opens chat dest
   expect(draft).not.toHaveBeenCalled()
 })
 
+it('restores only live versions of open judgments after the board unloads and a new goal receives a finding', () => {
+  const { publication, render, draft } = open()
+  const address = artifactAddress(sessionId, 1, undefined, publication.stamp)
+  publication.retained.set(address, [])
+  const input = { id: reportItem, version: 2, title: 'Scope', question: 'Which records count?', criteria: 'Available rows',
+    files: [], missing: [], dependsOn: [], deliverable: 'proposal', status: 'proposed', selected: false } as const
+  const old = { ...input, id: 'timing' as EidolonWorkId, version: 1, title: 'Waiting time', criteria: 'Same period',
+    decision: { action: 'stop', conclusion: 'The sample covers weekdays.', uncertainty: 'Weekends were not measured.' } } as const
+  const current = { ...old, id: 'cost' as EidolonWorkId, title: 'Cost estimate',
+    decision: { action: 'stop', conclusion: 'The storage costs vary.', uncertainty: 'No seasonal data.' } } as const
+  const plan = { ownerId: sessionId, goal: 'Reduce costs', revision: 3, items: [input, old], origins: [
+    { id: old.id, version: 1, revision: 2, originalGoal: 'Reduce waiting' }, { id: input.id, version: 2, revision: 3 },
+  ] }
+  publication.snapshot = () => ({ state: 'empty', plan })
+  render()
+  click(container, zh.studyReview)
+  const panel = () => container.querySelector('[role=tabpanel]:not([hidden])')!
+  const toggle = (name: string) => act(() => {
+    Array.from(panel().querySelectorAll<HTMLButtonElement>('button[aria-expanded]')).find(button => button.textContent?.includes(name))!.click()
+  })
+  toggle(old.title)
+  toggle(input.title)
+  expect(panel().textContent).toContain(old.decision.uncertainty)
+  publication.loading.add(stateAddress(sessionId))
+  render()
+  expect(container.textContent).not.toContain(old.decision.conclusion)
+  publication.loading.clear()
+  publication.current = { ...record, revision: record.revision + 1 }
+  publication.snapshot = () => ({ state: 'empty', plan: { ...plan, revision: 4, items: [...plan.items, current],
+    origins: [...plan.origins, { id: current.id, version: 1, revision: 4 }] } })
+  render()
+  expect(panel().querySelector('li')?.textContent).toContain(old.decision.uncertainty)
+  expect(panel().querySelector('button[aria-pressed=true]')?.getAttribute('aria-label')).toContain('Reduce waiting')
+  expect(panel().textContent).toContain(input.criteria)
+  expect(panel().textContent).toContain(current.decision.conclusion)
+  expect(panel().textContent).not.toContain(current.decision.uncertainty)
+  act(() => { panel().querySelector<HTMLButtonElement>('button[aria-pressed=false]')!.click() })
+  publication.loading.add(address)
+  render()
+  expect(container.textContent).not.toContain(current.decision.conclusion)
+  publication.loading.clear()
+  render()
+  expect(panel().querySelector('li')?.textContent).toContain(current.decision.uncertainty)
+  expect(panel().textContent).toContain(old.decision.uncertainty)
+  publication.snapshot = () => ({ state: 'forbidden' })
+  render()
+  expect(container.textContent).not.toContain(old.title)
+  expect(container.textContent).not.toContain(current.title)
+  publication.snapshot = () => ({ state: 'empty', plan: { ...plan, items: [{ ...input, version: 3, criteria: 'Revised criteria' }] } })
+  render()
+  expect(panel().textContent).toContain(input.title)
+  expect(panel().textContent).not.toContain('Revised criteria')
+  expect(panel().textContent).not.toContain(old.decision.uncertainty)
+  expect(draft).not.toHaveBeenCalled()
+})
+
+it('holds a manually selected standalone check across loading without transferring it to another navigation', () => {
+  const { publication, render } = open()
+  const address = artifactAddress(sessionId, 1, undefined, publication.stamp)
+  publication.retained.set(address, [])
+  const check = { id: 'counts' as EidolonWorkId, version: 1, title: 'Before', digest: 'c'.repeat(64),
+    measurements: [{ name: 'rows', value: 10 }] }
+  const later = { ...check, version: 2, title: 'After', digest: 'b'.repeat(64) }
+  const plan = { ownerId: sessionId, goal: '', items: [], revision: 0, observations: [later, check] }
+  publication.snapshot = () => ({ state: 'empty', plan })
+  render()
+  click(container, zh.studyReview)
+  const selected = () => container.querySelector('section[aria-label] [role=tabpanel]:not([hidden]) button[aria-expanded=true]')
+  const earlier = container.querySelector<HTMLButtonElement>('[role=tabpanel]:not([hidden]) button[aria-expanded=false]')!
+  act(() => { earlier.click() })
+  expect(selected()?.textContent).toContain(check.title)
+  publication.loading.add(address)
+  render()
+  expect(container.textContent).not.toContain(check.title)
+  publication.loading.clear()
+  const newest = { ...check, version: 3, title: 'This week', digest: 'a'.repeat(64) }
+  publication.snapshot = () => ({ state: 'empty', plan: { ...plan, observations: [newest, later, check] } })
+  render()
+  expect(selected()?.textContent).toContain(check.title)
+  publication.navigation.revision++
+  render()
+  click(container, zh.studyReview)
+  expect(selected()?.textContent).toContain(newest.title)
+})
+
 it('keeps a cited attempt separate from its successful retry through refresh and revocation', () => {
   const { publication, render, draft } = open()
   const current: ArtifactOccurrence = { ...occurrence(62, ['plan']), target: { ownerId: sessionId, version: 2, plan: true } }

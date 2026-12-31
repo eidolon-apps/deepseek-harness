@@ -1,10 +1,12 @@
 /** Training tab and conversation action copy. */
 import { studyEn, studyZh } from './study-copy.ts'
+import { studyLinksEn, studyLinksZh } from './study-links-copy.ts'
 
 export const NS = 'eidolonTraining'
 
 export const zh = {
   ...studyZh,
+  ...studyLinksZh,
   findingExcluded: '筛除 {excluded} 行',
   findingEmpty: '{empty} 个空单元格',
   findingRepeats: '重复输入多出 {repeated} 行',
@@ -774,6 +776,9 @@ export const zh = {
   reviewInputsPrompt: '请解释「{name}」上次申请受阻的原因，帮我确认可以使用哪些材料。保留原记录，不申请运行。',
   running: '执行中',
   pendingWork: '状态待核对',
+  pendingCall: '已部署，调用待确认',
+  pendingOutcome: '已取得调用号，结果待核对',
+  checkingReceipt: '正在核对回执',
   numberLocale: 'zh-CN',
   currentTaskHint: '查看最新计划、训练目标和进度',
   savedPlans: '已保存的方案',
@@ -807,6 +812,7 @@ export const zh = {
   observedRepeats: '重复输入行数',
   researchVersion: '查看这项工作',
   researchOrigin: '定位原消息',
+  researchRelated: '查看相关消息',
   researchRequest: '查看当时的提问',
   researchCorrections: '这项判断有后续更正',
   researchPinsInvalid: '无法核对引用，消息未发送。请移除引用或在训练场重新选择后发送',
@@ -830,7 +836,7 @@ export const zh = {
   researchLabels: '标签检查',
   researchOrdinal: '{name} · 第 {number} 项',
   researchAttempt: '第 {number} 次 · {state}',
-  researchSaveRequest: '查看保存指令',
+  researchSaveRequest: '查看保存前的用户消息',
   researchFact: '查看{field}原话',
   researchFactMissing: '{field}的部分原话暂时无法核实',
   researchQuestion: '问题',
@@ -964,6 +970,7 @@ export const zh = {
   canvasReview: '标注审核',
   canvasReport: '任务结果',
   canvasRun: '模型训练',
+  deployed: '已部署，正在核对入口',
   submitting: '正在提交，等待站点回执',
   releasing: '正在确认资源释放',
   trainingSteps: '第 {step} / {total} 步',
@@ -1135,6 +1142,7 @@ export const zh = {
 /** English uses the same keys as the Simplified Chinese dictionary. */
 export const en: Record<keyof typeof zh, string> = {
   ...studyEn,
+  ...studyLinksEn,
   findingExcluded: '{excluded} excluded',
   findingEmpty: '{empty} empty cells',
   findingRepeats: '{repeated} extra rows with repeated inputs',
@@ -1904,6 +1912,9 @@ export const en: Record<keyof typeof zh, string> = {
   reviewInputsPrompt: 'Explain why the last request for “{name}” was blocked and identify permitted inputs. Keep the original record and do not request a run.',
   running: 'Running',
   pendingWork: 'Status unconfirmed',
+  pendingCall: 'Deployed, call unconfirmed',
+  pendingOutcome: 'Call ID received, outcome unconfirmed',
+  checkingReceipt: 'Verifying receipt',
   numberLocale: 'en-US',
   currentTaskHint: 'See the latest plan, goal and progress',
   savedPlans: 'Saved plans',
@@ -1937,6 +1948,7 @@ export const en: Record<keyof typeof zh, string> = {
   observedRepeats: 'Repeated input rows',
   researchVersion: 'View this work',
   researchOrigin: 'Show original message',
+  researchRelated: 'Show related message',
   researchRequest: 'View original request',
   researchCorrections: 'Corrections to this judgment',
   researchPinsInvalid: 'Message not sent. We couldn’t verify the reference. Remove it or select the source again in Playground before sending.',
@@ -1960,7 +1972,7 @@ export const en: Record<keyof typeof zh, string> = {
   researchLabels: 'Label check',
   researchOrdinal: '{name} · Item {number}',
   researchAttempt: 'Attempt {number} · {state}',
-  researchSaveRequest: 'View save request',
+  researchSaveRequest: 'Show user message before save',
   researchFact: '{field} · View original message',
   researchFactMissing: '{field} · An original message could not be verified',
   researchQuestion: 'Question',
@@ -2094,6 +2106,7 @@ export const en: Record<keyof typeof zh, string> = {
   canvasReview: 'Label review',
   canvasReport: 'Task result',
   canvasRun: 'Model training',
+  deployed: 'Deployed, checking the function',
   submitting: 'Submitting, awaiting site confirmation',
   releasing: 'Checking resource release',
   trainingSteps: 'Step {step} of {total}',

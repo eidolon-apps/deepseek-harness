@@ -16,6 +16,7 @@ Session G helps users discover options, express a goal and check the consequence
 - [G2 · Existing materials and research](#g2)
   - [G2 · Research directions from existing evidence](#discovery)
   - [G2f–G2j · Research in natural language and Playground](#studies)
+  - [G2k–G2o · Execution receipts and research progress](#linkage)
 - [G3 · Handoff for autonomous decisions](#g3)
 - [G4 · Independent usability checks](#g4)
 
@@ -29,7 +30,7 @@ The schedule orders development and evidence collection. It adds no stages, mode
 | Work | Lead and prerequisite | Evidence and scope |
 | --- | --- | --- |
 | [G1](#g1) | G builds on A4 and A5 for discovery and drafts. Case maintainers review public examples | Seven examples and seventeen questions are available. Bilingual components, keyless replay and isolated Web checked. Independent content review remains open |
-| [G2](#g2) | G uses G1 append and cancel behavior plus sources and permissions from A2, A3, A6, A8 and A9 | Isolated Web checks cover [record-based questions](#discovery), user restrictions, corrections, new batches, paired comparisons, cross-chat revocation and recovery, and [study review](#studies). Human understanding remains with G4 |
+| [G2](#g2) | G uses G1 append and cancel behavior plus sources and permissions from A2, A3, A6, A8 and A9 | Isolated Web checks cover [record-based questions](#discovery), user restrictions, corrections, new batches, paired comparisons, cross-chat revocation and recovery, and [study review](#studies). Separate offline tests cover [receipt handling](#linkage). Human understanding remains with G4 |
 | [G3](#g3) | G specifies interactions alongside G2. B owns P3 and model experiments | Scripted answers exist. B still needs independent evidence for questions, corrections and recovery after compaction |
 | [G4](#g4) | Independent reviewers can define groups and criteria now. Assess together once G2 and G3 evidence is available for the same build | Human understanding and unfamiliar tasks remain open. Live infrastructure requires separate authorization and evidence |
 
@@ -151,6 +152,29 @@ These checks cover interface behavior, drafts and references. [G4](#g4) still ne
 **G2j · Independent review.** [Keyless Session replay](../../../evals/replay/study-review.mjs) checks a corrected prediction cutoff, a change in simulation access for scheduling, invalid references and reopening. [Component checks](../../../packages/infra/tests/study-panel.client.spec.tsx) cover duplicate titles, prerequisites named after fields, partial loss of message links and incomplete outputs. [Draft checks](../../../packages/infra/tests/prior-evidence.client.spec.tsx) cover preview, cancellation and loss of access with and without existing work.
 
 **Isolated Web.** A restocking design listed missing records. Specifying when sales become available preserved both the design and a new judgment. The second queue simulation judgment opened the matching one-row check. Refreshing preserved both results. Historical trials started as discussion only. After manually sending a request to record them, the fourth judgment linked back to the first trial and the original message. The original Session remains unchanged. Checks covered both themes, keyboard navigation, 320 and 390 pixel viewports and both sides of the 500 pixel panel breakpoint. Model replies were scripted. Autonomous tool selection, human comprehension and successive live runs still need separate evidence.
+
+<a id="linkage"></a>
+### G2k–G2o · Execution receipts and research progress
+
+**What should a returning user see?** Find what changed, which evidence supports it, what is still unknown and how to reopen the original. Work may start with a check or end with an explanation. A user should not have to ask twice to see work that is already recorded.
+
+**Live evidence.** A separate teaching simulation started with no supplied program. The assistant proposed eight points and a separate simulator returned readings through the operator. The first two saves were proposals. Judgments appeared after a reminder. A successful final CLI recomputation matched three reversions and five improvements. It did not select parameters or close the managed attempts. Both attempts left deployment markers without local call IDs or verified outputs. Both were stopped. A later CLI startup error concerns a different call. The original failure remains unconfirmed.
+
+| Work and owner | Dependency and deliverable | Release checks |
+| --- | --- | --- |
+| G2k · Receipt diagnosis | Trace deployment, dispatch, call ID, outputs and release separately. Coordinate SDK and site issues with the Infra owner | Show only verified progress. Unknown outcomes stay open for the original call. No duplicate dispatch, raw errors or implicit permission |
+| G2l · Automatic links | In parallel, project authorized checks and exact publication locations into the review, even without a judgment | Distinguish the save request from evidence. No guessed links after replacement, loss of access or ambiguity |
+| G2m · Visual review | Use G2l locations and existing judgments. Surface changes and make earlier evidence easy to inspect while updates arrive | No forced scrolling or inferred winner. Support a single check, corrections, sparse results, keyboard access and narrow panels |
+| G2n · Recording decisions | Check how existing plugin guidance and the save tool handle a request to retain research across turns | A standing request can cover consequential judgments. No per-turn quota, transcript extraction, automatic execution or retroactive predictions |
+| G2o · Independent challenge | Review G2k–G2n against unrelated cases, then G checks the packaged Web UI | Vary one condition at a time. Preserve a valid empty study, partial outputs, conflicting evidence and old attempts on reopen |
+
+**G2k · Execution diagnostics.** [Offline tests](../../../packages/infra/python/tests/test_launch.py) separate lookup failure after deployment from interrupted dispatch. Program inputs may require a separate upload before the caller receives an ID. Losing the reply or failing to persist it can leave the same markers. The [recovery replay](../../../evals/replay/report-attempts.mjs) checks the original job, missing files and new attempts. The original attempt was checked eight times. An inconclusive follow should explain the gap and avoid repeated checks without a reason. The live failure still needs matching site logs and client checkpoints.
+
+**G2l–G2n · Automatic updates.** The original Session loaded the skill. The first finding remained in proposal text without a distinct judgment. The [plugin](../../../packages/infra/skills/eidolon-training/SKILL.md) clarifies the scope of ongoing requests. The [save tool](../../../packages/infra/src/train/work-tools.ts) can locate the original user statement during an edit. [Replay](../../../evals/replay/study-review.mjs) checks same-turn correction, rejection of ambiguous matches and reopening. Authorized checks, publications and receipts appear automatically. Conclusions in conversation still require an explicit model edit.
+
+**G2o · Experience checks.** Isolated Web replayed 27 saves with eight judgments and one external recomputation. We switched among the first reversal, first improvement and final decision. Recomputation added no ninth measurement. Separate cases covered zero and two matching orders and a change from delivery to inventory costs with prior judgments accessible. When a third judgment or check arrived, the first remained selected after a manual choice. We checked keyboard interaction, light and dark themes and viewports down to 320 pixels. Goal matching uses the exact saved text. The UI infers neither curves nor winners from free text.
+
+**Scope.** Changing only the domain, language, filenames or number of observations must not change routing. Check that identical metrics from different populations stay separate. Distinguish an external result from a managed receipt, and a recommendation from a performed action. Product checks do not establish autonomous tool choice, live service reliability or user comprehension. Session B owns P3.
 
 <a id="g3"></a>
 ## G3 · Handoff for autonomous decisions

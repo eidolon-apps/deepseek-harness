@@ -6,7 +6,8 @@ import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { historyAddress } from './training-state.ts'
 import { cardPoint, type ResearchLink, type ResearchPoint, researchGraph } from './research-graph.ts'
 import { ResearchMap, pointLabel } from './ResearchMap.tsx'
-import { FactLinks, StudyReview } from './StudyReview.tsx'
+import { FactLinks, StudyReview, type StudyReading } from './StudyReview.tsx'
+import { OriginActions } from './StudyChecks.tsx'
 import { cardKey, type Card, researchOrigin } from './canvas-layout.ts'
 import { artifactReference, type ArtifactCitation, type ArtifactKind, type ArtifactOccurrence } from '../shared/artifacts.ts'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
@@ -36,7 +37,7 @@ function finishedRuns(item: EidolonWorkItem) {
 export type ResearchSelection = { key: string; run?: string; receipt?: string }
 
 /** View choice within one Session tab navigation, independent of the current publication. */
-export type ResearchView = 'map' | 'review'
+export type ResearchView = 'map' | { review: StudyReading }
 
 type Props = Copy & {
   view: ResearchView
@@ -100,7 +101,7 @@ export function ResearchTrail({ sessionId, directory, ...props }: Props & {
     return <>{props.fallback}</>
   }
   const onlyReceipt = active && 'card' in active && active.card.type === 'result' && active.card.address.itemId
-  if ((!active || onlyReceipt || view === 'review') && status === 'loading') return <div role="status">{t('loading')}</div>
+  if ((!active || onlyReceipt || view !== 'map') && status === 'loading') return <div role="status">{t('loading')}</div>
   const unresolved = onlyReceipt && (selected?.run || (linked && !props.selected))
   const describe = (point: ResearchPoint) => {
     if ('card' in point && point.card.type === 'result') {
@@ -158,10 +159,14 @@ export function ResearchTrail({ sessionId, directory, ...props }: Props & {
     else if ([...graph.points.values()].some(point => point.key !== active.key && source(point))) hint = 'compareChooseNode'
   }
   const atCitation = linked ? linked.key === active.key && linked.run === selected?.run : initial === key && !selected?.run
-  const studies = plan?.items.length ? plan : undefined
-  const reviewing = !!studies && view === 'review'
+  const studies = plan?.items.length || plan?.observations?.length ? plan : undefined
+  const reviewing = !!studies && view !== 'map'
   const map = { value: 'map', label: t('studyMap'), id: id + 'map', panelId: id + 'map-panel' } as const
-  const review = { value: 'review', label: t('studyReview'), id: id + 'review', panelId: id + 'review-panel' } as const
+  const count = studies?.items.filter(item => item.decision).length ?? 0
+  const total = t('studyJudgmentCount', { count })
+  const reviewLabel = count > 1 ? <>{t('studyReview')}<span className={css.judgmentCount}
+    role="img" aria-label={total} title={total}>{count}</span></> : t('studyReview')
+  const review = { value: 'review', label: reviewLabel, id: id + 'review', panelId: id + 'review-panel' } as const
   const openRecord = (key: string, run?: string) => {
     select({ key, ...run && { run } })
     setView('map')
@@ -180,9 +185,15 @@ export function ResearchTrail({ sessionId, directory, ...props }: Props & {
       </div>
     </div>
     {!props.occurrences.length && !!plan && <span className={css.metadata}>{t('recordWithoutMessage')}</span>}
-    {studies && <SegmentedTabs size="sm" items={[map, review]} label={t('researchProgress')} value={view} onChange={setView} />}
+    {studies && <SegmentedTabs size="sm" items={[map, review]} label={t('researchProgress')} value={reviewing ? 'review' : 'map'}
+      onChange={value => {
+        if (value === 'map') setView('map')
+        else if (view === 'map') setView({ review: {} })
+      }} />}
     {studies && <div role="tabpanel" id={review.panelId} aria-labelledby={review.id} hidden={!reviewing}>
-      {reviewing && <StudyReview plan={studies} titles={titles} t={t} showRequest={props.showRequest} openRecord={openRecord} />}
+      {reviewing && <StudyReview plan={studies} titles={titles} t={t} showRequest={props.showRequest} openRecord={openRecord}
+        reading={view.review} change={reading => setView({ review: reading })}
+        locations={{ history: published, occurrences: props.occurrences, reveal: props.reveal }} />}
     </div>}
     <div hidden={reviewing} className={reviewing ? undefined : css.trail}
       {...studies && { role: 'tabpanel', id: map.panelId, 'aria-labelledby': map.id }}>
@@ -413,8 +424,7 @@ function Trail({ t, plan, prepareDraft, address, history, occurrences, pinned, r
         <div className={css.inline}>
           {message && message.occurrence !== original && <Button size="sm"
             onClick={() => reveal(message.occurrence, message.address.kind)}>{t('linkedMessage')}</Button>}
-          {original?.request && <Button size="sm" onClick={() => showRequest(original.request!)}>{t('researchSaveRequest')}</Button>}
-          {original && <Button size="sm" onClick={() => reveal(original, original.kinds.includes('report') ? 'report' : 'plan')}>{t('researchOrigin')}</Button>}
+          {original && <OriginActions t={t} original={original} showRequest={showRequest} reveal={reveal} />}
           {run ? <Button size="sm" variant="outline" onClick={() => choose(key)}>{t('researchVersion')}</Button>
             : <Button size="sm" variant="outline" aria-expanded={expanded} onClick={() => expand(!expanded)}>
               {t(expanded ? 'researchClose' : 'canvasDetail')}

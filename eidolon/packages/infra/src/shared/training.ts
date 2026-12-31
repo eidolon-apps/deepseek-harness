@@ -189,8 +189,8 @@ export interface EidolonPlan {
   readonly revision: number
   readonly goal: string
   readonly items: readonly EidolonWorkItem[]
-  /** Plan publication that introduced each version. A later read or retry cannot change it. */
-  readonly origins?: readonly { id: EidolonWorkId; version: number; revision: number }[]
+  /** Publication that introduced each version, with its saved goal only when that differs from the current goal. */
+  readonly origins?: readonly { id: EidolonWorkId; version: number; revision: number; originalGoal?: string }[]
   /** Independent of the plan revision, newest first. Revision zero has only source checks. */
   readonly observations?: readonly ResearchObservation[]
   /** Items introduced or revised together in this publication. Omitted for older snapshots. */
