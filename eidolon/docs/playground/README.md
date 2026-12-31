@@ -52,6 +52,10 @@ When “change the data” has two plausible meanings, offer “Use a separate i
 
 Follow an exact message link to inspect the result. Return to that occurrence. Selecting and zooming are local. To continue, redo or compare, bring readable text and pinned references back to the main composer. Keep existing drafts and attachments. Only the user sends.
 
+**Start with a question.** Describe the desired improvement and any limits in chat. Without data or code, discuss how to test the idea and what is missing. An explanation can end in chat. For results already described in the conversation, use “Review earlier results” to preview a request. The default keeps discussion in chat. Even when requesting a Playground record, review the draft and send it yourself. This request covers the conversation alone and grants no permission to read files or run experiments.
+
+**Revisit research.** With work saved, switch between “Relationships” and “Study review” in the progress panel. The review lists the current goal and individual records. Expand a record to check its question, gaps, judgment, limits and cited evidence. Follow a message link back to chat or open the original version or attempt to continue. User reports establish what was said. Check measurements against the corresponding execution record. A supported hypothesis can still violate a constraint. A recommendation to stop does not establish that a change was reverted.
+
 A selected experiment shows its scope and state. Reopening a blocked request shows the affected file and what to review. Chat reports refusal next to the request. If an approved operation fails without evidence of whether it was submitted, check the original record before requesting another run.
 
 **Continue or correct.** Distinguish equal titles by source, conditions and outcome. Ask in chat when the choice matters and accept cancellation or a free reply. A correction preserves the original judgment and its evidence. Compare attempts of the same work by their own status and missing outputs. A reference prepares a draft. Execution needs separate approval even after scope confirmation.

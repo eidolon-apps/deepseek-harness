@@ -1,8 +1,10 @@
 /** Training tab and conversation action copy. */
+import { studyEn, studyZh } from './study-copy.ts'
 
 export const NS = 'eidolonTraining'
 
 export const zh = {
+  ...studyZh,
   findingExcluded: '筛除 {excluded} 行',
   findingEmpty: '{empty} 个空单元格',
   findingRepeats: '重复输入多出 {repeated} 行',
@@ -864,8 +866,14 @@ export const zh = {
   guideReports: '可以解读已有结果、设计公平对照，或讨论复测需要什么。复测需要算力授权。',
   guideCompare: '可以分别说明每份材料的用途。若要比较，先核对样本和判断标准是否一致。',
   guidePending: '主对话正在处理请求，已有材料会保留在这里。',
-  guideChat: '可以接着主对话确定一个要验证的问题，说明已有证据和结束条件。保存第一项决定后，这里会显示对应记录。',
-  guideDraft: '在已有草稿里补充判断标准或限制，发送后再一起确认要做哪些检查。',
+  guideChat: '可以继续提问，也可以在主对话里描述已有结果。想留作参考时，可以请助手把有依据的部分记在这里。',
+  guideDraft: '只写问题也可以。想讨论已有结果时，在主对话里写下你愿意分享的内容和限制。',
+  priorResults: '整理已有结果',
+  priorDiscuss: '只在对话中整理',
+  priorRecord: '请记到训练场',
+  priorRequest: '只用这段对话，按我原来的限制整理问题、观察、取舍和局限。写清依据和还缺什么，标出转述和未核实的部分。不读文件，不执行命令或实验。{scope}',
+  priorDiscussScope: '只在对话中说明，不保存到训练场。',
+  priorRecordScope: '把有依据的部分记到训练场。',
   guideReference: '核对所选材料，说明想继续讨论的部分。引用本身没有运行权限。',
   guideGap: '下一步需要确认 {items}',
 
@@ -936,9 +944,9 @@ export const zh = {
   reconnecting: '正在重新连接训练场…',
   playgroundUnavailable: '训练场暂时无法加载，请重试。',
   canvasBack: '返回训练场',
-  canvasEmpty: '从你手头的材料开始',
+  canvasEmpty: '想解决什么问题？',
   recordWithoutMessage: '已保存工作记录，暂时无法定位到原消息。',
-  canvasIntro: '在主对话里说说想判断什么。可以附上材料，或从下面选用已有成果。只有目标也能先讨论方案。',
+  canvasIntro: '在主对话里用一句话描述问题就可以。没有数据或代码，也能先讨论思路。',
   canvasOlder: '加载更早的记录',
   canvasFit: '显示全部节点',
   canvasOut: '缩小',
@@ -1126,6 +1134,7 @@ export const zh = {
 
 /** English uses the same keys as the Simplified Chinese dictionary. */
 export const en: Record<keyof typeof zh, string> = {
+  ...studyEn,
   findingExcluded: '{excluded} excluded',
   findingEmpty: '{empty} empty cells',
   findingRepeats: '{repeated} extra rows with repeated inputs',
@@ -1987,8 +1996,14 @@ export const en: Record<keyof typeof zh, string> = {
   guideReports: 'Ask to interpret results, design a fair comparison or discuss what a retest would need. Running a retest requires compute permission.',
   guideCompare: 'Describe how to use each item. To compare them, first check whether the samples and criteria match.',
   guidePending: 'A request is in progress in chat. Selected items remain visible here.',
-  guideChat: 'Continue in chat with a question to test, available evidence and a stopping point. The first saved decision will appear here.',
-  guideDraft: 'Add criteria or constraints to the draft and send it when ready to discuss the checks.',
+  guideChat: 'Continue in chat or describe earlier results. You can ask the assistant to save the findings that have supporting evidence here.',
+  guideDraft: 'Your question alone is enough. To discuss earlier results, share the details and limits in chat.',
+  priorResults: 'Review earlier results',
+  priorDiscuss: 'Discuss in chat only',
+  priorRecord: 'Ask to save in Playground',
+  priorRequest: 'Use only this chat and respect my earlier limits. Summarize the question, observations, decisions and limitations. Cite the evidence, identify gaps and flag secondhand or unverified claims. Do not read files or run commands or experiments. {scope}',
+  priorDiscussScope: 'Explain in chat only. Do not save anything to Playground.',
+  priorRecordScope: 'Save the findings supported by evidence in Playground.',
   guideReference: 'Check the selected material and describe what to discuss. References grant no execution rights.',
   guideGap: 'Confirm {items} next.',
 
@@ -2059,9 +2074,9 @@ export const en: Record<keyof typeof zh, string> = {
   reconnecting: 'Reconnecting to Playground…',
   playgroundUnavailable: 'Couldn’t load Playground. Try again.',
   canvasBack: 'Back to Playground',
-  canvasEmpty: 'Start with what you have',
+  canvasEmpty: 'What would you like to solve?',
   recordWithoutMessage: 'The work is saved. Its original message is currently unavailable.',
-  canvasIntro: 'Describe the decision in chat. Attach materials or select earlier work below. A goal alone is enough to discuss a design.',
+  canvasIntro: 'A question in chat is enough to start. You can discuss ideas without data or code.',
   canvasOlder: 'Load earlier records',
   canvasFit: 'Fit all nodes',
   canvasOut: 'Zoom out',

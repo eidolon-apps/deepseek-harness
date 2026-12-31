@@ -13,7 +13,7 @@ import { cardKey, collectCards, reportCompletion, researchOrigin, selectionKey }
 import { artifactAddress } from '../src/client/canvas.ts'
 import type { PrepareDraft } from '../src/client/draft.ts'
 import { MaterialDock } from '../src/client/MaterialDock.tsx'
-import { historyAddress } from '../src/client/training-state.ts'
+import { historyAddress, stateAddress } from '../src/client/training-state.ts'
 import { en, zh } from '../src/client/locales.ts'
 import { TrainingTab } from '../src/client/TrainingTab.tsx'
 import type { CanvasTarget } from '../src/client/target.ts'
@@ -238,6 +238,7 @@ afterAll(async () => { await page.current?.dispose() })
 
 function open(request?: CanvasTarget, failed = false, tracking?: { current: Partial<EidolonTrainingRunDetail> }) {
   const publication = {
+    navigation: { revision: 1, params: request },
     versions: [] as SavedProposal[], current: record, stamp: 32, examples: false, loading: new Set<string>(), other: [] as ArtifactOccurrence[],
     retained: new Map<string, readonly ArtifactOccurrence[]>(),
     reports: [] as PlaygroundVersion[], layout: { revision: 3, items: [] } as BoardLayout,
@@ -310,7 +311,7 @@ function open(request?: CanvasTarget, failed = false, tracking?: { current: Part
     useInput: (select: (state: object) => unknown) => select(publication.input),
     useSession: (select: (state: object) => unknown) => select({ blank: publication.blank }),
     useProjection: () => null,
-    useTabInfo: () => ({ tab: { visible: true, navigation: { revision: 1, params: request } } } as ReturnType<ComponentProps<typeof TrainingTab>['useTabInfo']>),
+    useTabInfo: () => ({ tab: { visible: true, navigation: publication.navigation } } as ReturnType<ComponentProps<typeof TrainingTab>['useTabInfo']>),
   } as ComponentProps<typeof TrainingTab>
   const render = (id = sessionId) => { act(() => { root.render(<TrainingTab {...props} sessionId={id} />) }) }
   render()
@@ -1270,6 +1271,70 @@ it('shows the new research decision and its pinned input on a plan card without 
   expect(card?.textContent).toContain('修订自 · labels · Original inputs')
   expect(card?.textContent).toContain(zh.researchProposal)
   expect(container.querySelector('article[data-kind="run"]')).toBeNull()
+  expect(draft).not.toHaveBeenCalled()
+})
+
+it('keeps the chosen review across loading and new evidence, and opens chat destinations on the map', () => {
+  const { publication, render, draft } = open()
+  const input = { id: reportItem, version: 1, title: 'Compare queues', question: 'Which policy shortens waiting?',
+    files: [], missing: [], dependsOn: [], deliverable: 'proposal', status: 'proposed', selected: false } as const
+  const check = { id: 'counts' as EidolonWorkId, version: 1, title: 'Recorded wait', digest: 'c'.repeat(64),
+    measurements: [{ name: 'rows', value: 10 }] }
+  const result = { ...input, id: 'result' as EidolonWorkId, title: 'Limited coverage',
+    sources: [{ id: check.id, version: 1, relation: 'use', role: 'Checked rows' }],
+    decision: { action: 'stop', conclusion: 'Only daytime records were checked.', uncertainty: 'Night queues are unknown.' },
+  } as const
+  publication.retained.set(artifactAddress(sessionId, 1, undefined, publication.stamp), [])
+  publication.snapshot = () => ({ state: 'empty', plan: { ownerId: sessionId, goal: 'Reduce waits', revision: 1, items: [input] } })
+  render()
+  const selectedTab = () => container.querySelector('[role=tab][aria-selected=true]')?.textContent
+  click(container, zh.studyReview)
+  expect(selectedTab()).toBe(zh.studyReview)
+  publication.loading.add(stateAddress(sessionId))
+  render()
+  expect(container.textContent).not.toContain(input.question)
+  publication.loading.clear()
+  publication.current = { ...record, revision: record.revision + 1 }
+  const address = artifactAddress(sessionId, 1, undefined, ++publication.stamp)
+  publication.loading.add(address)
+  render()
+  expect(selectedTab()).toBeUndefined()
+  publication.loading.clear()
+  publication.retained.set(address, [])
+  publication.snapshot = () => ({ state: 'empty', plan: { ownerId: sessionId, goal: 'Reduce waits', revision: 2,
+    items: [input, result], observations: [check], changedIds: [result.id] } })
+  render()
+  expect(selectedTab()).toBe(zh.studyReview)
+  const review = container.querySelector('[role=tabpanel]:not([hidden])')!
+  expect(review.textContent).toContain(result.decision.conclusion)
+  const finding = [...review.querySelectorAll('button')].find(button => button.textContent?.includes(result.title))!
+  act(() => { finding.click() })
+  click(review, zh.studyCheck)
+  expect(selectedTab()).toBe(zh.studyMap)
+  expect(container.querySelector('[aria-current=true]')?.textContent).toContain(check.title)
+  click(container, zh.studyReview)
+  publication.navigation = { revision: 2, params: { sessionId, research: { key: 'compare@1' },
+    citation: { messageId: 'msg', turnSeq: 46, messageSeq: 47 } as NonNullable<ArtifactOccurrence['citation']> } }
+  render()
+  expect(selectedTab()).toBe(zh.studyMap)
+  expect(container.querySelector('[aria-current=true]')?.textContent).toContain(input.title)
+  click(container, zh.studyReview)
+  const previous = publication.navigation
+  const other = 'main/2' as SessionId
+  publication.navigation = { revision: previous.revision, params: undefined }
+  publication.current = { ...record, ownerId: other }
+  publication.retained.set(artifactAddress(other, 1, undefined, publication.stamp), [])
+  const otherInput = { ...input, title: 'Separate study' }
+  publication.snapshot = () => ({ state: 'empty', plan: { ownerId: other, goal: 'Other goal', revision: 1, items: [otherInput] } })
+  render(other)
+  expect(selectedTab()).toBe(zh.studyMap)
+  expect(container.textContent).toContain(otherInput.title)
+  expect(container.textContent).not.toContain(input.title)
+  publication.navigation = { revision: 3, params: previous.params }
+  render(other)
+  expect(container.textContent).toContain(zh.mismatch)
+  expect(selectedTab()).toBeUndefined()
+  expect(container.textContent).not.toContain(result.decision.conclusion)
   expect(draft).not.toHaveBeenCalled()
 })
 

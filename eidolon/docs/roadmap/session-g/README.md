@@ -15,6 +15,7 @@ Session G helps users discover options, express a goal and check the consequence
 - [G1 · Optional examples](#g1)
 - [G2 · Existing materials and research](#g2)
   - [G2 · Research directions from existing evidence](#discovery)
+  - [G2f–G2j · Research in natural language and Playground](#studies)
 - [G3 · Handoff for autonomous decisions](#g3)
 - [G4 · Independent usability checks](#g4)
 
@@ -28,7 +29,7 @@ The schedule orders development and evidence collection. It adds no stages, mode
 | Work | Lead and prerequisite | Evidence and scope |
 | --- | --- | --- |
 | [G1](#g1) | G builds on A4 and A5 for discovery and drafts. Case maintainers review public examples | Seven examples and seventeen questions are available. Bilingual components, keyless replay and isolated Web checked. Independent content review remains open |
-| [G2](#g2) | G uses G1 append and cancel behavior plus sources and permissions from A2, A3, A6, A8 and A9 | Isolated Web checks cover [record-based questions](#discovery), user restrictions, corrections, new batches, paired comparisons and cross-chat revocation and recovery. Human understanding remains with G4 |
+| [G2](#g2) | G uses G1 append and cancel behavior plus sources and permissions from A2, A3, A6, A8 and A9 | Isolated Web checks cover [record-based questions](#discovery), user restrictions, corrections, new batches, paired comparisons, cross-chat revocation and recovery, and [study review](#studies). Human understanding remains with G4 |
 | [G3](#g3) | G specifies interactions alongside G2. B owns P3 and model experiments | Scripted answers exist. B still needs independent evidence for questions, corrections and recovery after compaction |
 | [G4](#g4) | Independent reviewers can define groups and criteria now. Assess together once G2 and G3 evidence is available for the same build | Human understanding and unfamiliar tasks remain open. Live infrastructure requires separate authorization and evidence |
 
@@ -123,6 +124,33 @@ These checks cover interface behavior, drafts and references. [G4](#g4) still ne
 **Integration results.** All three parts are in the plugin. [Bilingual comparisons](../../../packages/infra/tests/directions.client.spec.ts) distinguish missing counts, zero, disagreement and reserved samples. Two packaged Web checks changed only the filter on one synthetic table. The full ten rows contained two groups with conflicting answers. The five filtered rows had none. Questions shifted from reviewing disagreements to examining exclusions. Changing questions reused one citation. Editing a question disabled replacement. Sending added one message, retained both observations and invoked no further tools.
 
 **Access and display.** Simulated revocation at opening, confirmation and sending blocked new writes and automatic submission. One manual retry sent once. Attachments combined with a reference and two selected assets both suppressed single-record suggestions. Checks covered Chinese and English, keyboard and touch, both themes and widths from 320 to 1280 pixels. [Keyless replay](../../../evals/replay/questions.mjs) verifies that three discussion requests retain the research revision. The checks used a synthetic local table, simulated access decisions and scripted replies. User comprehension and online effectiveness remain untested.
+
+<a id="studies"></a>
+### G2f–G2j · Research in natural language and Playground
+
+**Acceptance question.** Can a person describe a business problem without code, attachments or a chosen method and get a useful explanation, a testable design or a substantiated result? On returning to the same chat, they should see what was tried, which judgment changed and which limits still apply, then reuse evidence to continue. They can finish, skip a question or change direction. Identify missing data or an unknown evaluation method. Authorized simulations support conclusions only under the simulated conditions.
+
+**Observed gap.** A teaching simulation on remote compute included one baseline, four trials and one history query. Chat showed predictions and explanations. Files recorded three reversions and one retained choice. The Session only read an empty plan. Six command approvals produced no Playground runs. Explicit command instructions influenced routing, leaving autonomous tool selection and managed experiment support untested. Preserve both numerical success and method violations. This public regression excludes private files and Session logs from the repository.
+
+| Work and owner | Dependencies and delivery | Acceptance criteria |
+| --- | --- | --- |
+| G2f · Integration audit | Check natural language, existing programs and external evidence against [managed experiments](../../architecture/README.md#decisions) and observed calls | Distinguish reads from saves, designs from executions and remote calls from trials. Check whether outputs can supply later inputs and list unverified capabilities |
+| G2g · Research records | Use G2f to check questions, observations, pinned sources, attempts and judgments. Associate evidence only through recorded references | Execution, support for a hypothesis, selection and method limitations can each be absent. Reverting preserves evidence. Retries retain earlier results. Sequence alone implies no dependency |
+| G2h · Review | Design alongside G2g and use its records in Playground. Lead with questions and choices. Expand to inspect measurements, limits and sources | Check narrow and wide views, both themes and keyboard access. Keep a single judgment, absent metrics, conflicting results and multiple sources readable. Preserve graph and chat navigation |
+| G2i · Prior evidence | Reuse explicit sources and authorized references after G2f and G2g. Distinguish retrospective input, checks and managed receipts | Filenames, terminal output and user statements cannot establish remote execution. Block lost access and version conflicts. Recovery never sends. Follow the original call on uncertain status |
+| G2j · Independent review | Prepare single-factor contrasts early. A separate reviewer checks integration and G reviews the Web experience | Report historical review, keyless replay, rendered UI and live execution separately. Block incorrect attribution, lost drafts, unauthorized actions, duplicate execution and false results |
+
+**Contrasts.** Adapt public questions across domains from the [case library](../../../evals/vibe/framework/contrasts.json). Change only access to a resettable simulator to distinguish historical review from experiments. Change only when a forecasting field becomes available to distinguish usable inputs from hindsight. Change a limit while retaining the observation and earlier judgment. Change only permission to request execution. Review alone must never start compute. Ordinary coding and explanation can add no records.
+
+**Ownership.** G owns product design, Playground experience, replay and acceptance. The Infra plugin team owns sites, execution and permissions. Reuse DSH chat, native questions, tools, approvals and logs. Users need no scripts. When code is necessary the assistant can prepare it on request, with separate authority for execution. No evaluation case routing, mandatory forms or prescribed tool order. B retains autonomous research, method selection and context recovery.
+
+**G2f · Integration evidence.** The [local simulation](../../../evals/replay/study-continuity-local.mjs) starts with an empty directory and a natural language request. A script creates a table for five simulated people. Actual table checks count long waits before and after each change. Reducing waits by one minute reduces the count from three to two. A two-minute reduction brings it to one. Reopening verifies four checks and two judgments. In [managed replay](../../../evals/replay/study-continuity.mjs), a scripted assistant prepares two different programs with separate execution and follow-up requests. Both simulated site receipts preserve metrics and a failure for incomplete outputs. The replay matches input digests to calls. It does not execute the programs or verify automatic transfer of output files to later runs.
+
+**G2g–G2i · Product.** [Study review](../../../packages/infra/src/client/StudyReview.tsx) and the relationship map share authorized records. [Read-only lookups](../../../packages/infra/src/client/study-review.ts) resolve the cited versions and attempts. [Review earlier results](../../../packages/infra/src/client/PriorEvidence.tsx) prepares a draft and allows discussion alone. Existing tools enforce execution permissions. Commands, filenames and user reports do not create runs automatically. See [locating results from chat](../../playground/README.md#views).
+
+**G2j · Independent review.** [Keyless Session replay](../../../evals/replay/study-review.mjs) checks a corrected prediction cutoff, a change in simulation access for scheduling, invalid references and reopening. [Component checks](../../../packages/infra/tests/study-panel.client.spec.tsx) cover duplicate titles, prerequisites named after fields, partial loss of message links and incomplete outputs. [Draft checks](../../../packages/infra/tests/prior-evidence.client.spec.tsx) cover preview, cancellation and loss of access with and without existing work.
+
+**Isolated Web.** A restocking design listed missing records. Specifying when sales become available preserved both the design and a new judgment. The second queue simulation judgment opened the matching one-row check. Refreshing preserved both results. Historical trials started as discussion only. After manually sending a request to record them, the fourth judgment linked back to the first trial and the original message. The original Session remains unchanged. Checks covered both themes, keyboard navigation, 320 and 390 pixel viewports and both sides of the 500 pixel panel breakpoint. Model replies were scripted. Autonomous tool selection, human comprehension and successive live runs still need separate evidence.
 
 <a id="g3"></a>
 ## G3 · Handoff for autonomous decisions

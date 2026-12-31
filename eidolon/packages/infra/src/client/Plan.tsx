@@ -37,6 +37,34 @@ const gaps = new Map<string, 'sourceData' | 'answerColumn' | 'predictionColumn' 
   ['files', 'sourceData'], ['answer', 'answerColumn'], ['current', 'predictionColumn'], ['deliverable', 'deliverable'],
 ] as const)
 
+/**
+ * @param t - active locale.
+ * @param item - the exact work version.
+ * @param plan - authorized prerequisite versions and their recorded states.
+ * @param names - version-specific display names.
+ * @returns labels for recorded gaps and prerequisites. Proposal gaps are free text.
+ */
+export function workRequirements(t: Copy['t'], item: EidolonWorkItem, plan: EidolonPlan, names: ReadonlyMap<string, string>) {
+  const dependency = (key: string) => item.prerequisites?.find(row => row.id === key)
+  const required = (key: string) => {
+    const ref = dependency(key)
+    return (ref && names.get(researchKey(ref))) ?? t('canvasMissing')
+  }
+  const missing = item.missing.map((entry, index) => {
+    if (item.deliverable === 'proposal') return entry
+    const label = gaps.get(entry)
+    if (!item.dependsOn.some(id => id === entry)) return label ? t(label) : entry
+    // The Host lists an incomplete prerequisite before a field with the same name.
+    if (label) {
+      const ref = dependency(entry)
+      const prior = ref && plan.items.find(row => row.id === ref.id && row.version === ref.version)
+      if (prior?.status === 'done' || item.missing.indexOf(entry) < index) return t(label)
+    }
+    return required(entry)
+  })
+  return { missing: missing.join(' · '), dependencies: item.dependsOn.map(required) }
+}
+
 function Report({ report, t, actions }: Copy & { report: EidolonWorkReport; actions: ReactNode }) {
   const { rows, kept, duplicates, conflicts, missing, compared, correct, wrong, volume, path, digest, seconds } = report
   const locale = t('numberLocale')
@@ -86,11 +114,12 @@ function Report({ report, t, actions }: Copy & { report: EidolonWorkReport; acti
   </section>
 }
 
-function Item({ t, item, names, checked, toggle, disabled, actions, expanded }: Copy & {
+function Item({ t, item, plan, names, checked, toggle, disabled, actions, expanded }: Copy & {
   actions?: ReactNode
   /** In the research view the surrounding record supplies the heading, links and details toggle. */
   expanded?: boolean | 'cited'
   item: EidolonWorkItem
+  plan: EidolonPlan
   names: ReadonlyMap<string, string>
   checked?: boolean
   toggle?(): void
@@ -98,15 +127,7 @@ function Item({ t, item, names, checked, toggle, disabled, actions, expanded }: 
 }) {
   const { id, question, why, method, model, files, input, answer, current, status, report } = item
   const title = names.get(researchKey(item)) ?? item.title
-  const required = (key: string) => {
-    const ref = item.prerequisites?.find(row => row.id === key)
-    return (ref && names.get(researchKey(ref))) ?? t('canvasMissing')
-  }
-  const missing = item.missing.map(entry => {
-    const label = gaps.get(entry)
-    return label ? t(label) : item.dependsOn.some(key => key === entry) ? required(entry) : entry
-  })
-  const dependencies = item.dependsOn.map(required)
+  const { missing, dependencies } = workRequirements(t, item, plan, names)
   const changed = checked !== undefined && checked !== item.selected
   const showStatus = status !== 'proposed' && (!changed || status !== 'ready')
   const state = workState(t, item)
@@ -132,7 +153,7 @@ function Item({ t, item, names, checked, toggle, disabled, actions, expanded }: 
         {!inline && dependencies.length > 0 && <span>{t('depends', { items: dependencies.join(', ') })}</span>}
       </div>
     </div>}
-    {missing.length > 0 && <div className={css.warning}>{t('needs', { items: missing.join(', ') })}</div>}
+    {missing && <div className={css.warning}>{t('needs', { items: missing })}</div>}
     {inputBlock && <div className={css.warning}>
       {t(inputBlock.reason === 'reserved' ? 'requestReserved' : 'requestUnverified',
         { number: inputBlock.fileIndex + 1, file: files[inputBlock.fileIndex]! })}
@@ -264,15 +285,15 @@ export function CheckSummary({ t, check, compact }: Copy & { check: ResearchObse
  * @param props - a published reference to one terminal attempt of this version.
  * @returns read-only evidence for that attempt, excluding subsequent results and execution actions.
  */
-export function CitedWork({ t, item, run, names, titled }: Copy & {
-  item: EidolonWorkItem; run: string; names: ReadonlyMap<string, string>; titled?: boolean
+export function CitedWork({ t, item, run, plan, names, titled }: Copy & {
+  item: EidolonWorkItem; run: string; plan: EidolonPlan; names: ReadonlyMap<string, string>; titled?: boolean
 }) {
   const pinned = followsRun(item, run) ? item : pinnedWork(item, run)
   if (!pinned) return <div role="status">{t('canvasMissing')}</div>
-  if (titled) return <Item t={t} item={pinned} names={names} expanded="cited" />
+  if (titled) return <Item t={t} plan={plan} item={pinned} names={names} expanded="cited" />
   return <div className={css.group}>
     <div className={css.label}>{attemptName(item, run, t)}</div>
-    <Item t={t} item={pinned} names={names} />
+    <Item t={t} plan={plan} item={pinned} names={names} />
   </div>
 }
 
@@ -305,7 +326,7 @@ export function TrailWork({ item, plan, address, prepareDraft, t, names, expande
 }) {
   const current = plan.items.find(row => row.id === item.id)?.version === item.version
   const label = workAction(item, current, false)
-  return <Item t={t} item={item} names={names} expanded={expanded} actions={<>
+  return <Item t={t} plan={plan} item={item} names={names} expanded={expanded} actions={<>
     {label && <WorkAction key={JSON.stringify([address, researchKey(item), label, item.run, item.inputBlock])}
       t={t} item={item} label={label} plan={plan} address={address} prepareDraft={prepareDraft} />}
     {current && (item.result || item.report) &&
@@ -387,7 +408,7 @@ export function Plan({ t, plan, address, prepareDraft, live, target, choose }: P
           const source = plan.items.find(row => row.id === ref.id && row.version === ref.version)
           return <details key={key} className={css.details}>
             <summary>{describe(ref)}</summary>
-            {source ? <CitedWork t={t} item={source} run={ref.run} names={names} /> : t('canvasMissing')}
+            {source ? <CitedWork t={t} plan={plan} item={source} run={ref.run} names={names} /> : t('canvasMissing')}
           </details>
         }
         return <Button key={key} className={css.choice}
@@ -405,7 +426,7 @@ export function Plan({ t, plan, address, prepareDraft, live, target, choose }: P
     if (check) return <><CheckSummary t={t} check={check} />{onward(check.id, check.version)}</>
     const saved = plan.items.find(item => item.id === target.itemId && item.version === target.version)
     return saved && <>
-      <Item t={t} item={saved} names={names} actions={actions(saved)} />
+      <Item t={t} plan={plan} item={saved} names={names} actions={actions(saved)} />
       {onward(saved.id, saved.version)}
     </>
   }
@@ -436,7 +457,7 @@ export function Plan({ t, plan, address, prepareDraft, live, target, choose }: P
     <DraftReview t={t} draft={draft} report={report} />
     <div className={css.tasks}>
       {latest.map(item =>
-        <Item key={item.id} t={t} item={item} names={names} disabled={!live}
+        <Item key={item.id} t={t} plan={plan} item={item} names={names} disabled={!live}
           actions={actions(item)}
           {...live && item.deliverable !== 'proposal' && { checked: checked(item), toggle: () => {
             const next = new Set(changes)

@@ -84,7 +84,7 @@ function mount() {
       return { status: 'live', value, failure: undefined }
     }) as Trail['useResource']
   function render(record: EidolonPlan | undefined, props: Partial<Trail> = {}) {
-    act(() => { root.render(<ResearchTrail t={t} sessionId={ownerId} directory="local" head={head} pinned={undefined}
+    act(() => { root.render(<ResearchTrail t={t} view="map" setView={vi.fn()} sessionId={ownerId} directory="local" head={head} pinned={undefined}
       requested first={undefined} linked={undefined} selected={undefined} cards={[]} occurrences={[publication]}
       fallback={null} receipt={() => null} resume={vi.fn()} prepareDraft={prepareDraft}
       useResource={resources(record, [publication], [version])} {...actions} {...props} />) })

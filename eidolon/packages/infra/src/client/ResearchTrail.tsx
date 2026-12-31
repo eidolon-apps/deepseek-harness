@@ -1,16 +1,17 @@
 /** Navigation across published work in the active conversation. Historical cards stay pinned. */
-import { useMemo, useState, useSyncExternalStore, type ReactNode } from 'react'
-import { Button, IconChevronDownOutlineRegular, IconChevronRightOutlineRegular, Menu } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { useId, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { Button, IconChevronDownOutlineRegular, IconChevronRightOutlineRegular, Menu, SegmentedTabs } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { UseResource } from '@deepseek-ai/dsh-client-resources/client'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { historyAddress } from './training-state.ts'
 import { cardPoint, type ResearchLink, type ResearchPoint, researchGraph } from './research-graph.ts'
 import { ResearchMap, pointLabel } from './ResearchMap.tsx'
+import { FactLinks, StudyReview } from './StudyReview.tsx'
 import { cardKey, type Card, researchOrigin } from './canvas-layout.ts'
 import { artifactReference, type ArtifactCitation, type ArtifactKind, type ArtifactOccurrence } from '../shared/artifacts.ts'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { citedAttempt, researchIndex, researchKey } from '../shared/research.ts'
-import type { EidolonFact, EidolonTrainingTarget, EidolonPlan, EidolonWorkItem, ResearchObservation, TrainingHead } from '../shared/training.ts'
+import type { EidolonTrainingTarget, EidolonPlan, EidolonWorkItem, ResearchObservation, TrainingHead } from '../shared/training.ts'
 import { observationDirections } from './directions.ts'
 import { DirectionDialog } from './DirectionDialog.tsx'
 import type { PrepareDraft } from './draft.ts'
@@ -34,7 +35,12 @@ function finishedRuns(item: EidolonWorkItem) {
 /** Kept by the Session tab across resource refreshes. Never retains record content. */
 export type ResearchSelection = { key: string; run?: string; receipt?: string }
 
+/** View choice within one Session tab navigation, independent of the current publication. */
+export type ResearchView = 'map' | 'review'
+
 type Props = Copy & {
+  view: ResearchView
+  setView(view: ResearchView): void
   pinned: Card | undefined
   requested: boolean
   linked: ResearchSelection | undefined
@@ -70,7 +76,9 @@ export function ResearchTrail({ sessionId, directory, ...props }: Props & {
   const published = history.status === 'live' ? history.value : undefined
   const graph = useMemo(() => researchGraph(plan, props.cards, published), [plan, props.cards, published])
   const [menu, open] = useState(false)
-  const { t, select, first, compare, pinned, requested, resume, linked } = props
+  const trail = useRef<HTMLElement>(null)
+  const id = useId()
+  const { t, select, first, compare, pinned, requested, resume, linked, view, setView } = props
   const titles = useMemo(() => workTitles(plan, t), [plan, t])
   const selected = props.selected ?? linked
   const request = pinned?.type === 'result' && pinned.occurrence.target.plan ? pinned.occurrence : undefined
@@ -92,7 +100,7 @@ export function ResearchTrail({ sessionId, directory, ...props }: Props & {
     return <>{props.fallback}</>
   }
   const onlyReceipt = active && 'card' in active && active.card.type === 'result' && active.card.address.itemId
-  if ((!active || onlyReceipt) && status === 'loading') return <div role="status">{t('loading')}</div>
+  if ((!active || onlyReceipt || view === 'review') && status === 'loading') return <div role="status">{t('loading')}</div>
   const unresolved = onlyReceipt && (selected?.run || (linked && !props.selected))
   const describe = (point: ResearchPoint) => {
     if ('card' in point && point.card.type === 'result') {
@@ -119,7 +127,7 @@ export function ResearchTrail({ sessionId, directory, ...props }: Props & {
     {first && <Button size="sm" onClick={() => compare()}>{t('cancelCompare')}</Button>}
     <Button size="sm" onClick={resume}>{t('researchLatest')}</Button>
   </div>
-  const choose = (id?: string) => { select(id ? { key: id } : undefined); open(false) }
+  const choose = (id?: string) => { select(id ? { key: id } : undefined); open(false); setView('map') }
   const candidate = first && graph.resolve(first.key)
   const peer = candidate && ('item' in candidate ? !first?.receipt : cardKey(candidate.card.address) === first?.receipt) ? candidate : undefined
   const source = (point: ResearchPoint, run?: string): Source | undefined => {
@@ -150,11 +158,20 @@ export function ResearchTrail({ sessionId, directory, ...props }: Props & {
     else if ([...graph.points.values()].some(point => point.key !== active.key && source(point))) hint = 'compareChooseNode'
   }
   const atCitation = linked ? linked.key === active.key && linked.run === selected?.run : initial === key && !selected?.run
-  return <section className={css.trail} aria-label={t('researchProgress')}>
+  const studies = plan?.items.length ? plan : undefined
+  const reviewing = !!studies && view === 'review'
+  const map = { value: 'map', label: t('studyMap'), id: id + 'map', panelId: id + 'map-panel' } as const
+  const review = { value: 'review', label: t('studyReview'), id: id + 'review', panelId: id + 'review-panel' } as const
+  const openRecord = (key: string, run?: string) => {
+    select({ key, ...run && { run } })
+    setView('map')
+    trail.current?.ownerDocument.getElementById(map.id)?.focus()
+  }
+  return <section className={css.trail} aria-label={t('researchProgress')} ref={trail}>
     <div className={css.header}>
       <strong>{t('researchProgress')}</strong>
       <div className={css.inline}>
-        {(selected || requested) && <Button size="sm" onClick={resume}>{t('researchLatest')}</Button>}
+        {(selected || requested) && <Button size="sm" onClick={() => { setView('map'); resume() }}>{t('researchLatest')}</Button>}
         <Menu portal autoFocus compact open={menu} onClose={() => open(false)} selectedId={active.key}
           items={[...graph.points.values()].map(row => ({ id: row.key, label: describe(row) }))}
           onSelect={choose} anchor={<Button size="sm" aria-haspopup="menu" aria-expanded={menu} onClick={() => open(!menu)}>
@@ -163,20 +180,27 @@ export function ResearchTrail({ sessionId, directory, ...props }: Props & {
       </div>
     </div>
     {!props.occurrences.length && !!plan && <span className={css.metadata}>{t('recordWithoutMessage')}</span>}
-    <ResearchMap graph={graph} selected={active.key} choose={choose} t={t} titles={titles} />
-    {props.back && atCitation
-      && <Button size="sm" onClick={props.back}>{t('linkedMessage')}</Button>}
-    {graph.missing.has(active.key) && <div role="status" className={css.metadata}>{t('missingSource')}</div>}
-    {first && (!other || !current) && <div role="status" className={css.inline}>
-      {t(other ? 'compareUnavailable' : 'canvasMissing')}
-      <Button size="sm" onClick={() => compare()}>{t('cancelCompare')}</Button>
+    {studies && <SegmentedTabs size="sm" items={[map, review]} label={t('researchProgress')} value={view} onChange={setView} />}
+    {studies && <div role="tabpanel" id={review.panelId} aria-labelledby={review.id} hidden={!reviewing}>
+      {reviewing && <StudyReview plan={studies} titles={titles} t={t} showRequest={props.showRequest} openRecord={openRecord} />}
     </div>}
-    {current && (!first || other) && <Actions t={t} useResource={useResource} hint={hint}
-      prepareDraft={props.prepareDraft} current={current} other={other} compare={compare} />}
-    {'card' in active ? props.receipt(active.card) : plan && <>
-      <Trail key={active.key} {...props} history={published} selected={selected ?? { key: active.key }} plan={plan} address={address}
-        titles={titles} connections={graph.relations} source={first ? undefined : current} />
-    </>}
+    <div hidden={reviewing} className={reviewing ? undefined : css.trail}
+      {...studies && { role: 'tabpanel', id: map.panelId, 'aria-labelledby': map.id }}>
+      <ResearchMap graph={graph} selected={active.key} choose={choose} t={t} titles={titles} />
+      {props.back && atCitation
+        && <Button size="sm" onClick={props.back}>{t('linkedMessage')}</Button>}
+      {graph.missing.has(active.key) && <div role="status" className={css.metadata}>{t('missingSource')}</div>}
+      {first && (!other || !current) && <div role="status" className={css.inline}>
+        {t(other ? 'compareUnavailable' : 'canvasMissing')}
+        <Button size="sm" onClick={() => compare()}>{t('cancelCompare')}</Button>
+      </div>}
+      {current && (!first || other) && <Actions t={t} useResource={useResource} hint={hint}
+        prepareDraft={props.prepareDraft} current={current} other={other} compare={compare} />}
+      {'card' in active ? props.receipt(active.card) : plan && <>
+        <Trail key={active.key} {...props} history={published} selected={selected ?? { key: active.key }} plan={plan} address={address}
+          titles={titles} connections={graph.relations} source={first ? undefined : current} />
+      </>}
+    </div>
   </section>
 }
 
@@ -284,27 +308,6 @@ function DraftActions({ t, prepareDraft, current, other, compare, hint }: Action
         key, label: t(key), selected: review.action === key, onSelect: () => draft(key),
       })) }} />}
   </>
-}
-
-const fields = {
-  question: 'researchQuestion', criteria: 'criteria', method: 'method', why: 'researchReason',
-  'decision.conclusion': 'researchConclusion', 'decision.uncertainty': 'researchLimits',
-} as const satisfies Record<EidolonFact['field'], string>
-
-function FactLinks({ item, t, showRequest }: Pick<Props, 't' | 'showRequest'> & { item: EidolonWorkItem }) {
-  if (!item.facts?.length && !item.unavailableFacts?.length) return null
-  const groups = Map.groupBy(item.facts ?? [], fact => fact.field)
-  return <div className={css.inline}>
-    {[...groups].flatMap(([field, facts]) => facts.map(({ message }, index) => {
-      const name = t('researchFact', { field: t(fields[field]) })
-      return <Button key={JSON.stringify([field, message.messageSeq])} size="sm" onClick={() => showRequest(message)}>
-        {facts.length === 1 ? name : t('researchOrdinal', { name, number: index + 1 })}
-      </Button>
-    }))}
-    {item.unavailableFacts?.map(field => <span key={field} role="status" className={css.metadata}>
-      {t('researchFactMissing', { field: t(fields[field]) })}
-    </span>)}
-  </div>
 }
 
 type Destination = { key: string; role?: string; run?: string | undefined; citedRun?: string | undefined }
@@ -427,7 +430,7 @@ function Trail({ t, plan, prepareDraft, address, history, occurrences, pinned, r
         }}>{attempt(key, id)}</Button>)}
       </div>}
       {approved && <div className={css.metadata}>{t('researchApproval', { count: approved.length })}</div>}
-      {run && work ? <CitedWork t={t} item={work} run={run} names={titles} titled />
+      {run && work ? <CitedWork t={t} plan={plan} item={work} run={run} names={titles} titled />
         : 'measurements' in current ? <CheckSummary t={t} check={current} compact={!expanded} />
           : expanded || current.deliverable !== 'proposal'
             ? <TrailWork key={key} t={t} item={current} names={titles} expanded={expanded}

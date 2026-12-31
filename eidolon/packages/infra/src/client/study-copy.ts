@@ -1,0 +1,41 @@
+/** Labels for the authorized study review and its links to the relationship map. */
+export const studyZh = {
+  studyMap: '关系图',
+  studyReview: '研究回顾',
+  studyGoal: '当前目标',
+  studyMissing: '待补充',
+  studyOpen: '打开这条记录',
+  studyCheck: '查看这次检查',
+  studyMessage: '结论引用了用户原话',
+  studyMessageMissing: '无法核实结论引用的原话',
+  studyMessagePartial: '结论引用的部分原话无法核实',
+  studyReported: '引用用户原话，未引用运行回执',
+  studyStop: '建议在此结束，不代表已执行任何操作。',
+  studyAttempts: '执行记录 · {count}',
+  studyNoReceipt: '未记录测量结果',
+  studyIncomplete: '{count} 次输出不完整',
+  studySources: '引用的依据',
+  studyDesign: '引用该版内容，未指定运行',
+  studyUnverified: '无法核实这条引用',
+}
+
+/** English labels for each study review action and evidence state. */
+export const studyEn: Record<keyof typeof studyZh, string> = {
+  studyMap: 'Relationships',
+  studyReview: 'Study review',
+  studyGoal: 'Current goal',
+  studyMissing: 'Missing',
+  studyOpen: 'Open this record',
+  studyCheck: 'Open this check',
+  studyMessage: 'Conclusion cites a user message',
+  studyMessageMissing: 'Could not verify the messages supporting this conclusion',
+  studyMessagePartial: 'Some messages supporting this conclusion are unverified',
+  studyReported: 'Cites a user message with no run receipt cited',
+  studyStop: 'The suggestion to end here does not confirm that any action was taken.',
+  studyAttempts: 'Attempts · {count}',
+  studyNoReceipt: 'No measurements recorded',
+  studyIncomplete: 'Attempts with incomplete output · {count}',
+  studySources: 'Cited evidence',
+  studyDesign: 'This version only, no run cited',
+  studyUnverified: 'Could not verify this reference',
+}

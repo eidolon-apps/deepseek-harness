@@ -582,7 +582,7 @@ async function inspectionDraft() {
     status: 'live', failure: undefined, value: address.includes('eidolon-history')
       ? { state: 'ready', versions: [] } : { state: 'empty', plan: record },
   })) as UseResource
-  act(() => { root.render(<ResearchTrail t={t} sessionId={ownerId} directory="local"
+  act(() => { root.render(<ResearchTrail t={t} view="map" setView={noop} sessionId={ownerId} directory="local"
     head={{ ownerId, title: 'Study', revision: 2 }} pinned={undefined} requested back={undefined} first={undefined}
     linked={undefined} selected={{ key: 'check-orders@2' }} cards={[]} occurrences={[]} fallback={null}
     receipt={() => null} resume={noop} compare={noop} reveal={noop} select={noop} showRequest={noop}

@@ -14,9 +14,10 @@ import { type AssetActions, draftMaterial } from './Assets.tsx'
 import { hasDraftText, materialHint } from './guidance.ts'
 import { Evidence, referenceGroups } from './Evidence.tsx'
 import { ExploreMenu } from './Playground.tsx'
+import { PriorEvidence } from './PriorEvidence.tsx'
 import { Receipt } from './Receipt.tsx'
 import { cardPoint } from './research-graph.ts'
-import { ResearchTrail, type ResearchSelection } from './ResearchTrail.tsx'
+import { ResearchTrail, type ResearchSelection, type ResearchView } from './ResearchTrail.tsx'
 import { CanvasResult } from './CanvasResult.tsx'
 import type { ErrorOrigin } from './feedback.ts'
 import type { PrepareDraft } from './draft.ts'
@@ -58,6 +59,7 @@ export function BoardPanel(props: Props) {
   const [browse, show] = useState(false)
   const [selection, select] = useState<ResearchSelection>()
   const [first, compare] = useState<ResearchSelection>()
+  const [view, setView] = useState<ResearchView>('map')
   const resource = useResource<'eidolon-playgrounds'>(stateAddress(sessionId))
   if (resource.status !== 'live' || resource.value?.state !== 'ready') {
     if (resource.status === 'loading') return <div role="status" className={css.empty}>{t('loading')}</div>
@@ -69,7 +71,8 @@ export function BoardPanel(props: Props) {
         <Button size="sm" icon={<IconChevronLeftOutlineRegular size={16} />} onClick={() => { show(false) }}>{t('canvasBack')}</Button>
       </div>
       <div className={css.detail}>{children}</div>
-    </> : <Board {...props} selection={selection} select={select} first={first} compare={compare} canTrain={resource.value.canTrain} head={resource.value.head} browse={() => { show(true) }} />}
+    </> : <Board {...props} selection={selection} select={select} first={first} compare={compare} view={view} setView={setView}
+      canTrain={resource.value.canTrain} head={resource.value.head} browse={() => { show(true) }} />}
   </div>
 }
 
@@ -107,7 +110,9 @@ function PublishedRetest({ t, useResource, address, source, open }: Pick<Props, 
 
 const noInteraction = { subscribe: () => () => {}, getSnapshot: () => undefined }
 
-function Starters({ t, prepareDraft, chooseAsset, beginExploration, useInput, useSession, compact }: Props & { compact?: boolean }) {
+function Starters({ t, prepareDraft, chooseAsset, beginExploration, useInput, useSession, placement }: Props & {
+  placement: 'welcome' | 'materials' | 'tools'
+}) {
   const files = useInput(state => state.attachmentIds.length)
   const references = useInput(state => state.occurrences)
   const writing = useInput(hasDraftText)
@@ -116,12 +121,16 @@ function Starters({ t, prepareDraft, chooseAsset, beginExploration, useInput, us
   const ongoing = useSession(state => !state.blank)
   const interaction = prepareDraft.interaction ?? noInteraction
   const pending = useSyncExternalStore(interaction.subscribe, interaction.getSnapshot)
+  const available = plain && !busy && !pending
+  const canReview = available && !files && !references.length && (ongoing || writing)
+  const review = canReview && <PriorEvidence t={t} prepareDraft={prepareDraft} useInput={useInput} toolbar={placement === 'tools'} />
+  if (placement === 'tools') return review
   const chips = references.filter(row => !row.invalid && row.source.startsWith('eidolon-'))
   const kinds = chips.map(draftMaterial).filter(kind => !!kind)
-  if (compact && !kinds.length && !files) return null
+  if (placement === 'materials' && !kinds.length && !files) return null
   const hasMaterials = chips.length > 0 || files > 0
-  const canPreview = plain && !busy && !pending && hasMaterials && kinds.length === references.length
-  const emptyHeading = writing || busy || ongoing || pending ? 'guideResumeChat' : 'canvasEmpty'
+  const canPreview = available && hasMaterials && kinds.length === references.length
+  const emptyHeadingKey = writing || busy || ongoing || pending ? 'guideResumeChat' : 'canvasEmpty'
   const hint = () => {
     if (pending === 'approval') return 'approvalInChat'
     if (pending === 'question') return 'guideQuestion'
@@ -140,23 +149,25 @@ function Starters({ t, prepareDraft, chooseAsset, beginExploration, useInput, us
     <span>{t(hint())}</span>
     {canPreview && <span className={css.materialReturn}>{t('materialReturn')}</span>}
   </>
-  if (compact) return <details className={css.materialPanel}>
+  if (placement === 'materials') return <details className={css.materialPanel}>
     <summary>{t(chips.length ? 'materialSummary' : 'fileCount', { count: chips.length || files })}</summary>
     <div>{body}</div>
   </details>
   return <>
-    <h2 className={css.welcome}>{t(hasMaterials ? 'draftMaterials' : emptyHeading)}</h2>
+    <h2 className={css.welcome}>{t(hasMaterials ? 'draftMaterials' : emptyHeadingKey)}</h2>
     {hasMaterials ? <div className={css.materialCard}>{body}</div> : body}
     <div className={css.inline}>
       <Button size="sm" variant="outline" aria-haspopup="dialog" icon={<IconLayersOutlineRegular size={15} />}
         onClick={chooseAsset}>{t('reuse')}</Button>
       <ExploreMenu t={t} prepareDraft={prepareDraft} beginExploration={beginExploration} />
+      {review}
     </div>
   </>
 }
 
 function Board(props: Props & {
   canTrain: boolean; head: TrainingHead; browse(): void
+  view: ResearchView; setView(view: ResearchView): void
   first: ResearchSelection | undefined; compare(selection?: ResearchSelection): void
   selection: ResearchSelection | undefined; select(selection?: ResearchSelection): void
 }) {
@@ -202,6 +213,7 @@ function Board(props: Props & {
   const pinned = cards.find(card => cardKey(card.address) === destination)
   const selected = props.selection?.key ?? (pinned && cardPoint(pinned))
   const choose = (card: Card) => {
+    props.setView('map')
     locate(cardKey(card.address))
     props.select(card.address.kind === 'plan' && !card.address.itemId ? undefined : { key: cardPoint(card) })
   }
@@ -304,13 +316,17 @@ function Board(props: Props & {
         close, chooseRun, followRun ? 'follow' : mode)}
     </div>
   </>)
+  const hasRecords = cards.length > 0 || head.revision > 0 || count > 0
   const tools = <div className={css.inline}>
     {head.revision > 0 && <Tooltip label={t('currentTaskHint')} side="top" portal>
       <Button size="sm" icon={<IconFolderOpenOutlineRegular size={15} />} onClick={browse}>{t('trainingRecord')}</Button>
     </Tooltip>}
-    {props.canTrain && (cards.length > 0 || head.revision > 0 || count > 0) && <Tooltip label={t('reuseDescription')} side="top" portal>
-      <Button size="sm" icon={<IconLayersOutlineRegular size={15} />} onClick={props.chooseAsset}>{t('reuse')}</Button>
-    </Tooltip>}
+    {props.canTrain && hasRecords && <>
+      <Tooltip label={t('reuseDescription')} side="top" portal>
+        <Button size="sm" icon={<IconLayersOutlineRegular size={15} />} onClick={props.chooseAsset}>{t('reuse')}</Button>
+      </Tooltip>
+      <Starters {...props} placement="tools" />
+    </>}
     {count > 0 && (cards.length > 0 || head.revision > 0) && <Button size="sm" variant="outline" onClick={() => { setReadingEvidence(!readingEvidence) }}>
       {displayEvidence ? t('canvasBack') : t('evidenceCount', { count })}
     </Button>}
@@ -335,13 +351,14 @@ function Board(props: Props & {
     {!loading && (!board || !listing) && <PlaygroundNotice board t={t} retry={refresh}
       state={!board ? status === 'live' ? value?.state : undefined : source.status === 'live' ? source.value?.state : undefined} />}
     {board && listing && ((evidence && !count) || (reading && !current)) && <FailureNotice message={t('canvasMissing')} />}
-    {displayEvidence && board ? <div className={css.detail}>{props.canTrain && <Starters {...props} compact />}<Evidence {...props} groups={groups} board={board} target={evidence} /></div>
+    {displayEvidence && board ? <div className={css.detail}>{props.canTrain && <Starters {...props} placement="materials" />}<Evidence {...props} groups={groups} board={board} target={evidence} /></div>
       : board && listing && (cards.length || head.revision || request || listing.more) ? <>
           <div className={css.detail}>
-            {props.canTrain && <Starters {...props} compact />}
+            {props.canTrain && <Starters {...props} placement="materials" />}
             {records ? <section className={css.receipts} aria-label={t('inspectRecords')}>
               {cards.map(card => receipt(card, true))}
             </section> : <ResearchTrail selected={props.selection} select={props.select} first={props.first} compare={props.compare}
+              view={props.view} setView={props.setView}
               occurrences={listing.occurrences} cards={cards} pinned={pinned}
               requested={!!location || (!follow && !!request && !evidence)}
               resume={() => { resume(true); locate(undefined); props.select() }}
@@ -360,7 +377,7 @@ function Board(props: Props & {
       : loading ? <div role="status" className={css.empty}>{t('loading')}</div>
       : !board || !listing ? null : <div className={css.detail}>
         <div className={css.empty}>
-          {props.canTrain ? <Starters {...props} /> : <span>{t('unavailablePreset')}</span>}
+          {props.canTrain ? <Starters {...props} placement="welcome" /> : <span>{t('unavailablePreset')}</span>}
         </div>
       </div>}
     {displayEvidence && board && listing && <div className={css.tools}>{tools}{refreshButton}</div>}
