@@ -1818,7 +1818,9 @@ describe('Self-test review', () => {
       if (typeof withAttachment === 'string') throw new Error('Missing updated preview')
       expect(withAttachment.confirm()).toBe('added')
       expect(editor.state.getSnapshot().attachmentIds).toEqual([attachment])
-      expect(editor.state.getSnapshot().draft).toContain(zh.exampleDaysText)
+      expect(editor.state.getSnapshot().draft).toBe(
+        '只讨论，不打开文件。\n如果设备录音里的异响只记了日期，能验证什么？要定位每次异响还缺什么？只讨论，不分析录音。',
+      )
       editor.removeAttachment(attachment)
       const asset: ReusableAsset = {
         id: 'a'.repeat(64) as ReusableAsset['id'], kind: 'dataset', title: '已核对的语料', version: 2,
