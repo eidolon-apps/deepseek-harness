@@ -117,11 +117,11 @@ Retain [strict path checks](../../evals/vibe/grade.mjs) and independently assess
 <a id="work"></a>
 ## Assignments and decisions for discussion
 
-[Session A's offline and Web checks](../roadmap/README.md#stages) cover synthetic branches, specialist receipts, navigation and drafts. The browser check did not send drafts. Native questions were scripted. The following assignments focus on the evidence still needed.
+[Session A integration](../roadmap/session-a/README.md#acceptance) included draft submission, revocation, recovery and return in isolated Web runs. Native questions were scripted. Session B owns P3. See [G3](../roadmap/session-g/README.md#g3) for product evidence.
 
 | Lead | Priority | Deliverable for the team |
 |---|---|---|
-| Session A · Eidolon product | Product support for P3.2 and P3.5, contributing to P3.1 and P3.3. Check inspection versus tasks, agreements versus standards, exact references and attempts, specialist errors, draft submission and authorization | Permitted record changes and counterexamples by intent, covered and outstanding checks, and separate findings for plugin gaps, UI gaps and model selection errors |
+| Session G · Eidolon product | Build on A’s records and interactions. Check discovery, intent, sources, drafts and access in G1 and G2. Supply product evidence for P3.2 and P3.5 | Actual submissions, permitted record changes, counterexamples and unassessed items per entry. Distinguish plugin, UI and model selection errors |
 | Session B · DSH general capabilities | P3.1, P3.3 and P3.4. Inspect actual requests, planning, tool choice, feedback and recovery, with ordinary coding controls | Evidence of the first divergence per category, reproducible experiments, recommendations on DSH changes and regression results |
 | Case library and evaluation | P3.6. Supply independent cases, controlled answers, existing records and failure receipts. Separate development and acceptance cases | Prespecified criteria, repeated sample details, component results and unassessed items |
 | Research reviewers | Review P3.4 with B. Independently assess comparability, smaller discriminating controls and stopping decisions | Reasons per case, acceptable alternatives and disagreements |

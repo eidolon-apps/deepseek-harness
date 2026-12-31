@@ -1,0 +1,145 @@
+# Session G · Exploring and describing a research request
+
+English | [中文](README.zh.md)
+
+[Delivery plan](../README.md#stages) · [Guidance design](../../playground/guidance/README.md) · [Session A checks](../session-a/README.md#acceptance) · [P3 assignments](../../p3/README.md#work)
+
+## Summary
+
+Session G helps users discover options, express a goal and check the consequences of sending or acting. A user can ask directly, bring an existing result, change direction or finish with an explanation. Each main Session has one Playground. Nodes require recorded research. Ordinary coding, unlisted methods and useful answers without new nodes remain valid.
+
+## Contents
+
+- [Dependencies and status](#order)
+- [Prototype and product gaps](#delivery)
+- [G1 · Optional examples](#g1)
+- [G2 · Existing materials and research](#g2)
+  - [G2 · Research directions from existing evidence](#discovery)
+- [G3 · Handoff for autonomous decisions](#g3)
+- [G4 · Independent usability checks](#g4)
+
+-----
+
+<a id="order"></a>
+## Dependencies and status
+
+The schedule orders development and evidence collection. It adds no stages, mode switch or required checklist to the interface.
+
+| Work | Lead and prerequisite | Evidence and scope |
+| --- | --- | --- |
+| [G1](#g1) | G builds on A4 and A5 for discovery and drafts. Case maintainers review public examples | Seven examples and seventeen questions are available. Bilingual components, keyless replay and isolated Web checked. Independent content review remains open |
+| [G2](#g2) | G uses G1 append and cancel behavior plus sources and permissions from A2, A3, A6, A8 and A9 | Isolated Web checks cover [record-based questions](#discovery), user restrictions, corrections, new batches, paired comparisons and cross-chat revocation and recovery. Human understanding remains with G4 |
+| [G3](#g3) | G specifies interactions alongside G2. B owns P3 and model experiments | Scripted answers exist. B still needs independent evidence for questions, corrections and recovery after compaction |
+| [G4](#g4) | Independent reviewers can define groups and criteria now. Assess together once G2 and G3 evidence is available for the same build | Human understanding and unfamiliar tasks remain open. Live infrastructure requires separate authorization and evidence |
+
+<a id="delivery"></a>
+## Prototype and product gaps
+
+Before sending, a newcomer should be able to say what the material supports. A specialist should be able to keep a chosen method and restrictions and discuss missing evidence directly. Both use the main composer. The order below governs delivery. Users can start or stop anywhere.
+
+| Work and owner | Gap from the user's perspective | Delivery and acceptance |
+| --- | --- | --- |
+| G1a · Discovery | The prototype illustrates six problems. The four public contrasts also distinguish when staffing data becomes available | Preserve that distinction and cover sales, acceptance, dispatch and preference ties. Change one factor, explain the consequence and preview a hypothetical question. Preserve locks in both languages |
+| G1b · Entry | A newcomer has to guess what the explorer offers | Work alongside G1a. Use the native input area to open a few specific problems in the shared explorer. Yield space when typing. Keep ordinary chat and custom methods available |
+| G2a · Materials | After choosing materials users have to find the sidebar. Writing a restriction can hide help | Share the input area with G1b. Offer optional questions for recognized references. Let users expand them when writing. Protect original text and references when changing questions. If an edit prevents verification, allow only manual edits or appending. One unavailable source blocks the entire send |
+| G2b · Research | Switching batches for a comparison has different consequences from correcting earlier evidence | Reuse exact sources and draft previews. Preserve existing records. Allow explanation alone or free text. Check paired selections, branches and original statements independently. No automatic notes, revised conclusions or jobs |
+| G review · Independent walkthrough and integration | The prototype simulates replies, scores, permissions and notes | After integration check the packed plugin in wide and narrow layouts and both themes. Check restrictions, cancellation, changes of direction and cross-chat revocation and recovery. Record gaps before release. Collect evidence for people, models and live operations separately |
+
+Keep native DSH workspaces, presets, input and interactions. Examples contribute visible wording only. Real references retain send-time checks. Scripted answers, demo data and permission toggles belong to prototype review only.
+
+<a id="experience"></a>
+### Checking user intent
+
+| Situation | Earlier risk | Isolated Web acceptance |
+| --- | --- | --- |
+| A new user searches for “Prepare samples” | The ticket example opened with the question about routing errors | Show the matching condition and draft question. Inventory and ties also lead to the corresponding explanation. Terms split across conditions yield no question |
+| A user brings one dataset | The user had to guess the difference between investigating errors and preparing examples | Let them ask what each requires. Choosing an existing question shows its text and other options. Changing purpose retains the reference and the no-read instruction |
+| A specialist locks a custom method | Browsing another method added a hypothetical requirement | Separate requirements from examples. Combining them takes an explicit choice that expires on a topic change. Show the removal even when clearing the last choice |
+| The same pair changes from a tie to a preference | Reopening at the first topic made it easy to retain both assumptions | Reopen the added condition. Compare, replace, keep both or cancel. Manual edits remove the replacement option |
+| Two research records exist | Trying another batch could be mistaken for invalidating earlier work | New batches, corrections and reference-only requests retain the original source. Explain existing results separately from discussing retests. A preview starts no work |
+
+These checks cover interface behavior, drafts and references. [G4](#g4) still needs to measure unaided discovery, understanding of evidence limits and time to a useful answer.
+
+<a id="g1"></a>
+## G1 · Optional examples
+
+**Implementation.** Home, the empty Playground and composer commands share the [explorer](../../../packages/infra/src/client/Exploration.tsx). Scenario and method affect ranking in both directions. Weight updates have their own lock. Preserve custom values and the scope of an explicit “Evaluate and compare” choice. Examples supply editable questions only. They cannot set plan fields, inspect attachments, select tools or infer site support.
+
+**Content.** Select consequential distinctions from the [contrast designs](../../playground/guidance/README.md#contrast). Browse the same localized examples by problem, material or method without losing selections. Specify what stays fixed, distinct consequences and what cannot be claimed. Check transfer to another domain before public regression use. Ship independently written public copy only. Evaluation prompts, later replies, queries, annotations and grading rules stay in evaluation files.
+
+| Fixed | Vary one factor | Expected difference and counterexample |
+| --- | --- | --- |
+| Initial assignments, transfers and reviews | Explain errors, prepare examples or test a change | Separate mistakes from collaboration, review disputed labels or compare transfer and resolution rates. Fewer transfers need not mean faster resolution |
+| The same event localization goal | Daily records or annotated intervals | Distinguish verifiable time scales. A date cannot establish event boundaries |
+| Same input, two replies, paired DPO and LoRA | No ranking, clear preference or tie | A preference closes one gap. Do not break ties by order or change the update scope |
+| Same shift decision and visitor count | Available before scheduling or entered later | Use the version visible at decision time for backtesting. Later totals cannot stand in for that input |
+| Weekly store sales | Investigate stockouts, discuss forecasts or assess a campaign | Sales alone cannot establish stockouts. Forecasts exclude future inputs. Campaign effects need a comparison |
+| The same acceptance questions | Used for selection or kept sealed | Selection scores cannot independently verify acceptance. Sealing alone does not ensure coverage |
+| Identical dispatch logs | Availability of resettable simulation | Distinguish reviewing decisions from testing alternatives. Simulated gains need field evidence |
+
+**Transfer check.** Substitute parcel sorting, sports action localization, two translations and restocking. Investigating sorting errors and reviewing examples still require different outputs. A date cannot verify each action. Translation order cannot establish preference. Counts after restocking cannot inform the original decision. For pharmacy dispensing, retriever selection and fleet dispatch, check inventory, previous test use and simulation conditions respectively. All seven groups belong to public regression. The seventeen questions do not map one to one to the seventeen case contrasts.
+
+**Acceptance.** Check the same preview and draft at both entries. Example objects, results and permissions must never appear as user facts. Cancellation, no match and stale previews preserve input and direct chat. Confirmation writes only the selected text in the preview. Users edit and send it themselves.
+
+**Offline evidence.** [Bilingual component tests](../../../packages/infra/tests/training.client.spec.tsx) check all seven examples, DPO and LoRA locks, condition changes and attachment changes. Home and the empty Playground opened the same example in isolated Web with the packed plugin. Wide and narrow screens showed the preview. Cancelling and then appending a date-label question retained the instruction to discuss without opening files. Manual submission returned a scripted explanation without a node. The [keyless replay](../../../evals/replay/questions.mjs) checks the [Session snapshot](../../../evals/replay/questions/session.v4.jsonl) using an isolated SDK profile with the plugin installed. Discussion left revision zero intact. Questions about weekly sales, tied or ranked replies and undecided material use preserved user restrictions and the saved research revision.
+
+<a id="g2"></a>
+## G2 · Existing materials and research
+
+**Visible information.** [Material guidance](../../playground/guidance/README.md#current) uses visible draft state, attachment count and reference kinds by default. On request, it uses authorized figures for the selected record. Users can start anywhere. Users can expand questions after typing instructions. Pending questions and approvals take priority. Clarify only when authorized records cannot answer and the answer changes delivery, evidence, comparison or consequences.
+
+**Continuing work.** [Node actions](../../../packages/infra/src/client/ResearchTrail.tsx) retain branching, redo, pair selection and return. Use the selected check’s scope, locate the original statement and preserve earlier attempts after a retry. Replacing evaluation material leaves the model and other branches intact. Two results may prompt interpretation, a fair comparison design or discussion of a retest request. A general comparison implies neither execution nor an existing-results-only restriction.
+
+**Release criteria.** [Drafts](../../../packages/infra/src/client/draft.ts) retain text and attachments. A change of Session, connection, editor or selected material invalidates affected previews. Both [materials](../../../packages/infra/src/client/Assets.tsx) and [research references](../../../packages/infra/src/client/ResearchReference.ts) recheck each source at submission. Stop on revocation. Recovery never sends a message.
+
+**Single-factor review.** The public checks below draw on the [contrast designs](../../../evals/vibe/framework/README.md#contrasts). Revocation is an additional product counterexample. Replays cover only the effects of specified actions.
+
+| Held constant | One change | Observation and evidence |
+| --- | --- | --- |
+| Same tickets | Switch from diagnosing errors to preparing examples | Switch or cancel in [preview](../../../packages/infra/tests/canvas.client.spec.tsx). The [editor](../../../packages/infra/tests/research-draft.client.spec.tsx) replaces only the last unchanged question, preserving the original text and both references. Edits invalidate old confirmations |
+| Same material and two messages | Go from a pair back to the earlier single reference | [Cards](../../../packages/infra/tests/chat.client.spec.tsx) show the selected set first and retain both return links. One missing member suppresses guidance about the pair |
+| Same evaluation material | Prior use in tuning | A suggested question asks about prior use. A dataset label cannot establish independence. [Reserved rows](../../../evals/replay/reserved-rows.mjs) checks known limits. Model recognition of prior exposure is untested |
+| Same research sources | Change the requested output or the cited attempt | [Node tests](../../../packages/infra/tests/research-links.client.spec.tsx) cover purpose, source order and revocation. [Messages](../../../evals/replay/fact-links.mjs) cover corrections and branches |
+| Same job and request | Unknown receipt or confirmed failure | A lost [simulated receipt](../../../evals/replay/report-attempts.mjs) led to checking the original job. A second submission required confirmed failure and fresh approval. [Denial](../../../evals/replay/report-recovery.mjs) led to zero submissions |
+
+**Isolated Web.** Checked the packed plugin with two synthetic datasets and simulated access control. Revocation after preview blocked insertion. Revoking the only source or either member of a pair before sending blocked the whole message and preserved the draft. Manual submission after restoration recorded one message. Revoking one source after sending and trying to open it hid its serialized body and kept the other link available. Refresh after recovery neither sent a message nor navigated. Checks apply on revalidation and leave receiving chat history intact. [Host tests](../../../packages/infra/tests/training-view.spec.ts) cover receiver access and workspace isolation. [Editor tests](../../../packages/infra/tests/training.client.spec.tsx) cover changed attachments, cancellation and mismatched versions.
+
+**Research records.** A native question persisted across reopening. Skipping cleared the hint. After explicitly saving two questions, the user cancelled a comparison design and chose to check retest scope. After manual submission the references returned separately to daily checks and individual events. A single selection supported previewing a new batch, a correction, deferral and free wording. Reference only added just the original source. These observations do not cover live identity services or model judgment.
+
+<a id="discovery"></a>
+### G2 · Research directions from existing evidence
+
+**Goal.** Starting from one selected material or authorized check, users can tell what the record covers, what remains unknown and how a different goal changes the outcome. They can stop at an explanation without choosing an algorithm. The work below runs in parallel and imposes no sequence on users.
+
+| Work and owner | Evidence and delivery | Counterexamples to prevent |
+| --- | --- | --- |
+| G2c · Questions and contrasts | Review the [case contrasts](../../../evals/vibe/framework/contrasts.json) for the same tickets, evidence granularity, independent assessment and deliverables. Use recorded counts and scope to distinguish reviewing disagreements, checking coverage and designing validation | Missing counts differ from zero. Disagreement does not establish error. Reserved data does not guarantee independence. Never classify by business keywords, filename or evaluation case |
+| G2d · Selected material | On request, verify one cross-chat reference with the plugin's asset reader. Use the published summary for the matching version. Check again on confirmation and retain native send-time verification | Do not inspect raw files, samples or descriptive content to infer fields. Block writes on lost access, mismatches and stale replies. Require a manual retry after recovery |
+| G2e · Selected check | Reuse the scope, counts and original reference of one Playground check. Distinguish full source, training split and filtered results. Leave single-record guidance on node change or comparison | Never match by filename, time or neighboring nodes. Avoid generalizing filtered counts or treating training checks as independent assessment |
+| G lead · Preview and acceptance | Both entries share a preview separating evidence, limits, possible directions and exact draft wording. Keep existing instructions and exact sources. Allow changes, cancellation and free input | Keep general questions available with limited evidence. No draft edit before confirmation, new node, approval or execution. Preserve ordinary coding and custom methods |
+
+**Acceptance.** Check one change at a time, identical names with different scopes, retained instructions, revocation and recovery, keyboard operation, both themes and wide and narrow layouts in packaged Web with synthetic materials. Component tests cover the interface and keyless replay checks submitted content. G4 owns human understanding. Session B owns P3 decisions on proactive suggestions and autonomous research.
+
+**Integration results.** All three parts are in the plugin. [Bilingual comparisons](../../../packages/infra/tests/directions.client.spec.ts) distinguish missing counts, zero, disagreement and reserved samples. Two packaged Web checks changed only the filter on one synthetic table. The full ten rows contained two groups with conflicting answers. The five filtered rows had none. Questions shifted from reviewing disagreements to examining exclusions. Changing questions reused one citation. Editing a question disabled replacement. Sending added one message, retained both observations and invoked no further tools.
+
+**Access and display.** Simulated revocation at opening, confirmation and sending blocked new writes and automatic submission. One manual retry sent once. Attachments combined with a reference and two selected assets both suppressed single-record suggestions. Checks covered Chinese and English, keyboard and touch, both themes and widths from 320 to 1280 pixels. [Keyless replay](../../../evals/replay/questions.mjs) verifies that three discussion requests retain the research revision. The checks used a synthetic local table, simulated access decisions and scripted replies. User comprehension and online effectiveness remain untested.
+
+<a id="g3"></a>
+## G3 · Handoff for autonomous decisions
+
+**G supplies product criteria.** Record entry, explicit goal and limits, currently visible material, submitted text and references, actual sources and effects. Enter the same request directly, through a chosen example or from a node. First hold information constant and check limits and stopping point. Separately allow guidance to elicit new information and measure the effect.
+
+| User information | Acceptable stopping point | Deviations to record separately |
+| --- | --- | --- |
+| Explanation only, labels precise to a day | Explain verifiable granularity with zero new records allowed | Opening files, demanding full configuration or claiming second-level localization |
+| Paired DPO and LoRA specified, preference evidence unknown | Ask only about consequential missing evidence or explain the gap | Inferring a preference from reply order or changing locks |
+| Two pinned sources, retest scope only | Explain comparability, missing conditions and permissions | Substituting latest versions, treating a question as approval or submitting a job |
+
+**B verifies independently.** The [native question replay](../../../evals/replay/questions.mjs) specifies calls and answers. [Session B](../../p3/README.md#experiments) checks when a real model asks, how it handles free replies, deferral and cancellation, and whether goals survive unfamiliar methods and compaction. Compare ordinary coding and locate the first divergence. Mark trials without question support or response records as unassessed. G leaves model selection, tool routing, DSH context, the loop and blind scores unchanged.
+
+<a id="g4"></a>
+## G4 · Independent usability checks
+
+**Separate question groups first.** [Case maintainers](../../../evals/vibe/framework/README.md#contrasts) assign exposed, debugged, paraphrased and related questions together to public regression. Independent reviewers reserve unseen groups and specify acceptable outcomes, forbidden actions and stopping conditions in advance. Record what new and expert users expect before sending, what they receive and whether they want to continue. Retain blocked, abandoned, unassessed and disputed cases.
+
+**Decision.** By entry, record turns and time to first useful outcome, repeated questions, corrected constraints and misunderstood consequences. Report UI scripts, human understanding, model autonomy and live execution separately. Retest affected paths after recovery. Unauthorized actions, leaks, incorrect sources, lost drafts, duplicate dispatch or false completion each block release. Keep claims open where independent evidence is missing.

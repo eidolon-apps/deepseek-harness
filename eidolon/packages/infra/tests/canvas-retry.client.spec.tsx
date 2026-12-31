@@ -100,6 +100,10 @@ it('retries a failed index from the visible button without restarting the board 
   let running = false
   const attachmentIds: string[] = []
   const occurrences: object[] = []
+  let interaction: string | undefined
+  const prepareDraft = Object.assign(vi.fn(), {
+    interaction: { getSnapshot: () => interaction, subscribe: () => () => {} },
+  })
   const props = {
     useInput: vi.fn(select => select({ draft, attachmentIds, occurrences })),
     useSession: vi.fn(select => select({ blank, running })),
@@ -111,7 +115,7 @@ it('retries a failed index from the visible button without restarting the board 
       if (key.startsWith('dsh-resource://eidolon-playgrounds/')) return { status: 'live', value: { state: 'ready', head: record, canTrain: true } }
       return snapshot
     },
-    detail: vi.fn(), refresh: vi.fn(), prepareDraft: vi.fn(), beginExploration: vi.fn(), children: null,
+    detail: vi.fn(), refresh: vi.fn(), prepareDraft, beginExploration: vi.fn(), children: null,
   } as ComponentProps<typeof BoardPanel>
   try {
     await act(async () => { root.render(<BoardPanel {...props} />) })
@@ -146,13 +150,29 @@ it('retries a failed index from the visible button without restarting the board 
     check(zh.guideDraft)
     attachmentIds.push('file')
     check(zh.guideFiles)
+    draft = ''
+    attachmentIds.pop()
     for (const kind of ['model', 'dataset']) {
       const id = (kind === 'model' ? 'a' : 'b').repeat(64)
       const clipboardText = '\n[eidolon-asset:' + id + ']\n{"kind":"' + kind + '"}\n{"private":"secret"}\n'
       occurrences.push({ source: 'eidolon-asset', label: kind, ref: id + clipboardText, clipboardText, occurrenceId: occurrences.length })
       check(kind === 'model' ? zh.guideModel : zh.guidePair)
     }
+    running = true
+    check(zh.guidePending)
+    interaction = 'question'
+    check(zh.guideQuestion)
+    expect(container.textContent).not.toContain(zh.guidePair)
+    expect(container.textContent).toContain('dataset')
+    interaction = 'approval'
+    check(zh.approvalInChat)
+    expect(container.textContent).not.toContain(zh.guideQuestion)
+    interaction = undefined
+    running = false
+    occurrences.shift()
+    check(zh.guideData)
     occurrences.length = 0
+    attachmentIds.push('file')
     check(zh.guideFiles)
     expect(container.textContent).not.toContain(zh.guidePair)
     for (const label of [zh.trainingRecord, zh.exploreMethod, zh.exploreScenario]) {

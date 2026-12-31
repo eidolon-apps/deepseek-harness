@@ -61,6 +61,8 @@ Eidolon 通过 Cordis 插件扩展 DSH，保留主对话、编程工具、会话
 
 [现有探索入口](../../packages/infra/src/client/Playground.tsx)共用场景、方法和参数更新目录，形成可编辑的对话草稿。[Host 预览](exploration/README.zh.md#proposal)核实选择并列出待确认的条件。用户材料决定可以验证什么，站点证据决定组合能否执行。界面中的建议尚未绑定站点证据。已连接 Infra 也不能在缺少偏好对时启动 DPO。
 
+**[Session G 引导](../roadmap/session-g/README.zh.md)。** 公开示例属于 Eidolon 客户端。浏览不向模型或主机提交示例。用户明确追加的文字和选用的引用沿用主输入框。发送前由各引用提供者复核读权。自主澄清与压缩恢复由 B 验证。
+
 保存方案只增加[本地版本](persistence/README.zh.md#proposals)。发送草稿才会把所选材料交给模型。执行需要单独审批。
 
 <a id="decisions"></a>

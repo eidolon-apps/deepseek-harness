@@ -1,5 +1,5 @@
 /** The right tab follows its main Session. Inspecting a card never changes the draft target. */
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import {
   Button, FailureNotice, IconChevronLeftOutlineRegular, IconFolderOpenOutlineRegular, IconLayersOutlineRegular, IconRefreshOutlineRegular, Tooltip,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
@@ -11,7 +11,7 @@ import type { EidolonTrainingTarget, PlaygroundFailure, TrainingHead } from '../
 import { artifactAddress, boardAddress, type CanvasActions } from './canvas.ts'
 import { cardKey, collectCards, reportCompletion, selectionKey, type Card, type ResultCard } from './canvas-layout.ts'
 import { type AssetActions, draftMaterial } from './Assets.tsx'
-import { materialHint } from './guidance.ts'
+import { hasDraftText, materialHint } from './guidance.ts'
 import { Evidence, referenceGroups } from './Evidence.tsx'
 import { ExploreMenu } from './Playground.tsx'
 import { Receipt } from './Receipt.tsx'
@@ -105,30 +105,48 @@ function PublishedRetest({ t, useResource, address, source, open }: Pick<Props, 
   return peer && <Button size="sm" onClick={() => { open(peer) }}>{t('openRetest')}</Button>
 }
 
-function Starters({ t, prepareDraft, chooseAsset, beginExploration, useInput, useSession }: Props) {
+const noInteraction = { subscribe: () => () => {}, getSnapshot: () => undefined }
+
+function Starters({ t, prepareDraft, chooseAsset, beginExploration, useInput, useSession, compact }: Props & { compact?: boolean }) {
   const files = useInput(state => state.attachmentIds.length)
   const references = useInput(state => state.occurrences)
-  const writing = useInput(state => !!state.draft.trim())
+  const writing = useInput(hasDraftText)
+  const plain = useInput(state => state.phase === 'plain' && !('hasQuotes' in state && state.hasQuotes))
   const busy = useSession(state => state.running)
   const ongoing = useSession(state => !state.blank)
+  const interaction = prepareDraft.interaction ?? noInteraction
+  const pending = useSyncExternalStore(interaction.subscribe, interaction.getSnapshot)
   const chips = references.filter(row => !row.invalid && row.source.startsWith('eidolon-'))
   const kinds = chips.map(draftMaterial).filter(kind => !!kind)
+  if (compact && !kinds.length && !files) return null
   const hasMaterials = chips.length > 0 || files > 0
-  const emptyHeading = writing || busy || ongoing ? 'guideResumeChat' : 'canvasEmpty'
+  const canPreview = plain && !busy && !pending && hasMaterials && kinds.length === references.length
+  const emptyHeading = writing || busy || ongoing || pending ? 'guideResumeChat' : 'canvasEmpty'
   const hint = () => {
-    if (chips.length) return materialHint(kinds)
+    if (pending === 'approval') return 'approvalInChat'
+    if (pending === 'question') return 'guideQuestion'
+    if (pending || busy) return 'guidePending'
     if (files) return 'guideFiles'
+    if (writing && chips.length) return 'guideWritten'
+    if (chips.length) return materialHint(kinds)
     if (writing) return 'guideDraft'
-    if (busy) return 'guidePending'
     return ongoing ? 'guideChat' : 'canvasIntro'
   }
-  return <>
-    <h2 className={css.welcome}>{t(hasMaterials ? 'draftMaterials' : emptyHeading)}</h2>
+  const body = <>
     {hasMaterials && <ul className={css.materials}>
       {chips.map(chip => <li key={chip.occurrenceId}>{chip.label}</li>)}
       {files > 0 && <li>{t('fileCount', { count: files })}</li>}
     </ul>}
     <span>{t(hint())}</span>
+    {canPreview && <span className={css.materialReturn}>{t('materialReturn')}</span>}
+  </>
+  if (compact) return <details className={css.materialPanel}>
+    <summary>{t(chips.length ? 'materialSummary' : 'fileCount', { count: chips.length || files })}</summary>
+    <div>{body}</div>
+  </details>
+  return <>
+    <h2 className={css.welcome}>{t(hasMaterials ? 'draftMaterials' : emptyHeading)}</h2>
+    {hasMaterials ? <div className={css.materialCard}>{body}</div> : body}
     <div className={css.inline}>
       <Button size="sm" variant="outline" aria-haspopup="dialog" icon={<IconLayersOutlineRegular size={15} />}
         onClick={chooseAsset}>{t('reuse')}</Button>
@@ -317,9 +335,10 @@ function Board(props: Props & {
     {!loading && (!board || !listing) && <PlaygroundNotice board t={t} retry={refresh}
       state={!board ? status === 'live' ? value?.state : undefined : source.status === 'live' ? source.value?.state : undefined} />}
     {board && listing && ((evidence && !count) || (reading && !current)) && <FailureNotice message={t('canvasMissing')} />}
-    {displayEvidence && board ? <div className={css.detail}><Evidence {...props} groups={groups} board={board} target={evidence} /></div>
+    {displayEvidence && board ? <div className={css.detail}>{props.canTrain && <Starters {...props} compact />}<Evidence {...props} groups={groups} board={board} target={evidence} /></div>
       : board && listing && (cards.length || head.revision || request || listing.more) ? <>
           <div className={css.detail}>
+            {props.canTrain && <Starters {...props} compact />}
             {records ? <section className={css.receipts} aria-label={t('inspectRecords')}>
               {cards.map(card => receipt(card, true))}
             </section> : <ResearchTrail selected={props.selection} select={props.select} first={props.first} compare={props.compare}

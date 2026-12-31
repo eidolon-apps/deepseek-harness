@@ -47,7 +47,9 @@ The [Product Hunt notes and original image links](../references/monostate/README
 ## Owners and dependencies
 
 
-**Session A · Product delivery.** These are engineering milestones. No user task has to follow this order. Earlier P0–P2 tests establish recording and execution behavior. Navigation, recovery and permissions are checked again here. Site verification requires a specific unanswered question and separate authorization.
+**[Session G · Guidance and acceptance](session-g/README.md).** G coordinates [delivery and review](session-g/README.md#delivery) of G1 examples and entry points and G2 changes to material requests and research, using drafts and sources checked by A. G3 supplies product criteria alongside G2. B independently verifies P3 autonomy. G4 distinguishes human understanding, UI behavior and model performance. Development order leaves the user’s research path open.
+
+**Session A · Product delivery.** The table lists engineering responsibilities for A1–A10. Earlier P0–P2 tests cover recording and execution. Live site checks require a specific evidence gap and separate authorization.
 
 | Stage | Work | Required evidence |
 | --- | --- | --- |

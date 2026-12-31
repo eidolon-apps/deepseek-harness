@@ -1,5 +1,5 @@
 /** Navigation across published work in the active conversation. Historical cards stay pinned. */
-import { useMemo, useState, type ReactNode } from 'react'
+import { useMemo, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { Button, IconChevronDownOutlineRegular, IconChevronRightOutlineRegular, Menu } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { UseResource } from '@deepseek-ai/dsh-client-resources/client'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
@@ -10,7 +10,9 @@ import { cardKey, type Card, researchOrigin } from './canvas-layout.ts'
 import { artifactReference, type ArtifactCitation, type ArtifactKind, type ArtifactOccurrence } from '../shared/artifacts.ts'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { citedAttempt, researchIndex, researchKey } from '../shared/research.ts'
-import type { EidolonFact, EidolonTrainingTarget, EidolonPlan, EidolonWorkItem, TrainingHead } from '../shared/training.ts'
+import type { EidolonFact, EidolonTrainingTarget, EidolonPlan, EidolonWorkItem, ResearchObservation, TrainingHead } from '../shared/training.ts'
+import { observationDirections } from './directions.ts'
+import { DirectionDialog } from './DirectionDialog.tsx'
 import type { PrepareDraft } from './draft.ts'
 import type { NS } from './locales.ts'
 import { CheckSummary, CitedWork, Judgment, TrailWork, relations, reverse } from './Plan.tsx'
@@ -19,6 +21,7 @@ import { DraftReview } from './Playground.tsx'
 import { matchesSelection } from './target.ts'
 import { trainingAddress } from './resource.ts'
 import css from './Canvas.module.css'
+import tab from './TrainingTab.module.css'
 
 type Copy = PropsLocale<typeof NS>
 
@@ -172,12 +175,24 @@ export function ResearchTrail({ sessionId, directory, ...props }: Props & {
       prepareDraft={props.prepareDraft} current={current} other={other} compare={compare} />}
     {'card' in active ? props.receipt(active.card) : plan && <>
       <Trail key={active.key} {...props} history={published} selected={selected ?? { key: active.key }} plan={plan} address={address}
-        titles={titles} connections={graph.relations} />
+        titles={titles} connections={graph.relations} source={first ? undefined : current} />
     </>}
   </section>
 }
 
 type Source = { key: string; receipt?: string; attempt?: string; delivery?: true; title: string; address: string; target: EidolonTrainingTarget; quote: string }
+
+function researchSelection(t: Copy['t'], current: Source, body = current.title, peer?: Source) {
+  const pin = ({ address, target, attempt, delivery }: Source) => ({
+    address, target, ...attempt && { attempt }, ...delivery && { delivery },
+  })
+  return {
+    ownerId: current.target.ownerId, ...pin(current),
+    ...peer && { compare: pin(peer) },
+    research: true as const, quote: [peer?.quote, current.quote].filter(Boolean).join('\n'),
+    quoteSummary: { label: t('researchFrom'), body, detail: t('pinnedEvidence') },
+  }
+}
 
 type ActionProps = Pick<Props, 't' | 'prepareDraft' | 'compare'> & {
   current: Source
@@ -200,34 +215,37 @@ function Actions({ useResource, ...props }: ActionProps & { useResource: UseReso
   return <DraftActions key={JSON.stringify([current.quote, other?.quote])} {...props} />
 }
 
+const purposes = ['compareOpen', 'compareRead', 'compareDesign', 'compareRetest'] as const
+const materialChanges = ['changeBatch', 'changeEvidence', 'changeUndecided', 'changeOwnWords'] as const
+type DraftAction = 'branchDraft' | 'redoDraft' | 'compareDraft' | typeof materialChanges[number]
+
 function DraftActions({ t, prepareDraft, current, other, compare, hint }: ActionProps) {
-  const [review, setReview] = useState<{ draft: ReturnType<PrepareDraft>; pair: boolean }>()
+  const [review, setReview] = useState<{ draft: ReturnType<PrepareDraft>; action: DraftAction }>()
+  const [purpose, choose] = useState<typeof purposes[number]>('compareOpen')
   const paired = other && other.quote !== current.quote
     && (current.key !== other.key || (!!current.attempt && !!other.attempt))
-  const report = (value: ReturnType<PrepareDraft> | undefined, pair: boolean) => {
-    setReview(value && { draft: value, pair })
-    if (pair && value === 'added') compare()
+  const report = (value: ReturnType<PrepareDraft> | undefined, action: DraftAction) => {
+    setReview(value && { draft: value, action })
+    if (action === 'compareDraft' && value === 'added') compare()
   }
-  const draft = (operation: 'branchDraft' | 'redoDraft' | 'compareDraft') => {
-    const peer = operation === 'compareDraft' ? other : undefined
+  const draft = (operation: DraftAction) => {
     const name = current.title
+    let peer: Source | undefined
     let prompt: string
     let body = name
-    if (peer) {
+    if (operation === 'compareDraft') {
+      if (!other || !paired) return
+      peer = other
       const names = { first: peer.title, second: name }
-      prompt = peer.title === name ? t('comparePinned') : t('compareDraft', names)
+      if (purpose === 'compareOpen') prompt = peer.title === name ? t('comparePinned') : t('compareDraft', names)
+      else prompt = t(`${purpose}Prompt`)
       body = t('researchPair', names)
-    } else prompt = t(operation, { name })
-    const pin = ({ address, target, attempt, delivery }: Source) => ({
-      address, target, ...attempt && { attempt }, ...delivery && { delivery },
-    })
-    const preview = prepareDraft(prompt, {
-      ownerId: current.target.ownerId, ...pin(current),
-      ...peer && { compare: pin(peer) },
-      research: true, quote: [peer?.quote, current.quote].filter(Boolean).join('\n'),
-      quoteSummary: { label: t('researchFrom'), body, detail: t('pinnedEvidence') },
-    })
-    report(preview, !!peer)
+    } else if (operation === 'branchDraft' || operation === 'redoDraft') {
+      prompt = t(operation, { name })
+    } else {
+      prompt = operation === 'changeOwnWords' ? '' : t(`${operation}Prompt`)
+    }
+    report(prepareDraft(prompt, researchSelection(t, current, body, peer)), operation)
   }
   return <>
     <div className={css.inline}>
@@ -236,11 +254,35 @@ function DraftActions({ t, prepareDraft, current, other, compare, hint }: Action
       {!other && hint && <Button size="sm" onClick={() => compare({
         key: current.key, ...current.receipt && { receipt: current.receipt }, ...current.attempt && { run: current.attempt },
       })}>{t('compareHere')}</Button>}
-      {other && paired && <Button size="sm" className={css.trailLink} onClick={() => draft('compareDraft')}>{t('compareWith', { name: other.title })}</Button>}
+      {!other && <Button size="sm" aria-haspopup="dialog" onClick={() => draft('changeUndecided')}>{t('changeMaterials')}</Button>}
       {other && !paired && <span className={css.metadata} role="status">{t(hint ?? 'compareNoOther', { name: other.title })}</span>}
-      {other && <Button size="sm" onClick={() => compare()}>{t('cancelCompare')}</Button>}
+      {other && !paired && <Button size="sm" onClick={() => compare()}>{t('cancelCompare')}</Button>}
     </div>
-    <DraftReview t={t} draft={review?.draft} report={value => report(value, !!review?.pair)} />
+    {other && paired && <section className={css.comparison}>
+      <div className={css.header}>
+        <strong>{t('comparePurpose')}</strong>
+        <Button size="sm" onClick={() => compare()}>{t('cancelCompare')}</Button>
+      </div>
+      <div className={css.sources}>
+        <span>{other.title}</span>
+        <span>{current.title}</span>
+      </div>
+      <div className={css.compareActions}>
+        <label className={tab.field}>
+          <select aria-label={t('comparePurpose')} value={purpose}
+            onChange={event => { choose(purposes[event.currentTarget.selectedIndex]!) }}>
+            {purposes.map(key => <option key={key} value={key}>{t(key)}</option>)}
+          </select>
+        </label>
+        <Button variant="outline" onClick={() => draft('compareDraft')}>
+          {t('comparePreview')}
+        </Button>
+      </div>
+    </section>}
+    {review && <DraftReview t={t} draft={review.draft} report={value => report(value, review.action)}
+      {...materialChanges.some(key => key === review.action) && { choices: materialChanges.map(key => ({
+        key, label: t(key), selected: review.action === key, onSelect: () => draft(key),
+      })) }} />}
   </>
 }
 
@@ -267,13 +309,33 @@ function FactLinks({ item, t, showRequest }: Pick<Props, 't' | 'showRequest'> & 
 
 type Destination = { key: string; role?: string; run?: string | undefined; citedRun?: string | undefined }
 
-function Trail({ t, plan, prepareDraft, address, history, occurrences, pinned, reveal, showRequest, selected, select, titles, connections, first }: Props & {
+function CheckDirections({ t, prepareDraft, source, check, plan }: Pick<Props, 't' | 'prepareDraft'> & {
+  source: Source; check: ResearchObservation; plan: EidolonPlan
+}) {
+  const [open, show] = useState(false)
+  const directions = observationDirections(t, check)
+  if (!directions) return null
+  // Keep the citation's own ordinal. The evidence line already gives the scope and count.
+  const label = workTitles({ ...plan, items: [], observations: [check] }, t).get(source.key)!
+  const title = source.title.replace(label, () => check.title)
+  const prepare = (prompt: string) => prepareDraft(prompt, { ...researchSelection(t, source), checkDirection: true })
+  return <div className={css.inline}>
+    <Button size="sm" variant="outline" aria-haspopup="dialog" onClick={() => show(true)}>{t('checkDirections')}</Button>
+    {open && <DirectionDialog t={t} source={title} directions={directions} prepare={prepare} close={() => show(false)} />}
+  </div>
+}
+
+const noInteraction = { subscribe: () => () => {}, getSnapshot: () => undefined }
+
+function Trail({ t, plan, prepareDraft, address, history, occurrences, pinned, reveal, showRequest, selected, select, titles, connections, first, source }: Props & {
   plan: EidolonPlan; address: string; history: import('../shared/training.ts').PlaygroundHistory | undefined
-  titles: ReadonlyMap<string, string>; connections: readonly ResearchLink[]
+  titles: ReadonlyMap<string, string>; connections: readonly ResearchLink[]; source: Source | undefined
 }) {
   const [expanded, expand] = useState(false)
   const { records, corrections } = useMemo(() => researchIndex(plan), [plan])
   const current = selected && records.get(selected.key)
+  const interaction = prepareDraft.interaction ?? noInteraction
+  const pending = useSyncExternalStore(interaction.subscribe, interaction.getSnapshot)
   const run = selected?.run
   if (!current) return <Button size="sm" onClick={() => select(undefined)}>{t('researchLatest')}</Button>
   const original = researchOrigin(plan, current, history, occurrences, run)
@@ -378,6 +440,8 @@ function Trail({ t, plan, prepareDraft, address, history, occurrences, pinned, r
             {current.criteria && <div className={css.trailTerms}>{current.criteria}</div>}
             {current.missing.length > 0 && <div>{t('guideGap', { items: current.missing.join(' · ') })}</div>}
           </>}
+      {source && !pending && 'measurements' in current && current.inspection &&
+        <CheckDirections key={address} source={source} check={current} plan={plan} t={t} prepareDraft={prepareDraft} />}
       {links(origin, branches)}
       {links(t('researchPrerequisite'), prerequisites)}
       {links(t('researchFrom'), incoming)}

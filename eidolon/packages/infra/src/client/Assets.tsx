@@ -1,8 +1,9 @@
 /** Cross-Session references are inert until the user sends a reviewed draft. */
-import { useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import type { Context } from '@deepseek-ai/cordis'
 import type { ConnectionGenerationState } from '@deepseek-ai/dsh-client-connection/client'
 import type { ResourceProvider, UseResource } from '@deepseek-ai/dsh-client-resources/client'
+import type { InputState } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type { InputTriggerSource } from '@deepseek-ai/dsh-client-ui-input-trigger/client'
 import { Button, Checkbox, FailureNotice, Modal, Tag } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
@@ -51,14 +52,19 @@ export function assetProvider(ctx: Context): ResourceProvider<'eidolon-assets'> 
   }
 }
 
-/** @param t - locale. @param asset - publication. @returns a named result with its run and evaluation scope. */
-export function assetTitle(t: Copy['t'], asset: ReusableAsset) {
-  return titleFor(t, asset, false)
+function assetKind(asset: ReusableAsset) {
+  const scope = asset.summary?.type
+  return scope === 'independent' ? 'artifactIndependent' : scope === 'internal' ? 'artifactEvaluation' : labels[asset.kind]
 }
 
-function titleFor(t: Copy['t'], asset: ReusableAsset, previous: boolean) {
-  const scope = asset.summary?.type
-  const label = scope === 'independent' ? 'artifactIndependent' : scope === 'internal' ? 'artifactEvaluation' : labels[asset.kind]
+/** @param t - locale. @param asset - publication. @returns a named result with its run and evaluation scope. */
+export function assetTitle(t: Copy['t'], asset: ReusableAsset) {
+  const name = asset.history ? t('archiveLabel') : asset.title
+  return [name, t(assetKind(asset)), t('reuseVersion', { version: asset.version }), asset.run, new Date(asset.created).toLocaleString()].filter(Boolean).join(' · ')
+}
+
+function previousTitle(t: Copy['t'], asset: ReusableAsset, previous: boolean) {
+  const label = assetKind(asset)
   const date = new Date(asset.created).toLocaleString()
   const name = asset.history ? t('archiveLabel') + ' ' + new Date(asset.created).toLocaleDateString() : asset.title
   if (previous) return [t(label), name, date, asset.run].filter(Boolean).join(' · ')
@@ -95,12 +101,10 @@ export function AssetPreview({ t, asset, source, sent }: Copy & { asset: Reusabl
     : asset.trial?.state === 'unknown' ? 'trialInProgress' : asset.canTry ? 'trialAttachHint'
     : asset.history ? 'reuseModelHint' : 'trialUnavailable'
   return <div className={css.group}>
-    <div className={css.reportTitle}>
-      <strong className={css.heading} title={asset.title}>{source
-        ? [t(labels[asset.kind]), new Date(asset.created).toLocaleString()].join(' · ')
-        : assetTitle(t, asset)}</strong>
-      {source && <span>{t('reuseFrom', { source })}</span>}
-      <time className={css.label} dateTime={asset.created}>{new Date(asset.created).toLocaleString()}</time>
+    <div className={css.assetMeta}>
+      <strong className={css.heading}>{asset.title || source || t('archiveLabel')}</strong>
+      {source && asset.title && source !== asset.title && <span>{t('reuseFrom', { source })}</span>}
+      <span className={css.label}>{t(labels[asset.kind])} · {t('reuseVersion', { version: asset.version })} · <time dateTime={asset.created}>{new Date(asset.created).toLocaleString()}</time></span>
     </div>
     {text && (sent || asset.kind !== 'model') && <span>{text}</span>}
     {!sent && asset.history && <span>{t('historyVerification')}</span>}
@@ -112,8 +116,7 @@ export function AssetPreview({ t, asset, source, sent }: Copy & { asset: Reusabl
     {!sent && page && <a href={page} target="_blank" rel="noopener noreferrer">{t('directTrial')}</a>}
     <details className={css.details}>
       <summary>{t(sent ? 'reuseSent' : 'reusePreview')}</summary>
-      {source && asset.run && <div className={css.label}>{t('showRunId', { id: asset.run })}</div>}
-      {source && !asset.history && <div>{asset.title}</div>}
+      {asset.run && <div className={css.label}>{t('showRunId', { id: asset.run })}</div>}
       {!sent && text && asset.kind === 'model' && <span>{text}</span>}
       <details className={css.details}>
         <summary>{t(sent ? 'reuseTechnical' : 'reuseExact')}</summary>
@@ -123,10 +126,77 @@ export function AssetPreview({ t, asset, source, sent }: Copy & { asset: Reusabl
   </div>
 }
 
+async function resolveChip(ctx: Context, sessionId: SessionId, sent: InputState['occurrences'][number], signal: AbortSignal) {
+  const { ref } = sent
+  const history = assetMentions(ref).next().value?.history
+  const result = await ctx.remote.eidolonTraining.assets({ sessionId, ...history && { history } }, signal)
+  const asset = result.ok && result.value.state === 'ready'
+    && result.value.assets.find(row => row.id === ref.split('\n', 1)[0] && row.history === history)
+  if (!asset) return 'missing'
+  const t = ctx.locale.bind(NS)
+  const current = chip(t, asset)
+  const expected = current.ref === ref ? current : chip(t, asset, true)
+  if (expected.ref !== ref || sent.clipboardText !== expected.clipboardText
+    || (sent.label !== expected.label && sent.label !== previousTitle(t, asset, true) && sent.label !== previousTitle(t, asset, false))) return 'changed'
+  return asset
+}
+
+/**
+ * @param ctx - client registration scope.
+ * @param sessionId - receiving main Session.
+ * @param connection - active Host generation.
+ * @returns An on-demand summary and a second authorization check for the unchanged draft.
+ */
+export function materialReader(ctx: Context, sessionId: SessionId, connection: ConnectionGenerationState) {
+  return async (draftRev: number, occurrenceId: number, signal: AbortSignal) => {
+    const attempt = draftSubmission(ctx, connection, signal)
+    if (!attempt || attempt.sessionId !== sessionId || attempt.before.draftRev !== draftRev) return
+    const { binding, editor, current } = attempt
+    const cwd = binding.session.projections.faceOf('workingDirectory')
+    const host = binding.session.projections.faceOf('workingDirectoryHost')
+    const folder = cwd.getSnapshot()
+    const machine = host.getSnapshot()
+    const selected = () => {
+      if (!current() || cwd.getSnapshot() !== folder || host.getSnapshot() !== machine
+        || ctx.uiSession.pendingInteractions.getSnapshot().has(sessionId)) return
+      const session = binding.session.getSnapshot()
+      const state = editor.state.getSnapshot()
+      if (session.subagent || session.running || session.awaitingFirstTurn || session.pendingSubmissions.length
+        || state.phase !== 'plain' || state.queue.length || state.attachmentIds.length || ('hasQuotes' in state && state.hasQuotes)
+        || state.occurrences.length !== 1) return
+      const row = state.occurrences[0]!
+      if (row.occurrenceId !== occurrenceId) return
+      const kind = draftMaterial(row)
+      if (kind === 'dataset' || kind === 'evaluation') return row
+    }
+    const read = async (request: AbortSignal) => {
+      const row = selected()
+      if (!row || request.aborted) return
+      const asset = await resolveChip(ctx, sessionId, row, request)
+      if (!request.aborted && typeof asset === 'object' && selected()) return asset
+    }
+    const asset = await read(signal)
+    if (!asset) return
+    const { title, version, created, sourceSessionId, history, summary } = asset
+    const t = ctx.locale.bind(NS)
+    return {
+      source: [history ? t('archiveLabel') : title, t('reuseVersion', { version })].join(' · '),
+      summary,
+      async verify(request: AbortSignal) {
+        const fresh = await read(request)
+        return !!fresh && fresh.sourceSessionId === sourceSessionId && fresh.created === created
+      },
+    }
+  }
+}
+
 /** @param ctx - client scope. @param connection - active Host.
+ * @param board - refresh published references when the current draft fails its access check.
  * @returns the serializer that rechecks the source and preview immediately before submission.
  */
-export function assetSource(ctx: Context, connection: ConnectionGenerationState): InputTriggerSource {
+export function assetSource(
+  ctx: Context, connection: ConnectionGenerationState, board: { refresh(id: SessionId): void },
+): InputTriggerSource {
   const t = ctx.locale.bind(NS)
   return {
     name: SOURCE, trigger: '@', candidates: async () => [], onPick: () => undefined,
@@ -135,16 +205,18 @@ export function assetSource(ctx: Context, connection: ConnectionGenerationState)
       async serialize(ref, signal) {
         const attempt = draftSubmission(ctx, connection, signal)
         if (!attempt) throw new Error(t('reuseExpired'))
-        const history = assetMentions(ref).next().value?.history
-        const result = await ctx.remote.eidolonTraining.assets({ sessionId: attempt.sessionId, ...history && { history } }, signal)
-        const asset = result.ok && result.value.state === 'ready' && result.value.assets.find(row => row.id === ref.split('\n', 1)[0])
-        if (!asset || !attempt.current()) throw new Error(t('reuseExpired'))
-        const current = chip(t, asset)
-        const expected = current.ref === ref ? current : chip(t, asset, true)
-        const sent = attempt.before.occurrences.find(row => row.source === SOURCE && row.ref === ref)
-        if (!sent || expected.ref !== ref || sent.clipboardText !== expected.clipboardText
-          || (sent.label !== expected.label && sent.label !== titleFor(t, asset, true))) throw new Error(t('reuseExpired'))
-        return expected.clipboardText
+        const rows = attempt.before.occurrences.filter(row => row.source === SOURCE)
+        const index = rows.findIndex(row => row.ref === ref)
+        const sent = rows[index]
+        if (!sent) throw new Error(t('draftBlocked'))
+        const asset = await resolveChip(ctx, attempt.sessionId, sent, signal)
+        if (!attempt.current()) throw new Error(t('draftBlocked'))
+        if (asset === 'missing') {
+          board.refresh(attempt.sessionId)
+          throw new Error(t('reuseSendBlocked', { number: index + 1 }))
+        }
+        if (asset === 'changed') throw new Error(t('reuseSendChanged', { number: index + 1 }))
+        return sent.clipboardText
       },
     },
   }
@@ -154,21 +226,30 @@ export function assetSource(ctx: Context, connection: ConnectionGenerationState)
 export interface AssetActions {
   openSource?(asset: ReusableAsset, signal: AbortSignal): Promise<boolean>
   sourceTitle?: ((asset: ReusableAsset) => string | undefined) | undefined
-  addAsset(asset: ReusableAsset, trial?: boolean): 'added' | 'duplicate' | 'draftBlocked' | 'quoteOnly' | 'finishDiscussion'
+  addAsset(asset: ReusableAsset, signal: AbortSignal, trial: boolean): Promise<AssetResult>
 }
 
-/** @param ctx - active plugin. @param sessionId - receiving Session. @returns draft insertion and explicit source navigation. */
-export function assetActions(ctx: Context, sessionId: SessionId): AssetActions {
+type AssetResult = 'reuseExpired' | 'added' | 'duplicate' | 'draftBlocked' | 'quoteOnly' | 'finishDiscussion'
+
+/** @param ctx - active plugin. @param sessionId - receiving Session.
+ * @param connection - active Host. @returns draft insertion and explicit source navigation.
+ */
+export function assetActions(ctx: Context, sessionId: SessionId, connection: ConnectionGenerationState): AssetActions {
+  async function verify(asset: ReusableAsset, signal: AbortSignal) {
+    const { history } = asset
+    const result = await ctx.remote.eidolonTraining.assets({ sessionId, ...history && { history } }, signal)
+    if (!result.ok || result.value.state !== 'ready' || signal.aborted) return
+    const match = result.value.assets.find(item => item.id === asset.id && item.sourceSessionId === asset.sourceSessionId && item.history === history)
+    if (match && match.created === asset.created && assetBody(match) === assetBody(asset)) return match
+  }
   return {
     async openSource(asset, signal) {
-      const { sourceSessionId, history } = asset
-      if (!sourceSessionId || signal.aborted) return false
+      const { sourceSessionId } = asset
+      const generation = connection.getSnapshot()
       const binding = currentBinding(ctx, sessionId)
-      if (!binding) return false
-      const result = await ctx.remote.eidolonTraining.assets({ sessionId, ...history && { history } }, signal)
-      if (!result.ok || result.value.state !== 'ready' || signal.aborted || currentBinding(ctx, sessionId) !== binding) return false
-      const match = result.value.assets.find(item => item.id === asset.id && item.sourceSessionId === sourceSessionId)
-      if (!match || assetBody(match) !== assetBody(asset) || !ctx.sessions.list.getSnapshot().byId[sourceSessionId]) return false
+      if (!sourceSessionId || signal.aborted || !binding || !generation || !await verify(asset, signal)) return false
+      if (signal.aborted || connection.getSnapshot()?.id !== generation.id || currentBinding(ctx, sessionId) !== binding
+        || !ctx.sessions.list.getSnapshot().byId[sourceSessionId]) return false
       const workspace = ctx.get('uiWorkspace') as { openSession(id: SessionId): void } | undefined
       if (!workspace) return false
       workspace.openSession(sourceSessionId)
@@ -179,18 +260,19 @@ export function assetActions(ctx: Context, sessionId: SessionId): AssetActions {
       const title = ctx.sessions.list.getSnapshot().byId[sourceSessionId]?.displayTitle
       if (title !== sourceSessionId) return title
     },
-    addAsset(asset, trial) {
-      const binding = currentBinding(ctx, sessionId)
-      const input = binding?.ctx.get('conversation')?.input
-      if (!binding || !input) return 'draftBlocked'
-      const editor = input.for(binding.ctx)
+    async addAsset(asset, signal, trial) {
+      const attempt = draftSubmission(ctx, connection, signal)
+      if (!attempt || attempt.sessionId !== sessionId) return 'draftBlocked'
+      const { editor, input, binding, before: state } = attempt
       if (!editor.canInsertReferences()) return 'draftBlocked'
-      const state = editor.state.getSnapshot()
       if (state.phase !== 'plain') return 'draftBlocked'
       if (state.occurrences.some(o => o.source === SOURCE && o.ref.startsWith(asset.id + '\n'))) return 'duplicate'
       if (trial && (!asset.canTry || asset.trial?.state === 'unknown' || state.draft.trim() || state.occurrences.length || state.attachmentIds.length)) return 'finishDiscussion'
+      const verified = await verify(asset, signal)
+      if (!attempt.current() || !editor.canInsertReferences()) return 'draftBlocked'
+      if (!verified || (trial && (!verified.canTry || verified.trial?.state === 'unknown'))) return 'reuseExpired'
       const t = ctx.locale.bind(NS)
-      if (!editor.addReferences([chip(t, asset)])) return 'draftBlocked'
+      if (!editor.addReferences([chip(t, verified)])) return 'draftBlocked'
       if (!showConversation(ctx, sessionId)) editor.focus()
       if (trial && input.requestDraftInitialization(binding, {
         prompt: t('trialAsk', { run: asset.run }) + '\n', whenDraftExists: 'append',
@@ -198,6 +280,38 @@ export function assetActions(ctx: Context, sessionId: SessionId): AssetActions {
       return 'added'
     },
   }
+}
+
+/** @param add - recheck a selection before inserting it. @param selection - changes cancel a pending edit.
+ * @returns one cancellable action per visible picker or list of references.
+ */
+export function useAssetInsertion(add: AssetActions['addAsset'], selection: object | string | undefined) {
+  const request = useRef<AbortController>(undefined)
+  const [adding, setAdding] = useState(false)
+  useLayoutEffect(() => {
+    setAdding(false)
+    return () => {
+      request.current?.abort()
+      request.current = undefined
+    }
+  }, [selection])
+  const insert = async (asset: ReusableAsset, trial: boolean, finish: (result: AssetResult) => void) => {
+    if (request.current) return
+    const controller = new AbortController()
+    request.current = controller
+    setAdding(true)
+    let result: AssetResult
+    try {
+      result = await add(asset, controller.signal, trial)
+    } catch (_unavailable) {
+      result = 'reuseExpired'
+    }
+    if (controller.signal.aborted) return
+    request.current = undefined
+    setAdding(false)
+    finish(result)
+  }
+  return { adding, insert }
 }
 
 /** @param props - visible receiving Session. @returns a picker with a preview of exactly what will be sent. */
@@ -208,35 +322,38 @@ export function AssetPicker({ t, sessionId, useResource, addAsset, sourceTitle, 
   const { value, status } = useResource<'eidolon-assets'>(PREFIX + encodeURIComponent(sessionId) + (history ? '/history' : ''))
   const [id, select] = useState<string>()
   const [kind, filter] = useState<ReusableAsset['kind']>()
-  const [error, report] = useState<Exclude<ReturnType<AssetActions['addAsset']>, 'added'>>()
+  const [error, report] = useState<Exclude<AssetResult, 'added'>>()
   const [added, remember] = useState<string[]>([])
   const describe = (asset: ReusableAsset) => [sourceTitle?.(asset), assetTitle(t, asset), asset.title, summary(t, asset)].filter(Boolean).join(' · ')
-  const assets = status === 'live' && value?.state === 'ready' ? value.assets : undefined
+  const assets = error !== 'reuseExpired' && status === 'live' && value?.state === 'ready' ? value.assets : undefined
   const [search, query] = useState('')
   const matches = assets?.filter(row => (!kind || kind === row.kind)
     && describe(row).toLowerCase().includes(search.trim().toLowerCase())) ?? []
   const selected = matches.find(row => row.id === id)
+  const action = useAssetInsertion(addAsset, selected?.id)
   const insert = (more: boolean, trial = false) => {
     if (!selected) return
-    const result = trial ? addAsset(selected, true) : addAsset(selected)
-    if (result !== 'added') return report(result)
-    if (!more) return close()
-    remember(items => [...items, selected.id])
-    select(undefined)
-    report(undefined)
+    void action.insert(selected, trial, result => {
+      if (result !== 'added') return report(result)
+      if (!more) return close()
+      remember(items => [...items, selected.id])
+      select(undefined)
+      report(undefined)
+    })
   }
   return <Modal open className={css.assetDialog!} contentClassName={css.assetContent!} title={t('reuseAssets')} description={t('reuseHint')} closeLabel={t('cancel')} onClose={close}
     footer={<div className={css.assetActions}>
       <Button onClick={close}>{t(added.length ? 'reuseDone' : 'cancel')}</Button>
-      {matches.length > 1 && <Button variant="outline" disabled={!selected} onClick={() => { insert(true) }}>{t('reuseMore')}</Button>}
+      {matches.length > 1 && <Button variant="outline" disabled={action.adding || !selected} onClick={() => { insert(true) }}>{t('reuseMore')}</Button>}
       {selected?.canTry && selected.trial?.state !== 'unknown' && !added.length &&
-        <Button variant="outline" onClick={() => { insert(false, true) }}>{t('trialAttach')}</Button>}
-      <Button variant="primary" disabled={!selected} onClick={() => { insert(false) }}>{t('reuseAdd')}</Button>
+        <Button variant="outline" disabled={action.adding} onClick={() => { insert(false, true) }}>{t('trialAttach')}</Button>}
+      <Button variant="primary" disabled={action.adding || !selected} onClick={() => { insert(false) }}>{t('reuseAdd')}</Button>
     </div>}>
-    <Checkbox label={t('searchHistory')} checked={history} onChange={checked => {
+    {error !== 'reuseExpired' && <Checkbox label={t('searchHistory')} checked={history} onChange={checked => {
       include(checked); select(undefined); report(undefined)
-    }} />
-    {status === 'loading' ? <div role="status">{t('loading')}</div>
+    }} />}
+    {error === 'reuseExpired' ? <FailureNotice message={t('reusePickAgain')} />
+      : status === 'loading' ? <div role="status">{t('loading')}</div>
       : !assets ? <FailureNotice message={t('reuseExpired')} />
       : !assets.length ? <div className={css.label}>{t('reuseEmpty')}</div>
       : <div className={css.group}>
@@ -264,17 +381,19 @@ export function AssetPicker({ t, sessionId, useResource, addAsset, sourceTitle, 
                 onChange={() => { select(asset.id); report(undefined) }} />
               <span>
                 <span className={css.assetTitle}>
-                  <strong>{source || asset.title || t('archiveLabel')}</strong>
+                  <strong>{asset.title || source || t('archiveLabel')}</strong>
                   {included ? <Tag tone="neutral">{t('addedChoice')}</Tag>
                     : asset.serviceName ? <Tag tone="success">{t('alreadyPublished')}</Tag>
                     : asset.canTry && asset.trial?.state !== 'unknown' && <Tag tone="info">{t('trialEligible')}</Tag>}
                 </span>
-                <span title={asset.title}>{t(labels[asset.kind])} · {new Date(asset.created).toLocaleString()}
-                  {asset.run && ' · ' + asset.run}
+                {source && asset.title && source !== asset.title && <span className={css.label}>{t('reuseFrom', { source })}</span>}
+                <span className={css.assetFacts}>
+                  <span>{t(labels[asset.kind])} · {t('reuseVersion', { version: asset.version })}</span>
+                  <time dateTime={asset.created}>{new Date(asset.created).toLocaleString()}</time>
                 </span>
+                {asset.run && <span className={css.label}>{t('showRunId', { id: asset.run })}</span>}
                 {facts && <span className={css.label}>{facts}</span>}
               </span>
-              <time className={css.label} dateTime={asset.created}>{new Date(asset.created).toLocaleDateString()}</time>
             </label>
           })}
         </div>}

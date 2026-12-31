@@ -24,7 +24,9 @@
 <a id="sources"></a>
 ## 三类依据与已有入口
 
-[会话起步菜单和右栏](../../../packages/infra/src/client/Playground.tsx)复用[同一份目录](../../../packages/infra/src/shared/exploration-catalog.ts)。场景和方法可双向查询。参数更新、基座、材料和目标可单独指定。六个阶段表示想从哪里开始。界面确认只产生本地化草稿，发送前可以修改。不得从已发送的普通文字反推权威锁定或执行资格。
+首页、训练场空态和输入框指令共用[探索窗口](../../../packages/infra/src/client/Playground.tsx)。[目录](../../../packages/infra/src/shared/exploration-catalog.ts)只将相关场景或方法排在前面。参数更新、基座、材料描述和目标可分别指定。[本窗口的选择](../../../packages/infra/src/client/exploration-draft.ts)只在应用到同一编辑器且连接与草稿修订仍匹配时复用。未确认的筛选不跨入口同步。普通文字不能证明锁定或执行资格。
+
+[示例](../../../packages/infra/src/client/ExplorationExamples.tsx)只检索本地公开文案。每个候选项包含同一题及其中一个条件的文字，不能拼接不同条件来命中搜索。浏览不写入方案字段或触发主机预览。自选要求和虚构问法[分开预览](../../../packages/infra/src/client/ExamplePreview.tsx)。只有实际写入的问法可以随该编辑器的修订恢复。编辑器、草稿、附件或连接变化后须重新预览。替换只针对未改动的尾句，使用会话内带修订校验的文本插入操作，保留前文和引用。
 
 | 依据 | 拟由谁提供 | 能支持的判断 |
 | --- | --- | --- |
@@ -58,7 +60,7 @@
 <a id="editing"></a>
 ## 对话与直接编辑
 
-[客户端](../../../packages/infra/src/client/index.ts)复用 `conversation.hero.options`、右栏标签、输入框与原生消息扩展。两个入口通过同一份[选择与锁定规则](../../../packages/infra/src/shared/exploration.ts)处理输入，复用[草稿预览](../../../packages/infra/src/client/draft.ts)。搜索和临时选择只属于界面。未绑定时保留原生会话选择器。下表列出完整交互的要求。
+[客户端](../../../packages/infra/src/client/index.ts)复用 `conversation.hero.options`、`conversation.input.dock`、右栏标签、输入框与原生消息扩展。两个入口通过同一份[选择与锁定规则](../../../packages/infra/src/shared/exploration.ts)处理输入，复用[草稿预览](../../../packages/infra/src/client/draft.ts)。搜索和临时选择只属于界面。未绑定时保留原生会话选择器。下表列出完整交互的要求。
 
 | 动作 | 对用户和系统的影响 |
 | --- | --- |
@@ -74,7 +76,7 @@
 
 **核对修改。** [建议工具](../../../packages/infra/src/train/revision.ts)读取会话投影和获准版本，接受[可编辑字段](../../../packages/infra/src/shared/revision.ts)，拒绝模型指定身份、锁定项和授权。空文本清除字段。返回的建议记录在会话里，只有用户打开差异预览并确认后才经原有 `saveProposal` 写入。原有版本可回读。若另一个窗口抢先保存，请从最新版重新核对，旧建议不能覆盖新值。
 
-[主对话框](../../../packages/infra/src/client/Playground.tsx)在首页提供“探索”，会话中通过 DSH 指令菜单打开同一个编辑器。跨会话引用也在主对话框的浮层中选择。查看其他卡片时保留草稿中选定的版本。
+[主对话框](../../../packages/infra/src/client/Playground.tsx)在首页提供“找灵感”，会话中通过 DSH 指令菜单打开同一个编辑器。跨会话引用也在主对话框的浮层中选择。查看其他卡片时保留草稿中选定的版本。
 
 <a id="publication"></a>
 ## 方案到任务、实验与运行

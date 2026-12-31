@@ -21,3 +21,107 @@ button.launcher {
   padding: 0;
   flex: none;
 }
+
+.examples {
+  container-type: inline-size;
+  margin-inline: var(--dsh-composer-side-clearance, 12px);
+}
+
+.starters {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  padding-block: 4px 8px;
+}
+
+button.starter {
+  --accent: var(--dsw-alias-state-business-primary);
+  display: grid;
+  grid-template:
+    "subject chevron" auto
+    "problem problem" 1fr
+    "blurb blurb" auto / minmax(0, 1fr) auto;
+  gap: 4px;
+  height: auto;
+  padding: 12px 14px;
+  border-radius: var(--dsw-radius-lg);
+  background: color-mix(in srgb, var(--accent) 5%, var(--dsw-alias-bg-layer-1));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 12%, var(--dsw-alias-border-l1));
+  text-align: start;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.starter[data-topic='Routing'] {
+  --accent: color-mix(in srgb, var(--dsw-alias-state-success-primary) 72%, var(--dsw-alias-state-business-primary));
+}
+
+.starter[data-topic='Preference'] {
+  --accent: var(--dsw-alias-state-done-primary);
+}
+
+.subject,
+.chevron {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: color-mix(in srgb, var(--accent) 65%, var(--dsw-alias-label-primary));
+}
+
+.subject {
+  grid-area: subject;
+  font-size: 12px;
+  line-height: 18px;
+  font-weight: 500;
+}
+
+.chevron {
+  grid-area: chevron;
+}
+
+.problem {
+  grid-area: problem;
+  align-self: start;
+  font-weight: 500;
+  line-height: 20px;
+}
+
+.blurb {
+  grid-area: blurb;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+@media (hover: hover) {
+  .starters button.starter:hover {
+    background: color-mix(in srgb, var(--accent) 10%, var(--dsw-alias-bg-layer-1));
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 32%, transparent);
+  }
+}
+
+@container (max-width: 599px) {
+  .starters {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 6px;
+    padding-block: 0 4px;
+  }
+
+  button.starter {
+    grid-template: "subject problem chevron" auto / auto minmax(0, 1fr) auto;
+    gap: 10px;
+    padding: 10px 12px;
+    border-radius: var(--dsw-radius-md);
+  }
+
+  .topic,
+  .blurb {
+    display: none;
+  }
+}
+
+@media (max-height: 519px) {
+  .examples {
+    display: none;
+  }
+}

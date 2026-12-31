@@ -238,13 +238,185 @@ it('does not compare a single finished attempt to the design or an unfinished re
   expect(view.compare).not.toHaveBeenCalled()
 })
 
+it.each([zh, en])('revisits materials for the exact attempt without changing the record in $numberLocale', copy => {
+  const view = mount()
+  const record = { ...plan, items: [task] }
+  const selection = { selected: { key: 'trial@1', run: 'initial' }, t: translate(copy) }
+  view.render(record, selection)
+  view.click(copy.changeMaterials)
+  expect(view.modal.textContent).toContain(copy.changeUndecidedPrompt)
+  for (const choice of ['changeBatch', 'changeEvidence', 'changeUndecided', 'changeOwnWords'] as const) {
+    view.click(copy[choice], view.modal)
+    expect(view.button(copy[choice], view.modal)?.getAttribute('aria-pressed')).toBe('true')
+    const [prompt, source] = view.prepareDraft.mock.calls.at(-1)!
+    expect(prompt).toBe(choice === 'changeOwnWords' ? '' : copy[`${choice}Prompt`])
+    expect(source).toMatchObject({ ownerId, research: true, attempt: 'initial', quote: '[train_plan trial@1 run initial]' })
+    expect(source?.requestExecution).toBeUndefined()
+    expect(source).not.toHaveProperty('compare')
+    expect(view.modal.textContent).toContain(source?.quoteSummary?.body)
+    expect(view.modal.textContent).not.toContain('trial@1')
+    if (prompt) expect(view.modal.textContent).toContain(prompt)
+  }
+  expect(view.modal.textContent).not.toContain(copy.changeUndecidedPrompt)
+  view.click(copy.cancel, view.modal)
+  view.click(copy.changeMaterials)
+  view.click(copy.changeEvidence, view.modal)
+  view.render(undefined, selection)
+  expect(view.modal.querySelector('[role="dialog"]')).toBeNull()
+  view.render(record, selection)
+  expect(view.modal.querySelector('[role="dialog"]')).toBeNull()
+  expect(view.confirm).not.toHaveBeenCalled()
+  view.click(copy.changeMaterials)
+  view.click(copy.changeOwnWords, view.modal)
+  view.click(copy.append, view.modal)
+  expect(view.confirm).toHaveBeenCalledOnce()
+  expect(view.compare).not.toHaveBeenCalled()
+  expect(view.select).not.toHaveBeenCalled()
+})
+
+it('changes the comparison request without changing either source or requesting execution', () => {
+  const view = mount()
+  const record = { ...plan, observations: [training, check] }
+  view.render(record, { selected: { key: 'subset@1' }, first: { key: 'table@1' } })
+  expect(view.button(zh.changeMaterials)).toBeUndefined()
+  const scope = view.host.querySelector('select')!
+  const compare = zh.comparePreview
+  expect(scope.value).toBe('compareOpen')
+  for (const purpose of ['compareRead', 'compareDesign', 'compareRetest'] as const) {
+    act(() => {
+      scope.value = purpose
+      scope.dispatchEvent(new Event('change', { bubbles: true }))
+    })
+    view.click(compare)
+    const [prompt, selection] = view.prepareDraft.mock.calls.at(-1)!
+    expect(prompt).toBe(zh[`${purpose}Prompt`])
+    expect(view.modal.textContent).toContain(prompt)
+    expect(selection?.quote).toBe('[train_plan table@1]\n[train_plan subset@1]')
+    expect(selection?.requestExecution).toBeUndefined()
+    view.click(zh.cancel, view.modal)
+  }
+  expect(view.confirm).not.toHaveBeenCalled()
+  view.render(record, { selected: { key: 'table@1' }, first: { key: 'subset@1' } })
+  expect(view.host.querySelector('select')?.value).toBe('compareOpen')
+})
+
+it.each([zh, en])('offers questions for one cited check and keeps its measurements out of the request in $numberLocale', copy => {
+  const view = mount()
+  const selected = { key: 'subset@1' }
+  const record = { ...plan, observations: [check, training] }
+  const translateCopy = translate(copy)
+  const title = workTitles(record, translateCopy).get(selected.key)!
+  const quote = '[train_plan subset@1]'
+  view.render(record, { linked: selected, t: translateCopy })
+  view.click(copy.checkDirections)
+  expect(view.modal.textContent).toContain(copy.checkTraining)
+  expect(view.modal.textContent).toContain(copy.findingTraining)
+  expect(view.modal.textContent).not.toContain(copy.checkSource)
+  expect(view.modal.querySelector('[aria-pressed=true]')).toBeNull()
+  expect(view.button(copy.exampleAppend, view.modal)?.disabled).toBe(true)
+  expect(view.prepareDraft).not.toHaveBeenCalled()
+  for (const idea of ['ideaHoldout', 'ideaNeeds'] as const) {
+    const prompt = copy[`${idea}Prompt`]
+    view.click(copy[idea] + prompt, view.modal)
+    expect(view.prepareDraft).toHaveBeenLastCalledWith(prompt, expect.objectContaining({
+      ownerId, research: true, quote, target: { ownerId, itemId: training.id, version: training.version },
+      quoteSummary: expect.objectContaining({ body: title }),
+    }))
+    expect(view.modal.textContent).toContain(title)
+    expect(prompt).not.toMatch(/input\.csv|60|100|subset@|dddddd/u)
+  }
+  view.click(copy.cancel, view.modal)
+  expect(view.confirm).not.toHaveBeenCalled()
+  view.click(copy.checkDirections)
+  view.click(copy.ideaHoldout + copy.ideaHoldoutPrompt, view.modal)
+  view.click(copy.exampleAppend, view.modal)
+  expect(view.confirm).toHaveBeenCalledOnce()
+  expect(view.modal.querySelector('[role=dialog]')).toBeNull()
+  expect(view.compare).not.toHaveBeenCalled()
+  expect(view.select).not.toHaveBeenCalled()
+  view.sent(quote, record)
+  view.click(workTitles(record, t).get(selected.key)!)
+  expect(view.openResearch).toHaveBeenCalledExactlyOnceWith(selected, citation)
+})
+
+it('drops a selected question on version, publication, comparison or access changes', () => {
+  const view = mount()
+  const fewer = { ...check, version: 2, measurements: [{ name: 'rows', value: 27 }] }
+  const record = { ...plan, observations: [{ ...check, version: 3 }, fewer, check, training], items: [task] }
+  const selected = { key: 'table@1' }
+  const open = () => {
+    view.render(record, { selected })
+    expect(view.modal.querySelector('[role=dialog]')).toBeNull()
+    view.click(zh.checkDirections)
+    expect(view.modal.textContent).toContain(t('researchOrdinal', { name: check.title, number: 1 }))
+    view.click(zh.ideaCoverage + zh.ideaCoveragePrompt, view.modal)
+  }
+  open()
+  view.render(record, { selected: { key: 'table@3' } })
+  expect(view.modal.querySelector('[role=dialog]')).toBeNull()
+  view.click(zh.checkDirections)
+  expect(view.modal.textContent).toContain(t('researchOrdinal', { name: check.title, number: 2 }))
+  expect(view.button(zh.exampleAppend, view.modal)?.disabled).toBe(true)
+  view.click(zh.ideaCoverage + zh.ideaCoveragePrompt, view.modal)
+  expect(view.modal.textContent).toContain(t('researchOrdinal', { name: 'input.csv · 整表统计 · 100 行', number: 2 }))
+  view.click(zh.cancel, view.modal)
+  open()
+  view.render(record, { selected, head: { ...head, revision: 9 } })
+  expect(view.modal.querySelector('[role=dialog]')).toBeNull()
+  for (const first of [selected, { key: 'subset@1' }]) {
+    open()
+    view.render(record, { first, selected })
+    expect(view.button(zh.checkDirections)).toBeUndefined()
+    expect(view.modal.querySelector('[role=dialog]')).toBeNull()
+    expect(view.button(zh.cancelCompare)).toBeDefined()
+  }
+  open()
+  view.render(undefined, { selected })
+  expect(view.modal.querySelector('[role=dialog]')).toBeNull()
+  expect(view.host.textContent).not.toContain(check.title)
+  view.render(record, { selected })
+  expect(view.modal.querySelector('[role=dialog]')).toBeNull()
+  expect(view.confirm).not.toHaveBeenCalled()
+})
+
+it('keeps checks without scope or row counts and ordinary work on the existing actions', () => {
+  const view = mount()
+  for (const observation of [{ ...check, inspection: undefined }, { ...check, measurements: [{ name: 'columns', value: 3 }] }]) {
+    view.render({ ...plan, observations: [observation, training] }, { selected: { key: 'table@1' } })
+    expect(view.button(zh.checkDirections)).toBeUndefined()
+    expect(view.button(zh.branchHere)).toBeDefined()
+  }
+  view.render({ ...plan, items: [task], observations: [training] }, { selected: { key: 'trial@1' } })
+  expect(view.button(zh.checkDirections)).toBeUndefined()
+  expect(view.button(zh.redoHere)).toBeDefined()
+  expect(view.prepareDraft).not.toHaveBeenCalled()
+})
+
+it('closes the check preview for a pending interaction and requires a new choice when it clears', () => {
+  const view = mount()
+  const interaction = createSnapshotStore<string | undefined>(undefined)
+  const prepareDraft = Object.assign(view.prepareDraft, { interaction })
+  view.render({ ...plan, observations: [check] }, { selected: { key: 'table@1' }, prepareDraft })
+  for (const kind of ['approval', 'question']) {
+    view.click(zh.checkDirections)
+    expect(view.button(zh.exampleAppend, view.modal)?.disabled).toBe(true)
+    view.click(zh.ideaCoverage + zh.ideaCoveragePrompt, view.modal)
+    act(() => { interaction.set(kind) })
+    expect(view.modal.querySelector('[role=dialog]')).toBeNull()
+    expect(view.button(zh.checkDirections)).toBeUndefined()
+    act(() => { interaction.set(undefined) })
+    expect(view.modal.querySelector('[role=dialog]')).toBeNull()
+  }
+  expect(view.confirm).not.toHaveBeenCalled()
+})
+
 it('reviews both checks in order, cancels locally and never reopens a revoked draft', () => {
   const view = mount()
   const record = { ...plan, observations: [training, check] }
   const selection = { selected: { key: 'subset@1' }, first: { key: 'table@1' } }
   const first = 'input.csv · 整表统计 · 100 行'
   const second = 'input.csv · 仅统计训练行 · 60 行'
-  const compare = t('compareWith', { name: first })
+  const compare = zh.comparePreview
   const quote = '[train_plan table@1]\n[train_plan subset@1]'
   view.render(record, selection)
   view.click(compare)
@@ -304,7 +476,8 @@ it.each([zh, en])('reports a blocked submission and verifies the original draft 
   const snapshot = vi.fn()
   ctx.provide('sidebarRight', { mounted: createSnapshotStore(ownerId) })
   ctx.provide('sessions', { binding: () => binding, retainInfo: () => createSnapshotStore({ retainedBy: { mainView: 1 } }) })
-  ctx.provide('conversation', { input: { for: () => ({ state }) } })
+  const editor = { state }
+  ctx.provide('conversation', { input: { for: () => editor } })
   ctx.provide('remote', { eidolonTraining: { snapshot } })
   ctx.provide('locale', { bind: () => translate(copy) })
   const directory = { refresh: vi.fn() }
@@ -439,7 +612,7 @@ it('returns only from the cited attempt and never substitutes the successful ret
   view.render(record, { linked: first, first, selected: second })
   expect(view.button(zh.linkedMessage)).toBeUndefined()
   expect(view.host.textContent).not.toContain(t('researchApproval', { count: 1 }))
-  view.click(t('compareWith', { name: failure }))
+  view.click(zh.comparePreview)
   expect(view.prepareDraft).toHaveBeenCalledWith(t('compareDraft', { first: failure, second: success }),
     expect.objectContaining({ quote, attempt: second.run, compare: expect.objectContaining({ attempt: first.run }) }))
   view.click(zh.cancel, view.modal)

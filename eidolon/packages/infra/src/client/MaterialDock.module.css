@@ -1,0 +1,64 @@
+.dock,
+.choices {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  min-width: 0;
+  gap: 6px;
+}
+
+.dock {
+  container-type: inline-size;
+  margin-inline: auto;
+  width: calc(100% - 2 * var(--dsh-composer-side-clearance, 12px));
+  max-width: var(--dsh-composer-card-max-width);
+}
+
+.dock button {
+  height: auto;
+  min-height: 30px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+button.toggle {
+  color: var(--dsw-alias-label-secondary);
+}
+
+button.discover {
+  --accent: var(--dsw-alias-state-business-primary);
+  color: color-mix(in srgb, var(--accent) 65%, var(--dsw-alias-label-primary));
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+  border-radius: var(--dsw-radius-lg);
+}
+
+button.discover:hover:enabled {
+  background: color-mix(in srgb, var(--accent) 15%, transparent);
+}
+
+.notice {
+  flex-basis: 100%;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.choices button {
+  border-radius: var(--dsw-radius-lg);
+}
+
+@container (width < 520px) {
+  .choices[data-count='4'] {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: stretch;
+    width: 100%;
+  }
+}
+
+@media (pointer: coarse) {
+  .dock button {
+    min-height: 36px;
+  }
+}

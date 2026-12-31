@@ -60,7 +60,7 @@ If the connection fails, check the account in **Plugins → Eidolon Infra** and 
 
 Select the orbit icon on home or in the conversation header. Hover or focus it to see **Open Playground**. The right sidebar’s **+** menu also opens **Playground**, even before there are results. Each Session has one Playground. Select a result in chat to find its record in **Playground**. See the [user journey](../../docs/playground/README.md#journey).
 
-On the home screen or under **+** in a conversation, choose **Use from another chat**. [Choose a version](../../docs/assets/README.md) from another chat in the same workspace. Sending rechecks access. Select **Include models and evaluations from older chats** to include verifiable historical records.
+Choose **Materials** on Home or **Use from another chat** under **+** in a conversation. The plugin checks the version and access when adding [cross-chat materials](../../docs/assets/README.md), sending them and opening the source. A pending addition cannot change the draft after a change of Session, connection, editor, draft or attachments. Playground groups references by the selected message and withholds guidance about a set if any item is missing.
 
 The Host stores published versions, receipts, manual proposals and layout in a native DSH SQLite domain at `$DSH_HOME/data/eidolon/playgrounds.sqlite`. Keep the database, local orders and original inputs together when backing up.
 
@@ -70,7 +70,11 @@ Playground automatically resubscribes once when a plugin update interrupts a rea
 
 Try asking “Did support use the wrong policy or miss a handoff? I just want two reports.” Even without a table, you can agree on the checks, the definition of an error and the evidence each task needs. If you only have the policy records, finish that report first. The handoff task stays available until you have the transfer records.
 
-Describe the goal in chat or select **Choose a task or method**, on the home screen before the first message and under **+** afterwards. Start **By use case** or **By training method**, search or enter your own terms, add materials, specify a base model and lock known choices. Edit the message before sending.
+Describe the goal directly or choose a question or **Ideas** on Home. **Explore examples and methods** in an empty Playground and the composer’s **+** menu open the same explorer. Search by question, material or method and change one condition to see its effect. **Add to draft** adds only the previewed text. Confirm before appending to existing content or cancel to keep it unchanged. Examples supply no data or permissions.
+
+After selecting material, preview questions above the composer. Use **Explore this record** for the published summary of one dataset or evaluation. For a table check in the Playground, select **Explore this check**. Review the scope and limits, add a question, edit it and send it yourself. Reopen the explorer to revisit the last example you added. Compare a new question with the unchanged last example or material question, then replace it or keep both. Edit your own wording manually. On a single research record, select **Revisit materials** to discuss a new batch or a correction, or add just the reference and ask your own question. See [what guidance can use](../../docs/playground/guidance/README.md#current).
+
+Use **Scenarios** or **Methods** to search, enter your own terms, specify materials or a base model and lock known choices. When you return to examples, the draft preview includes only your changes by default. Select **Include this example question** to discuss the hypothetical case too. Edit and send from chat.
 
 Choose **Review and save** to keep a version. Review the objective, locked choices and missing requirements, then select **Save to session**. The plan appears in this Session’s Playground overview. **Edit plan** requires confirmation to change a locked choice. **Save as a new plan** keeps the original plan intact. Saving neither sends a request to the model nor starts a job.
 
@@ -147,7 +151,7 @@ When amending `method.params` in `train_brief`, omitted keys keep their values f
 
 Open **Playground** in Web or Desktop. Follow a named result from chat to **Research progress**. **View receipts** lists the evidence. Use **Find node** to return. Keep coding in the same Session.
 
-**Branch from here**, **Redo** and **Select for comparison** prepare a draft in the main composer. Choose a second node to compare. Review the reference and edit before sending. A revision keeps its source. An independent replacement shares only explicitly retained inputs.
+**Branch from here**, **Redo** and **Select for comparison** prepare a draft in the main composer. Choose a second node to check comparability. Under **Comparison goal**, you can also choose to interpret existing evidence, design a fair comparison or check retest requirements. Preview both sources and the request before adding them. Running a retest requires separate approval. A revision keeps its source. A replacement shares only explicitly retained inputs.
 
 Use DSH’s native `ask_user_question` when different interpretations would change the work. Answer in chat or dismiss the question. Execution requires a separate grant. A `train_plan` lookup links to the exact item without changing the plan.
 
@@ -197,7 +201,7 @@ For the bundled classifier, set `priority_label` and a finite `miss_cost` above 
 5. Specify a model, audience and one test input in the original chat or preview private deployment from **Model and service**. Approval creates a private Modal `classify` function in the connected workspace. Publication requires a first prediction with matching weights. Choose **Predictions in chat** on a delivery card to see predictions in input order in the original message.
 6. Each delivery card records a single result. Check **Latest action** under **Model and service**. On an older card, expand **Original action** to check its record. Before another call or shutdown, verify the function name in the latest record and choose **Preview call** or **Preview stop**. Each requires fresh approval. Stopping affects all callers in this workspace and retains weights and history. Check that the **Stop service** card shows **Stopped**.
 
-In another chat in the same workspace, add data, a model or an evaluation. For an eligible model choose **Add and prepare a trial**, add examples, send and approve. The receiving chat keeps the receipt. Open the signed-in trial page for a published version without redeploying. Manage and stop it in the original chat.
+In a different chat in the same workspace, add data, a model or an evaluation. For an eligible model choose **Add and prepare a trial**, add examples, send and approve. The receiving chat keeps the receipt. Open the signed-in trial page for a published version without redeploying. Manage and stop it in the original chat.
 
 When you see **No result yet**, check the operation in chat. If it is still running, wait for the result. If it was interrupted, check the function name and request a stop. Do not resubmit. Until the outcome is confirmed, **Check private function status** offers only **Preview stop**.
 

@@ -61,6 +61,8 @@ Starting from refund promise extraction or direct preference optimization (DPO) 
 
 [Exploration actions](../../packages/infra/src/client/Playground.tsx) share a catalog of scenarios, methods and parameter updates. They produce an editable chat draft. The [Host preview](exploration/README.md#proposal) checks selections and lists outstanding requirements. User materials determine what can be tested. Site evidence determines which combinations can run. UI suggestions are not yet bound to site evidence. Even with Infra connected, missing pairs block DPO.
 
+**[Session G guidance](../roadmap/session-g/README.md).** Public examples belong to the Eidolon client. Browsing sends no examples to the model or Host. Explicit additions and references use the main composer. Each reference provider checks read access on submission. B verifies autonomous clarification and recovery after compaction.
+
 Saving a proposal creates a [local version](persistence/README.md#proposals). Sending a draft shares the selected material with the model. Execution requires separate approval.
 
 <a id="decisions"></a>

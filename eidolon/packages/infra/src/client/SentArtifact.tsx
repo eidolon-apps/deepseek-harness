@@ -216,7 +216,11 @@ function SentAsset({ t, sessionId, useResource, assetId, citation, openEvidence,
   const entry = status === 'live' && value?.state === 'ready' && value.references?.find(row =>
     row.id === assetId && row.citation.messageSeq === citation.messageSeq && row.citation.messageId === citation.messageId
     && row.citation.turnSeq === citation.turnSeq && row.asset && raw.endsWith('\n' + assetBody(row.asset)))
-  if (!entry || !entry.asset) return <span>{raw}</span>
+  if (!entry || !entry.asset) {
+    const fromPicker = [zh, en].some(copy => raw.startsWith(copy.reuseEvidence + '\n') || raw.startsWith(copy.modelContext + '\n'))
+    if (!fromPicker) return <span>{raw}</span>
+    return <Tag tone="neutral">{t(status === 'loading' ? 'loading' : 'reuseUnavailable')}</Tag>
+  }
   return <Button className={css.asset} size="sm" variant="outline" onClick={() => { openEvidence({ assetId, messageSeq: citation.messageSeq }) }}>
     <span className={css.name}>{assetTitle(t, entry.asset)}</span>
   </Button>

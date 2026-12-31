@@ -12,6 +12,7 @@ import { AssetPicker, type AssetActions } from './Assets.tsx'
 import type { ExplorationAction, ExplorationEdit } from './exploration-draft.ts'
 import type { ExplorationAxis } from '../shared/exploration-catalog.ts'
 import { ExplorationDialog } from './Exploration.tsx'
+import type { ExampleTopic } from './ExplorationExamples.tsx'
 import type { PrepareDraft } from './draft.ts'
 import type { NS } from './locales.ts'
 import css from './TrainingTab.module.css'
@@ -31,11 +32,11 @@ export interface ExploreActions extends ExplorationAction {
 }
 
 /** @param props - active main Session. @returns two ways to explore the same editable draft. */
-export function ExploreMenu({ t, beginExploration, prepareDraft }: Copy & ExploreActions) {
+export function ExploreMenu({ t, beginExploration, prepareDraft, home }: Copy & ExploreActions & { home?: boolean }) {
   const { explore, dialog, draft, report } = useExplorer(t, prepareDraft, beginExploration)
   return <>
     <Button size="sm" aria-haspopup="dialog" icon={<IconListPenOutlineRegular size={15} />}
-      onClick={() => { explore('scenario') }}>{t('explore')}</Button>
+      onClick={() => { explore('scenario') }}>{t(home ? 'homeExplore' : 'explore')}</Button>
     {dialog}
     <DraftReview t={t} draft={draft} report={report} inChat />
   </>
@@ -55,9 +56,9 @@ export function HomeOptions(props: Home & Copy & InjectFace<ExploreActions & Pla
     <PlaygroundLauncher t={t} openPlayground={props.openPlayground} side="top" />
     {status === 'live' && value?.state === 'ready' && value.canTrain && <>
       <Tooltip label={t('reuseDescription')} side="top">
-        <Button size="sm" aria-haspopup="dialog" icon={<IconLayersOutlineRegular size={15} />} onClick={props.chooseAsset}>{t('reuse')}</Button>
+        <Button size="sm" aria-haspopup="dialog" icon={<IconLayersOutlineRegular size={15} />} onClick={props.chooseAsset}>{t('homePick')}</Button>
       </Tooltip>
-      <ExploreMenu key={sessionId} t={t} prepareDraft={props.prepareDraft} beginExploration={props.beginExploration} />
+      <ExploreMenu key={sessionId} home t={t} prepareDraft={props.prepareDraft} beginExploration={props.beginExploration} />
     </>}
   </div>
 }
@@ -75,10 +76,11 @@ function PlaygroundLauncher({ t, openPlayground, side }: Copy & Pick<PlaygroundN
   </Tooltip>
 }
 
-export interface ComposerCommand {
-  sessionId: SessionId
-  action: 'assets' | 'explore'
-}
+/** Composer shortcuts may open a particular example without changing draft preferences. */
+export type ComposerCommand = { sessionId: SessionId } & (
+  | { action: 'assets' }
+  | { action: 'explore'; topic?: ExampleTopic }
+)
 export interface OverlayActions extends AssetActions, ExploreActions {
   hooks: { trainingCommand: ObservableSnapshot<ComposerCommand | undefined> }
   dismiss(command: ComposerCommand): void
@@ -103,7 +105,7 @@ export function ComposerOverlay(props: Overlay) {
   useEffect(() => {
     if (command?.action === 'explore') {
       dismiss(command)
-      explore('scenario')
+      explore('scenario', command.topic)
     }
   }, [command, dismiss, explore])
   return <>
@@ -119,51 +121,79 @@ export function ComposerOverlay(props: Overlay) {
  * @param props - prepared edit or the outcome of applying it.
  * @returns a confirmation dialog, a transient success notice or actionable feedback.
  */
-export function DraftReview({ t, draft, report, inChat }: Copy & {
+export function DraftReview({ t, draft, report, inChat, choices }: Copy & {
   draft: Draft | undefined
   report(value: Draft | undefined): void
   inChat?: boolean
+  /** Switch between alternative drafts in the same preview, when offered. */
+  choices?: readonly { key: string; label: string; prompt?: string; selected: boolean; onSelect(): void }[]
 }) {
   const dismiss = () => { report(undefined) }
   if (!draft || (inChat && draft === 'added')) return null
   if (draft === 'added') return <Toast tone="success" text={t(draft)} onDone={dismiss} />
+  const layout = (choices || (typeof draft === 'object' && draft.replace))
+    ? { className: css.assetDialog!, contentClassName: css.assetContent! } : {}
+  const prompt = choices?.find(choice => choice.selected)?.prompt
+  const alternatives = choices && <div role="group" aria-label={t('questionIdeas')} className={css.typeFilter}
+    data-draft-choices={choices.length}>
+    {choices.map(option => <Button size="sm" key={option.key} aria-pressed={option.selected}
+      onClick={option.onSelect}>{option.label}</Button>)}
+  </div>
   if (typeof draft === 'string') {
-    if (inChat) return <Modal open title={t('draftPreview')} closeLabel={t('cancel')} onClose={dismiss}>
-      {t(draft)}
+    if (inChat) return <Modal open title={t('draftPreview')} closeLabel={t('cancel')} onClose={dismiss} {...layout}>
+      <div className={css.group}>
+        {draft === 'duplicate' && alternatives}
+        {draft === 'duplicate' && prompt && <div className={css.prompt}>{prompt}</div>}
+        <div role="status">{t(draft)}</div>
+      </div>
     </Modal>
     if (draft === 'draftBlocked' || draft === 'finishDiscussion') return <FailureNotice message={t(draft)} />
     return <div role="status" className={css.label}>{t(draft)}</div>
   }
-  let description = t('appendHint')
+  const { replace } = draft
+  const addLabel = prompt ? 'exampleAppend' : 'append'
+  let description = t(replace ? 'materialReplaceHint' : 'appendHint')
   if (draft.reference) description = t('referenceDraftHint')
   else if (draft.sourceTitle) description = t('quoteSource', { title: draft.sourceTitle })
-  return <Modal open title={t('draftPreview')}
+  return <Modal open title={t('draftPreview')} {...layout}
     description={draft.proposalRevision ? t('proposalDraftHint') : description} closeLabel={t('cancel')} onClose={dismiss}
-    footer={<>
+    footer={<div className={css.assetActions}>
       <Button data-modal-autofocus onClick={dismiss}>{t('cancel')}</Button>
-      <Button variant="primary" onClick={() => { report(draft.confirm()) }}>{t('append')}</Button>
-    </>}>
-    {(draft.reference || draft.prompt) && <div className={css.prompt}>
-      {draft.reference && <div className={css.label}>{draft.reference}</div>}
-      {draft.reportSummary && <div>{draft.reportSummary}</div>}
-      {draft.prompt}
-    </div>}
+      <Button variant={replace ? 'outline' : 'primary'} onClick={() => { report(draft.confirm()) }}>
+        {t(replace ? 'materialKeepBoth' : addLabel)}
+      </Button>
+      {replace && <Button variant="primary" onClick={() => { report(replace.confirm()) }}>{t('materialReplace')}</Button>}
+    </div>}>
+    <div className={css.group}>
+      {alternatives}
+      {replace && <div className={css.prompt}>
+        <div className={css.label}>{t('materialPrevious')}</div>
+        {replace.previous}
+      </div>}
+      {(draft.reference || draft.prompt) && <div className={css.prompt} aria-live={choices && 'polite'}>
+        {replace && <div className={css.label}>{t('materialNext')}</div>}
+        {draft.reference && <div className={css.label}>{draft.reference}</div>}
+        {draft.reportSummary && <div>{draft.reportSummary}</div>}
+        {draft.prompt}
+      </div>}
+    </div>
   </Modal>
 }
 
 function useExplorer(t: Copy['t'], prepareDraft: PrepareDraft, begin: ExplorationAction['beginExploration']) {
-  const [active, show] = useState<{ axis: ExplorationAxis; edit: ExplorationEdit }>()
+  const [active, show] = useState<{ axis: ExplorationAxis; edit: ExplorationEdit; topic: ExampleTopic | undefined }>()
   const [draft, report] = useState<Draft>()
-  const explore = (axis: ExplorationAxis) => {
+  const explore = (axis: ExplorationAxis, topic?: ExampleTopic) => {
     const edit = begin()
-    if (edit) show({ axis, edit })
+    if (edit) show({ axis, edit, topic })
     else report('draftBlocked')
   }
   const close = () => { show(undefined) }
-  const dialog = active && <ExplorationDialog initial={active.axis} previous={active.edit.previous} editor={active.edit.proposal} t={t} close={close}
-    append={(choices, text) => {
+  const dialog = active && <ExplorationDialog initial={active.axis} initialTopic={active.topic}
+    previous={active.edit.previous} applied={active.edit.applied} editor={active.edit.proposal} t={t} close={close}
+    append={(choices, text, applied) => {
       close()
-      report(active.edit.append(choices, text, prepareDraft))
+      report(active.edit.append(choices, text, prepareDraft, applied))
     }} />
   return { dialog, explore, draft, report }
 }

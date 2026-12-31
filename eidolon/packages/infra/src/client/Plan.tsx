@@ -319,15 +319,15 @@ type WorkActionProps = Pick<PlanProps, 't' | 'plan' | 'address' | 'prepareDraft'
 
 function WorkAction(props: WorkActionProps) {
   const request = props.label === 'experimentStart' || props.label === 'experimentRetry'
-  const approval = props.prepareDraft.approval
-  return request && approval
-    ? <RequestAction {...props} approval={approval} />
+  const interaction = props.prepareDraft.interaction
+  return request && interaction
+    ? <RequestAction {...props} interaction={interaction} />
     : <DraftAction {...props} request={request} />
 }
 
-function RequestAction({ approval, ...props }: WorkActionProps & { approval: NonNullable<PrepareDraft['approval']> }) {
-  const pending = useSyncExternalStore(approval.subscribe, approval.getSnapshot)
-  return pending
+function RequestAction({ interaction, ...props }: WorkActionProps & { interaction: NonNullable<PrepareDraft['interaction']> }) {
+  const pending = useSyncExternalStore(interaction.subscribe, interaction.getSnapshot)
+  return pending === 'approval'
     ? <div role="status" className={css.label}>{props.t('approvalInChat')}</div>
     : <DraftAction {...props} request />
 }

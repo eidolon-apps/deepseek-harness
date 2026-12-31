@@ -1,0 +1,37 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write eidolon/docs/roadmap/session-g/README.md
+/session-g-exploring-and-describing-a-research-request:
+  en: 8727a04223976c84
+  zh: 1f558653792c0c82
+/session-g-exploring-and-describing-a-research-request/summary:
+  en: aa50d54da252c5a6
+  zh: 4da069be924a4cfc
+/session-g-exploring-and-describing-a-research-request/contents:
+  en: f022cedd71bd6ea3
+  zh: cf3bc6208c8c24a4
+/session-g-exploring-and-describing-a-research-request/dependencies-and-status:
+  en: 08634246cf2b218f
+  zh: 1d22b5a9b88615e5
+/session-g-exploring-and-describing-a-research-request/prototype-and-product-gaps:
+  en: 20cd3e81b07433ce
+  zh: d38d3cec27ebd575
+/session-g-exploring-and-describing-a-research-request/prototype-and-product-gaps/checking-user-intent:
+  en: 7602432f464749b1
+  zh: b791cd561af39df0
+/session-g-exploring-and-describing-a-research-request/g1-optional-examples:
+  en: 6e4f44c50a7108e6
+  zh: 02eed77a5eb00c1b
+/session-g-exploring-and-describing-a-research-request/g2-existing-materials-and-research:
+  en: 478d58ae19a2e1ea
+  zh: 203bcf576b041a14
+/session-g-exploring-and-describing-a-research-request/g2-existing-materials-and-research/g2-research-directions-from-existing-evidence:
+  en: c2d55f3686ee994d
+  zh: f39eb91c952f178a
+/session-g-exploring-and-describing-a-research-request/g3-handoff-for-autonomous-decisions:
+  en: 8d013c3b3a7f44d2
+  zh: 4527f2061ffa6b9d
+/session-g-exploring-and-describing-a-research-request/g4-independent-usability-checks:
+  en: 537b2507972ed755
+  zh: a8e25cc8998bfd82

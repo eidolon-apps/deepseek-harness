@@ -24,7 +24,9 @@ In S2, a user can say “Find the sentences where support promises a refund date
 <a id="sources"></a>
 ## Three sources and existing entry points
 
-[The session menu and sidebar](../../../packages/infra/src/client/Playground.tsx) share a [catalog](../../../packages/infra/src/shared/exploration-catalog.ts). Users can look up scenarios by method and vice versa. Weight updates, base model, materials and goals have separate fields. Six stages indicate where to start. Confirmation produces a localized draft that can be edited before sending. Free text cannot establish a binding lock or execution authority.
+Home, the empty Playground and composer commands use the [same explorer](../../../packages/infra/src/client/Playground.tsx). The [catalog](../../../packages/infra/src/shared/exploration-catalog.ts) ranks related scenarios or methods first. Weight updates, base model, material descriptions and goals are independent. [Window-local selections](../../../packages/infra/src/client/exploration-draft.ts) persist only after application to the same editor while the connection and draft revision match. Unconfirmed filters do not sync between entries. Ordinary text establishes no lock or execution rights.
+
+[Examples](../../../packages/infra/src/client/ExplorationExamples.tsx) search public local copy. A match must use one topic and one condition together. Terms from different conditions cannot combine into a match. Browsing leaves plan fields untouched and makes no Host preview request. The [preview](../../../packages/infra/src/client/ExamplePreview.tsx) separates requirements from hypothetical questions. Only a question actually inserted can reopen with that editor revision. Changes to the editor, draft, attachments or connection invalidate the preview. A revision-checked text insertion in the Session can replace the unchanged final question while preserving earlier text and references.
 
 | Source | Proposed owner | What it establishes |
 | --- | --- | --- |
@@ -58,7 +60,7 @@ In S2, a user can say “Find the sentences where support promises a refund date
 <a id="editing"></a>
 ## Chat and direct editing
 
-The [client](../../../packages/infra/src/client/index.ts) uses `conversation.hero.options`, side tabs, the composer and native message extensions. Both entry points share [selection and locking rules](../../../packages/infra/src/shared/exploration.ts) and [draft preview](../../../packages/infra/src/client/draft.ts). Search and transient selections stay in the UI. Unbound views keep the native Session picker. The table describes the full interaction requirements.
+The [client](../../../packages/infra/src/client/index.ts) uses `conversation.hero.options`, `conversation.input.dock`, side tabs, the composer and native message extensions. Both entry points share [selection and locking rules](../../../packages/infra/src/shared/exploration.ts) and [draft preview](../../../packages/infra/src/client/draft.ts). Search and transient selections stay in the UI. Unbound views keep the native Session picker. The table describes the full interaction requirements.
 
 | Action | User and system behavior |
 | --- | --- |
@@ -74,7 +76,7 @@ The [client](../../../packages/infra/src/client/index.ts) uses `conversation.her
 
 **Reviewing changes.** The [suggestion tool](../../../packages/infra/src/train/revision.ts) checks the Session projection and authorized version. It accepts [editable fields](../../../packages/infra/src/shared/revision.ts) and rejects model-supplied identities, locks and grants. Empty text removes a field. The Session records the suggestion. Only a user who reviews and confirms the differences saves a version through `saveProposal`. Older versions remain readable. When another window saves first, review the latest version. A stale suggestion cannot replace it.
 
-The [composer](../../../packages/infra/src/client/Playground.tsx) offers Explore on the home screen and opens the same editor through the DSH command menu during a conversation. The composer overlay hosts references to other Sessions. Viewing a different card preserves the version in the draft.
+The [composer](../../../packages/infra/src/client/Playground.tsx) offers **Ideas** on the home screen and opens the same editor through the DSH command menu during a conversation. The composer overlay hosts references to other Sessions. Viewing a different card preserves the version in the draft.
 
 <a id="publication"></a>
 ## From proposal to task, experiment and run

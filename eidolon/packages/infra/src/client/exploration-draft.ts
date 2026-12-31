@@ -2,7 +2,8 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { ConnectionGeneration, ConnectionGenerationState } from '@deepseek-ai/dsh-client-connection/client'
-import type { SessionInput } from '@deepseek-ai/dsh-client-ui-conversation/client'
+import type { InputState, SessionInput } from '@deepseek-ai/dsh-client-ui-conversation/client'
+import type { AppliedExample } from './ExplorationExamples.tsx'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
 import type { ArtifactCitation } from '../shared/artifacts.ts'
@@ -18,6 +19,8 @@ interface Applied {
   readonly generation: ConnectionGeneration['id']
   readonly revision: number
   readonly choices: Exploration
+  readonly attachments: InputState['attachmentIds']
+  readonly example: AppliedExample | undefined
 }
 
 /** Session-bound commands. Only an explicit save writes a version. */
@@ -28,11 +31,12 @@ export interface ProposalEditor {
   cite(t: PropsLocale<typeof NS>['t'], version: SavedProposal, revise?: boolean): ReturnType<PrepareDraft>
 }
 
-/** A preview is valid only until the composer changes or the retained session is released. */
+/** A preview expires when the composer, attachments, connection or retained Session changes. */
 export interface ExplorationEdit {
   readonly previous: Exploration
+  readonly applied?: AppliedExample
   readonly proposal?: ProposalEditor
-  append(choices: Exploration, text: string, prepareDraft: PrepareDraft): ReturnType<PrepareDraft>
+  append(choices: Exploration, text: string, prepareDraft: PrepareDraft, example?: AppliedExample): ReturnType<PrepareDraft>
 }
 
 /** The editor resolver is injected into the chat and sidebar of the same window. */
@@ -61,10 +65,13 @@ export class ExplorationDrafts {
     if (last && (last.generation !== generation.id || last.revision !== state.draftRev || !state.draft)) {
       this.applied.delete(editor)
     }
+    const applied = this.applied.get(editor)
+    const example = applied?.attachments === state.attachmentIds ? applied.example : undefined
     const current = () => this.connection.getSnapshot()?.id === generation.id
       && currentBinding(this.ctx, sessionId) === binding
       && binding.ctx.get('conversation')?.input.for(binding.ctx) === editor
       && editor.state.getSnapshot().draftRev === state.draftRev
+      && editor.state.getSnapshot().attachmentIds === state.attachmentIds
       && editor.state.getSnapshot().phase === 'plain'
     const remote = this.ctx.remote.eidolonBoard
     async function request<T extends ExplorationResult | ProposalResult>(signal: AbortSignal, call: () => Promise<RemoteResult<T>>) {
@@ -108,24 +115,26 @@ export class ExplorationDrafts {
     }
     return {
       ...remote ? { proposal } : {},
-      previous: this.applied.get(editor)?.choices ?? {},
-      append: (choices, text, prepareDraft) => {
+      previous: applied?.choices ?? {},
+      ...example && { applied: example },
+      append: (choices, text, prepareDraft, next) => {
         if (!current()) return 'draftBlocked'
         const accept = (result: Extract<ReturnType<PrepareDraft>, string>) => {
           if (result === 'added') {
-            const revision = editor.state.getSnapshot().draftRev
-            this.applied.set(editor, { generation: generation.id, revision, choices })
+            const { draftRev, attachmentIds } = editor.state.getSnapshot()
+            this.applied.set(editor, { generation: generation.id, revision: draftRev, choices, attachments: attachmentIds, example: next })
           }
           return result
         }
-        const outcome = prepareDraft(text)
+        const outcome = example && text === next?.question
+          ? prepareDraft(text, undefined, { draftRev: state.draftRev, attachmentIds: state.attachmentIds, previousExample: example.question })
+          : prepareDraft(text)
         if (typeof outcome === 'string') return accept(outcome)
+        const guard = (confirm: typeof outcome.confirm) => () => current() ? accept(confirm()) : 'draftBlocked' as const
         return {
           ...outcome,
-          confirm: () => {
-            if (!current()) return 'draftBlocked'
-            return accept(outcome.confirm())
-          },
+          confirm: guard(outcome.confirm),
+          ...outcome.replace && { replace: { ...outcome.replace, confirm: guard(outcome.replace.confirm) } },
         }
       },
     }

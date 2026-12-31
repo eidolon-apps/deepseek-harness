@@ -18,7 +18,7 @@ import { errorChip, errorSource, errorSummary } from '../src/client/ErrorReferen
 import { type ArtifactOccurrence } from '../src/shared/artifacts.ts'
 import { ErrorPages, errorsAddress, feedbackFor, type AppendFeedback } from '../src/client/feedback.ts'
 import { TrainingTab } from '../src/client/TrainingTab.tsx'
-import { AssetPicker, assetActions, assetSource } from '../src/client/Assets.tsx'
+import { AssetPicker, assetActions, assetSource, materialReader } from '../src/client/Assets.tsx'
 import type { ReusableAsset } from '../src/shared/assets.ts'
 import { SessionFeed, stateAddress } from '../src/client/training-state.ts'
 import { draftFor, type PrepareDraft } from '../src/client/draft.ts'
@@ -26,7 +26,9 @@ import type { SavedProposal } from '../src/shared/board.ts'
 import { proposalSource, proposalChip, proposalPrompt } from '../src/client/ProposalReference.ts'
 import { ProposalSuggestion } from '../src/client/ProposalSuggestion.tsx'
 import { ProposalControls } from '../src/client/Proposal.tsx'
-import { ExploreMenu, ComposerOverlay, HomeOptions, PlaygroundButton } from '../src/client/Playground.tsx'
+import { ExploreMenu, ComposerOverlay, HomeOptions, PlaygroundButton, type ComposerCommand } from '../src/client/Playground.tsx'
+import { GuidanceDock } from '../src/client/GuidanceDock.tsx'
+import type { ExampleTopic } from '../src/client/ExplorationExamples.tsx'
 import { ExplorationDrafts, type ExplorationEdit, type ProposalEditor } from '../src/client/exploration-draft.ts'
 import { zh, en } from '../src/client/locales.ts'
 import { TrainingResources, trainingAddress } from '../src/client/resource.ts'
@@ -117,7 +119,7 @@ function renderTab(read: (address: string) => View, options: {
   const refresh = vi.fn()
   const props = {
     sessionId: options.sessionId ?? SESSION, refresh, t: translate(options.lang ?? zh), appendFeedback: options.append, retryPage: vi.fn(),
-    prepareDraft: options.prepareDraft, beginExploration: options.beginExploration ?? blankExploration,
+    prepareDraft: options.prepareDraft ?? vi.fn(), beginExploration: options.beginExploration ?? blankExploration,
     useResource: (address: string) => address.startsWith('dsh-resource://eidolon-playgrounds/')
       ? { status: 'live', value: { ...workspace, head: { ...support, ownerId: options.sessionId ?? SESSION } } }
       : address.startsWith('dsh-resource://eidolon-board/') ? { status: 'live', value: { state: 'ready', versions: [], layout: { revision: 0, items: [] } } }
@@ -136,7 +138,8 @@ function renderTab(read: (address: string) => View, options: {
 }
 
 function click(label: string, parent: ParentNode = container) {
-  const button = [...parent.querySelectorAll('button')].find(node => node.textContent?.includes(label))
+  const buttons = [...parent.querySelectorAll('button')]
+  const button = buttons.find(node => node.textContent === label) ?? buttons.find(node => node.textContent?.includes(label))
   if (!button) throw new Error('Missing button ' + label)
   act(() => { button.click() })
 }
@@ -144,13 +147,13 @@ function click(label: string, parent: ParentNode = container) {
 const support: TrainingHead = { ownerId: SESSION, revision: 2, title: '售后质检' }
 const workspace = { state: 'ready', head: support } as const
 describe('Training page', () => {
-  it('previews only the selected kind and adds the chosen version on confirmation', () => {
+  it('previews only the selected kind and adds the chosen version on confirmation', async () => {
     const assets = (['dataset', 'model', 'evaluation'] as const).map((kind, i) => ({
       id: String(i).repeat(64) as ReusableAsset['id'], kind, title: '退款', version: 3,
       created: '2026-05-01T00:00:00Z', content: JSON.stringify({ kind }),
     }))
     const close = vi.fn()
-    const addAsset = vi.fn(() => 'added' as const)
+    const addAsset = vi.fn(async () => 'added' as const)
     const props = {
       t: translate(zh), sessionId: SESSION, addAsset, close,
       useResource: () => ({ status: 'live', failure: undefined, value: { state: 'ready', assets } }),
@@ -168,8 +171,8 @@ describe('Training page', () => {
       expect(modal.querySelector('details')?.textContent).toContain(item.content)
       expect(addAsset).not.toHaveBeenCalled()
     }
-    click(zh.reuseAdd, modal)
-    expect(addAsset).toHaveBeenCalledExactlyOnceWith(assets[2])
+    await act(async () => { click(zh.reuseAdd, modal) })
+    expect(addAsset).toHaveBeenCalledExactlyOnceWith(assets[2], expect.any(AbortSignal), false)
     expect(close).toHaveBeenCalledOnce()
   })
 
@@ -517,6 +520,94 @@ describe('Playground updates within one connection', () => {
   })
 })
 
+describe('Main composer questions', () => {
+  const session = { sessionId: SESSION, openState: 'open', blank: true, pendingSubmissions: [] }
+  const input = { draft: '', phase: 'plain', attachmentIds: [], occurrences: [], queue: [] }
+  const available = { status: 'live', value: { ...workspace, canTrain: true, hasContent: false } }
+
+  function dock(copy: typeof zh, overrides: object = {}) {
+    return {
+      t: translate(copy), sessionId: SESSION, session, input,
+      useMounted: () => true, useSessionRetainInfo: () => true, usePending: () => false,
+      useResource: () => available, ...overrides,
+    } as ComponentProps<typeof GuidanceDock>
+  }
+
+  it('leaves the picker and full example browser available after typing', () => {
+    const props = dock(zh, { input: { ...input, draft: '先说说区别' } })
+    const chooseAsset = vi.fn()
+    const home = { ...props, beginExploration: blankExploration, openPlayground: vi.fn(), chooseAsset }
+    act(() => { root.render(<><HomeOptions {...home} /><GuidanceDock {...props} /></>) })
+    expect(container.textContent).not.toContain(zh.exampleRetailProblem)
+    click(zh.homePick)
+    expect(chooseAsset).toHaveBeenCalledOnce()
+    click(zh.homeExplore)
+    const modal = page.current!.document.querySelector('[role=dialog]')!
+    expect(modal.textContent).toContain(zh.exampleRetailProblem)
+    click(zh.cancel, modal)
+  })
+
+  it.each([zh, en])('opens the selected question in the existing editor without adding a draft ($homeExamples)', copy => {
+    let command: ComposerCommand | undefined
+    const prepareDraft = vi.fn<PrepareDraft>()
+    const props = dock(copy, {
+      prepareDraft, openExample: (topic: ExampleTopic) => { command = { sessionId: SESSION, action: 'explore', topic } },
+    })
+    const overlay: ComponentProps<typeof ComposerOverlay> = {
+      ...props, beginExploration: blankExploration, addAsset: vi.fn(), revealFirstResult: vi.fn(),
+      useTrainingCommand: select => select(command), dismiss: () => { command = undefined },
+    }
+    const render = () => act(() => { root.render(<><GuidanceDock {...props} /><ComposerOverlay {...overlay} /></>) })
+    render()
+    expect(container.querySelectorAll('button[aria-haspopup=dialog]')).toHaveLength(3)
+    for (const topic of ['Routing', 'Retail', 'Preference'] as const) {
+      expect(container.textContent).toContain(copy[`example${topic}Blurb`])
+      click(copy[`example${topic}Problem`])
+      render()
+      const modal = page.current!.document.querySelector('[role=dialog]')!
+      expect(modal.textContent).toContain(copy[`example${topic}Context`])
+      click(copy.cancel, modal)
+    }
+    expect(prepareDraft).not.toHaveBeenCalled()
+  })
+
+  it('keeps the native composer free of unrelated questions and gates material hints on the live main Session', () => {
+    const file = { ...input, attachmentIds: ['local'] }
+    const render = (overrides: object) => {
+      act(() => { root.render(<GuidanceDock {...dock(zh, overrides)} />) })
+      return container.textContent
+    }
+    for (const change of [{ draft: 'debug this function' }, { hasQuotes: true }, { occurrences: [{ source: 'file' }] }]) {
+      expect(render({ input: { ...input, ...change } })).toBe('')
+    }
+    expect(render({ session: { ...session, blank: false } })).toBe('')
+    expect(render({ useResource: () => ({ ...available, value: { ...available.value, hasContent: true } }) })).toBe('')
+    const material = translate(zh)('materialFileIdeas', { count: 1 })
+    expect(render({ input: file, session: { ...session, blank: false } })).toBe(material)
+    for (const change of [
+      { sessionId: OTHER }, { subagent: {} }, { removed: true }, { openState: 'loading' },
+      { running: true }, { awaitingFirstTurn: true }, { pendingSubmissions: [{}] },
+    ]) expect(render({ input: file, session: { ...session, ...change } })).toBe('')
+    for (const change of [{ phase: 'claimed' }, { phase: 'sending' }, { queue: [{}] }]) {
+      expect(render({ input: { ...file, ...change } })).toBe('')
+    }
+    for (const kind of ['question', 'approval']) {
+      const waiting = (id: SessionId) => ({
+        usePending: (select: (map: Map<SessionId, { kind: string }>) => boolean) => select(new Map([[id, { kind }]])),
+      })
+      expect(render({ input: file, ...waiting(SESSION) })).toBe('')
+      expect(render({ input: file, ...waiting(OTHER) })).toBe(material)
+    }
+    for (const blocked of [
+      { useMounted: () => false }, { useSessionRetainInfo: () => false },
+      { useResource: () => ({ ...available, status: 'loading' }) },
+      { useResource: () => ({ ...available, value: { ...available.value, canTrain: false } }) },
+    ]) expect(render({ input: file, ...blocked })).toBe('')
+    expect(render({ input: file })).toBe(material)
+    expect(render({})).toContain(zh.exampleRetailProblem)
+  })
+})
+
 const first = 'input_check' as EidolonWorkId
 const next = 'review' as EidolonWorkId
 const plan: EidolonPlan = {
@@ -711,19 +802,21 @@ describe('Playground', () => {
     expect(save.mock.calls[2]![0]).toEqual(save.mock.calls[1]![0])
     expect(editor.open).toHaveBeenCalledOnce()
   })
+
+  function fillExploration(selector: string, value: string) {
+    const input = page.current!.document.querySelector<HTMLInputElement>(`[role=dialog] ${selector}`)!
+    const view = input.ownerDocument.defaultView!
+    act(() => {
+      Object.getOwnPropertyDescriptor(view.HTMLInputElement.prototype, 'value')!.set!.call(input, value)
+      input.dispatchEvent(new view.Event('input', { bubbles: true }))
+    })
+  }
+
   it('drafts the same scoped preferences from either direction without changing playgrounds', () => {
     const prepareDraft = vi.fn<PrepareDraft>().mockReturnValue('added')
     const props = { t: translate(zh), sessionId: SESSION, prepareDraft, beginExploration: blankExploration } as ComponentProps<typeof ExploreMenu>
     const modal = () => page.current!.document.querySelector<HTMLElement>('[role=dialog]')!
     const choose = (name: string) => click(name, modal())
-    const fill = (selector: string, value: string) => {
-      const input = modal().querySelector<HTMLInputElement>(selector)!
-      const view = input.ownerDocument.defaultView!
-      act(() => {
-        Object.getOwnPropertyDescriptor(view.HTMLInputElement.prototype, 'value')!.set!.call(input, value)
-        input.dispatchEvent(new view.Event('input', { bubbles: true }))
-      })
-    }
     renderExplore(props)
     click(zh.explore)
     click(zh.exploreMethod, page.current!.document)
@@ -736,7 +829,7 @@ describe('Playground', () => {
     act(() => { methodLock.click() })
     choose(zh.exploreAlternatives)
     expect([...modal().querySelectorAll('button')].find(node => node.textContent?.startsWith(zh.sft))?.disabled).toBe(true)
-    fill('input[list]', 'LoRA')
+    fillExploration('input[list]', 'LoRA')
     expect(prepareDraft).not.toHaveBeenCalled()
     choose(zh.addPreferences)
     expect(prepareDraft.mock.calls[0]?.[0]).toMatchInlineSnapshot(`
@@ -748,14 +841,14 @@ describe('Playground', () => {
 
     renderExplore({ prepareDraft })
     suggestion(zh.exploreScenario)
-    fill('input[type=search]', '退款')
+    fillExploration('input[type=search]', '退款')
     expect(modal().textContent).toContain(zh.refundPolicy)
     expect(modal().textContent).not.toContain(zh.generation)
     choose(zh.refundPromise)
     choose(zh.exploreAlternatives)
     choose(zh.dpo)
     act(() => { [...modal().querySelectorAll('label')].find(row => row.textContent === '锁定方法')!.click() })
-    fill('input[list]', 'LoRA')
+    fillExploration('input[list]', 'LoRA')
     choose(zh.addPreferences)
     expect(prepareDraft).toHaveBeenCalledTimes(2)
     expect(prepareDraft.mock.calls[1]?.[0]).toEqual(prepareDraft.mock.calls[0]?.[0])
@@ -767,7 +860,7 @@ describe('Playground', () => {
     })
     suggestion(zh.exploreScenario)
     expect(modal().querySelector<HTMLInputElement>('input[list]')!.value).toBe('LoRA')
-    fill('input[type=search]', '根据门店时序预估每日订单量')
+    fillExploration('input[type=search]', '根据门店时序预估每日订单量')
     expect(modal().textContent).toContain(zh.exploreEmpty)
     choose(zh.exploreCustom)
     const stage = modal().querySelector('select')!
@@ -802,14 +895,370 @@ describe('Playground', () => {
     expect(confirm).not.toHaveBeenCalled()
   })
 
-  it('offers only scenario and method exploration on the home screen', () => {
-    renderExplore()
-    expect(container.textContent).toBe(zh.explore)
+  it.each([zh, en])('shows how one condition changes the example and the question ($exampleSearch)', copy => {
+    const prepareDraft = vi.fn<PrepareDraft>(() => 'added')
+    const preview = vi.fn<ProposalEditor['preview']>()
+    const save = vi.fn<ProposalEditor['save']>()
+    renderExplore({ lang: copy, prepareDraft, beginExploration: () => ({
+      ...blankExploration(), proposal: { preview, save, open: vi.fn(), cite: vi.fn() },
+    }) })
+    click(copy.explore)
+    const modal = page.current!.document.querySelector('[role=dialog]')!
+    expect(modal.textContent).toContain(copy.exampleHint)
+    let previousQuestion
+    for (const [topic, conditions] of [
+      ['Routing', ['Accuracy', 'Labels', 'VerifyChange']],
+      ['Retail', ['Stockout', 'Weekly', 'Campaign']],
+      ['Preference', ['Unranked', 'Ranked', 'Tie']],
+      ['Sound', ['Days', 'Intervals']],
+      ['Forecast', ['Early', 'Late']],
+      ['Review', ['Tuned', 'Unseen']],
+      ['Dispatch', ['History', 'Simulator']],
+    ] as const) {
+      click(copy[`example${topic}Problem`], modal)
+      expect(modal.textContent).toContain(copy[`example${topic}Context`])
+      expect(modal.textContent).toContain(copy[`example${conditions[0]}Text`])
+      for (const key of conditions) {
+        click(copy[`example${key}`], modal)
+        const question = copy[`example${key}Text`]
+        expect(modal.textContent).toContain(copy[`example${key}Effect`])
+        expect(modal.textContent).toContain(question)
+        if (previousQuestion) expect(modal.textContent).not.toContain(previousQuestion)
+        previousQuestion = question
+      }
+    }
+    click(copy.examplePreferenceProblem, modal)
+    expect(modal.textContent).toContain(copy.exampleTieText)
+    click(copy.cancel, modal)
+    expect(prepareDraft).not.toHaveBeenCalled()
+    expect(preview).not.toHaveBeenCalled()
+    expect(save).not.toHaveBeenCalled()
+  })
+
+  it.each([zh, en])('finds one example by material or method and appends only its preview ($exampleSearch)', copy => {
+    const prepareDraft = vi.fn<PrepareDraft>(() => 'added')
+    renderExplore({ lang: copy, prepareDraft })
+    click(copy.explore)
+    const modal = () => page.current!.document.querySelector('[role=dialog]')!
+    const choose = (label: string) => click(label, modal())
+    const search = (query: string) => fillExploration('input[type=search]', query)
+    const count = (n: number) => translate(copy)('exampleCount', { count: n })
+    expect(modal().textContent).toContain(count(7))
+    expect(modal().textContent).toContain(copy.exampleScroll)
+    search(copy.exampleSoundMaterial)
+    expect(modal().textContent).toContain(count(1))
+    expect(modal().textContent).not.toContain(copy.exampleScroll)
+    expect(modal().textContent).toContain(copy.exampleDaysText)
+    choose(copy.exampleIntervals)
+    search(copy.exampleSoundMethod)
+    expect(modal().textContent).toContain(copy.exampleIntervalsText)
+    choose(copy.exploreMethod)
+    expect(modal().textContent).not.toContain(copy.exampleAppend)
+    choose(copy.exploreExamples)
+    expect(modal().textContent).toContain(copy.exampleIntervalsText)
+    search('unlisted-task-2026')
+    expect(modal().textContent).toContain(count(0))
+    expect(modal().textContent).toContain(copy.exampleEmpty)
+    expect(modal().textContent).not.toContain(copy.exampleIntervalsText)
+    expect(modal().textContent).not.toContain(copy.exampleAppend)
+    search('lora')
+    expect(modal().textContent).toContain(copy.examplePreferenceProblem)
+    choose(copy.exampleTie)
+    search('')
+    expect(modal().textContent).toContain(copy.exampleTieText)
+    expect(modal().textContent).toContain(copy.exampleNotice)
+    expect(prepareDraft).not.toHaveBeenCalled()
+    choose(copy.exampleAppend)
+    expect(prepareDraft).toHaveBeenCalledExactlyOnceWith(copy.exampleTieText)
+  })
+
+  it.each([
+    { copy: zh, stock: '库存', tie: '平局', review: '重复转接率' },
+    { copy: en, stock: 'inventory', tie: 'tie', review: 'on-time resolution' },
+  ])('previews a condition matched by label, question or effect and respects an explicit switch ($stock)', ({
+    copy, stock, tie, review,
+  }) => {
+    const prepareDraft = vi.fn<PrepareDraft>(() => 'added')
+    renderExplore({ lang: copy, prepareDraft })
+    click(copy.explore)
+    const modal = page.current!.document.querySelector('[role=dialog]')!
+    const search = (query: string) => fillExploration('input[type=search]', query)
+    const selected = () => [...modal.querySelectorAll('button[aria-pressed=true]')].map(node => node.textContent)
+    search(copy.exampleLabels)
+    expect(selected()).toContain(copy.exampleLabels)
+    expect(modal.textContent).toContain(copy.exampleLabelsText)
+    expect(modal.textContent).not.toContain(copy.exampleAccuracyText)
+    search(review)
+    expect(selected()).toContain(copy.exampleVerifyChange)
+    expect(modal.textContent).toContain(copy.exampleVerifyChangeEffect)
+    expect(modal.textContent).toContain(copy.exampleVerifyChangeText)
+    search(stock)
+    expect(selected()).toContain(copy.exampleStockout)
+    expect(modal.textContent).toContain(copy.exampleStockoutText)
+    search(tie)
+    expect(selected()).toContain(copy.exampleTie)
+    expect(modal.textContent).toContain(copy.exampleTieText)
+    click(copy.exampleRanked, modal)
+    expect(selected()).toContain(copy.exampleRanked)
+    expect(modal.textContent).not.toContain(copy.exampleTieText)
+    search('')
+    expect(selected()).toContain(copy.exampleRanked)
+    search(tie)
+    expect(selected()).toContain(copy.exampleTie)
+    search('  ')
+    expect(selected()).toContain(copy.exampleRanked)
+    expect(prepareDraft).not.toHaveBeenCalled()
+    click(copy.exampleAppend, modal)
+    expect(prepareDraft).toHaveBeenCalledExactlyOnceWith(copy.exampleRankedText)
+  })
+
+  it('narrows a complete condition label while keeping partial queries broad', () => {
+    renderExplore({ lang: en })
+    click(en.explore)
+    const modal = page.current!.document.querySelector('[role=dialog]')!
+    const search = (query: string) => fillExploration('input[type=search]', query)
+    search('ti')
+    expect(modal.textContent).toContain(en.exampleSoundProblem)
+    expect(modal.textContent).toContain(en.examplePreferenceProblem)
+    search('  tIE  ')
+    expect(modal.textContent).toContain(translate(en)('exampleCount', { count: 1 }))
+    expect(modal.textContent).not.toContain(en.exampleSoundProblem)
+    expect(modal.textContent).toContain(en.exampleTieText)
+    click(en.exampleRanked, modal)
+    search('')
+    expect(modal.textContent).toContain(translate(en)('exampleCount', { count: 7 }))
+    expect(modal.textContent).toContain(en.exampleRankedText)
+  })
+
+  it('keeps the topic list reachable after a choice and expands it for a new search', () => {
+    const prepareDraft = vi.fn<PrepareDraft>(() => 'added')
+    renderExplore({ prepareDraft })
     click(zh.explore)
     const modal = page.current!.document.querySelector('[role=dialog]')!
-    expect(modal.querySelector('button[aria-pressed="true"]')?.textContent).toBe(zh.exploreScenario)
-    expect(modal.querySelector('button[aria-pressed="false"]')?.textContent).toBe(zh.exploreMethod)
-    expect(modal.querySelector('details')?.open).toBe(false)
+    const toggle = modal.querySelector<HTMLButtonElement>('button[aria-controls]')!
+    expect(toggle.getAttribute('aria-expanded')).toBe('true')
+    click(zh.exampleSoundProblem, modal)
+    expect(toggle.getAttribute('aria-expanded')).toBe('false')
+    expect(toggle.textContent).toContain(zh.exampleSoundProblem)
+    expect(toggle.textContent).toContain(translate(zh)('exampleSwitch', { count: 7 }))
+    expect(modal.textContent).toContain(zh.exampleDaysText)
+    act(() => { toggle.click() })
+    expect(toggle.getAttribute('aria-expanded')).toBe('true')
+    click(zh.exampleRetailProblem, modal)
+    click(zh.exampleCampaign, modal)
+    expect(toggle.getAttribute('aria-expanded')).toBe('false')
+    fillExploration('input[type=search]', '预测')
+    expect(toggle.getAttribute('aria-expanded')).toBe('true')
+    fillExploration('input[type=search]', '')
+    expect(modal.textContent).toContain(zh.exampleCampaignText)
+    expect(prepareDraft).not.toHaveBeenCalled()
+  })
+
+  it('requires each search term to describe the same example condition', () => {
+    const prepareDraft = vi.fn<PrepareDraft>(() => 'added')
+    renderExplore({ prepareDraft })
+    click(zh.explore)
+    const modal = page.current!.document.querySelector('[role=dialog]')!
+    fillExploration('input[type=search]', '准备样本 按时解决率')
+    expect(modal.textContent).toContain(zh.exampleEmpty)
+    expect(modal.textContent).not.toContain(zh.exampleAppend)
+    fillExploration('input[type=search]', '客服工单 准备样本')
+    expect(modal.textContent).toContain(translate(zh)('exampleMatch', { condition: zh.exampleLabels }))
+    click(zh.exampleAppend, modal)
+    expect(prepareDraft).toHaveBeenCalledExactlyOnceWith(zh.exampleLabelsText)
+  })
+
+  it('withholds the example draft until the preference is valid again', () => {
+    const prepareDraft = vi.fn<PrepareDraft>(() => 'added')
+    renderExplore({ prepareDraft })
+    suggestion(zh.exploreMethod)
+    const modal = page.current!.document.querySelector('[role=dialog]')!
+    fillExploration('input[list]', 'x'.repeat(1001))
+    click(zh.exploreExamples, modal)
+    click(zh.exampleRetailProblem, modal)
+    expect(modal.textContent).toContain(zh.exploreInvalid)
+    expect(modal.textContent).not.toContain(zh.exampleAppend)
+    expect(modal.textContent).not.toContain(zh.exampleStockoutText)
+    click(zh.exploreMethod, modal)
+    fillExploration('input[list]', '')
+    click(zh.exploreExamples, modal)
+    expect(modal.textContent).toContain(zh.exampleStockoutText)
+    expect(prepareDraft).not.toHaveBeenCalled()
+    click(zh.exampleAppend, modal)
+    expect(prepareDraft).toHaveBeenCalledExactlyOnceWith(zh.exampleStockoutText)
+  })
+
+  it('keeps explicit method and update locks in the exact preview without assuming any example facts', () => {
+    const prepareDraft = vi.fn<PrepareDraft>(() => 'added')
+    renderExplore({ prepareDraft })
+    const modal = () => page.current!.document.querySelector('[role=dialog]')!
+    const choose = (label: string) => click(label, modal())
+    suggestion(zh.exploreMethod)
+    choose(zh.dpo)
+    fillExploration('input[list]', 'LoRA')
+    for (const field of [zh.method, zh.updates]) {
+      act(() => { [...modal().querySelectorAll('label')].find(row => row.textContent === '锁定' + field)!.click() })
+    }
+    choose(zh.exploreExamples)
+    choose(zh.examplePreferenceProblem)
+    choose(zh.exampleUnranked)
+    const mine = [zh.preferencePrompt, '方法 · ' + zh.dpo + ' · ' + zh.exploreKeep,
+      '参数更新 · LoRA · ' + zh.exploreKeep].join('\n')
+    const text = mine + '\n' + zh.exampleUnrankedText
+    expect(modal().textContent).toContain(mine)
+    expect(modal().textContent).not.toContain(text)
+    const include = () => modal().querySelector<HTMLInputElement>('input[type=checkbox]')!
+    expect(include().checked).toBe(false)
+    act(() => { include().click() })
+    expect(modal().textContent).toContain(text)
+    choose(zh.exampleTie)
+    choose(zh.exampleUnranked)
+    expect(include().checked).toBe(false)
+    act(() => { include().click() })
+    choose(zh.exampleRetailProblem)
+    choose(zh.examplePreferenceProblem)
+    expect(include().checked).toBe(false)
+    act(() => { include().click() })
+    fillExploration('input[type=search]', 'DPO')
+    expect(include().checked).toBe(false)
+    act(() => { include().click() })
+    expect(modal().textContent).toContain(text)
+    expect(prepareDraft).not.toHaveBeenCalled()
+    choose(zh.exampleAppend)
+    expect(prepareDraft).toHaveBeenCalledExactlyOnceWith(text)
+  })
+
+  it.each([zh, en])('keeps the locked custom method separate from a hypothetical DPO question ($exploreOnlyMine)', copy => {
+    const prepareDraft = vi.fn<PrepareDraft>(() => 'added')
+    renderExplore({ lang: copy, prepareDraft })
+    const modal = page.current!.document
+    const choose = (label: string) => click(label, modal)
+    const method = 'Only evaluate policy M8. Do not use DPO.'
+    suggestion(copy.exploreMethod, copy)
+    fillExploration('input[type=search]', method)
+    choose(copy.exploreCustom)
+    const label = translate(copy)('exploreLock', { field: copy.method })
+    act(() => { [...modal.querySelectorAll('label')].find(row => row.textContent === label)!.click() })
+    choose(copy.exploreExamples)
+    choose(copy.examplePreferenceProblem)
+    const expected = [copy.preferencePrompt, copy.method + ' · ' + method + ' · ' + copy.exploreKeep].join('\n')
+    expect(modal.body.textContent).toContain(copy.exampleUnrankedText)
+    expect(modal.body.textContent).toContain(copy.exploreOnlyMine)
+    expect(modal.body.textContent).toContain(expected)
+    choose(copy.exampleAppend)
+    expect(prepareDraft).toHaveBeenCalledExactlyOnceWith(expected)
+  })
+
+  it('keeps a previous lock in the draft and adds only the question after an explicit choice', () => {
+    const prepareDraft = vi.fn<PrepareDraft>(() => 'added')
+    renderExplore({ prepareDraft, beginExploration: () => ({
+      ...blankExploration(), previous: { method: 'M8', locked: ['method'] },
+    }) })
+    suggestion(zh.exploreExamples)
+    const modal = page.current!.document.querySelector('[role=dialog]')!
+    const choose = (label: string) => click(label, modal)
+    choose(zh.examplePreferenceProblem)
+    expect(modal.textContent).toContain(zh.exploreInDraft)
+    expect(modal.textContent).toContain(zh.exploreOptIn)
+    expect(modal.textContent).toContain('M8 · ' + zh.exploreKeep)
+    expect(modal.textContent).not.toContain(zh.exampleAppend)
+    act(() => { modal.querySelector<HTMLInputElement>('input[type=checkbox]')!.click() })
+    expect(modal.textContent).toContain(zh.exploreOnlyQuestion)
+    choose(zh.exampleAppend)
+    expect(prepareDraft).toHaveBeenCalledExactlyOnceWith(zh.exampleUnrankedText)
+  })
+
+  it('forgets the example choice after editing preferences and previews only the changed fields', () => {
+    const prepareDraft = vi.fn<PrepareDraft>(() => 'added')
+    renderExplore({ prepareDraft, beginExploration: () => ({
+      ...blankExploration(), previous: { method: 'M8', locked: ['method'] },
+    }) })
+    suggestion(zh.exploreExamples)
+    const modal = page.current!.document.querySelector('[role=dialog]')!
+    const choose = (label: string) => click(label, modal)
+    const include = () => modal.querySelector<HTMLInputElement>('input[type=checkbox]')!
+    choose(zh.examplePreferenceProblem)
+    act(() => { include().click() })
+    choose(zh.exploreMethod)
+    fillExploration('input[list]', 'LoRA')
+    choose(zh.exploreExamples)
+    expect(include().checked).toBe(false)
+    expect(modal.textContent).toContain(zh.exploreAllChoices)
+    const expected = zh.preferencePrompt + '\n参数更新 · LoRA'
+    expect(modal.textContent).toContain(expected)
+    choose(zh.exampleAppend)
+    expect(prepareDraft).toHaveBeenCalledExactlyOnceWith(expected)
+  })
+
+  it('reopens the applied question without adding it a second time when a preference changes', () => {
+    const prepareDraft = vi.fn<PrepareDraft>(() => 'added')
+    const append = vi.fn<ExplorationEdit['append']>(blankExploration().append)
+    renderExplore({ prepareDraft, beginExploration: () => ({
+      previous: { method: 'M8', locked: ['method'] },
+      applied: { topic: 'Preference', option: 'Tie', question: zh.exampleTieText }, append,
+    }) })
+    click(zh.explore)
+    const modal = page.current!.document.querySelector('[role=dialog]')!
+    const choose = (label: string) => click(label, modal)
+    expect(modal.textContent).toContain(zh.exampleTieText)
+    expect(modal.textContent).toContain(zh.exploreQuestionAdded)
+    expect(modal.textContent).not.toContain(zh.exampleAppend)
+    expect(modal.querySelector('input[type=checkbox]')).toBeNull()
+    choose(zh.exampleRanked)
+    expect(modal.textContent).not.toContain(zh.exploreQuestionAdded)
+    expect(modal.querySelector<HTMLInputElement>('input[type=checkbox]')!.checked).toBe(false)
+    choose(zh.exampleTie)
+    choose(zh.exploreMethod)
+    fillExploration('input[list]', 'LoRA')
+    choose(zh.exploreExamples)
+    expect(modal.textContent).toContain(zh.exploreOnlyMine)
+    expect(modal.textContent).toContain(zh.exploreSavedQuestion)
+    choose(zh.exampleAppend)
+    expect(prepareDraft).toHaveBeenCalledExactlyOnceWith(zh.preferencePrompt + '\n参数更新 · LoRA')
+    expect(append.mock.calls[0]?.[3]).toBeUndefined()
+  })
+
+  it('offers the changed condition on reopening an example without user preferences', () => {
+    const prepareDraft = vi.fn<PrepareDraft>(() => 'added')
+    const append = vi.fn<ExplorationEdit['append']>(blankExploration().append)
+    renderExplore({ prepareDraft, beginExploration: () => ({
+      previous: {}, applied: { topic: 'Retail', option: 'Weekly', question: zh.exampleWeeklyText }, append,
+    }) })
+    click(zh.explore)
+    const modal = page.current!.document.querySelector('[role=dialog]')!
+    expect(modal.textContent).toContain(zh.exampleWeeklyText)
+    expect(modal.textContent).toContain(zh.exploreQuestionAdded)
+    expect(modal.textContent).not.toContain(zh.exampleAppend)
+    click(zh.exampleCampaign, modal)
+    click(zh.exampleAppend, modal)
+    expect(prepareDraft).toHaveBeenCalledExactlyOnceWith(zh.exampleCampaignText)
+    expect(append.mock.calls[0]?.[3]).toEqual({ topic: 'Retail', option: 'Campaign', question: zh.exampleCampaignText })
+  })
+
+  it.each([false, true])('previews the unlock without repeating the only earlier requirement (clear it too: %s)', clear => {
+    const prepareDraft = vi.fn<PrepareDraft>(() => 'added')
+    renderExplore({ prepareDraft, beginExploration: () => ({
+      ...blankExploration(), previous: { method: 'M8', locked: ['method'] },
+    }) })
+    suggestion(zh.exploreMethod)
+    const modal = page.current!.document.querySelector('[role=dialog]')!
+    const choose = (label: string) => click(label, modal)
+    const field = { field: zh.method }
+    const removal = translate(zh)('exploreClear', field)
+    expect([...modal.querySelectorAll('button')].find(node => node.textContent === removal)?.disabled).toBe(true)
+    act(() => { modal.querySelector<HTMLInputElement>('input[type=checkbox]:checked')!.click() })
+    const expected = [translate(zh)('exploreUnlock', field)]
+    if (clear) {
+      choose(removal)
+      expected.push(translate(zh)('exploreUnset', field))
+    }
+    choose(zh.exploreExamples)
+    choose(zh.examplePreferenceProblem)
+    expect(modal.querySelector<HTMLInputElement>('input[type=checkbox]')!.checked).toBe(false)
+    expect(modal.textContent).toContain(expected.join('\n'))
+    if (clear) expect(modal.textContent).not.toContain(zh.preferencePrompt)
+    choose(zh.exampleAppend)
+    expect(prepareDraft).toHaveBeenCalledExactlyOnceWith(expected.join('\n'))
   })
 
   it('reveals the first new result once and never opens historical content on a Session switch', () => {
@@ -1203,7 +1652,7 @@ describe('Self-test review', () => {
     const selfTestErrors = vi.fn(async ({ offset }: { offset: number }):
       Promise<RemoteResult<ResourceProtocolMap['eidolon-training-errors']>> => ({ ok: true, value: errorsPage(offset) }))
     const session = {
-      ...observable({ openState: 'open', sessionId: SESSION, removed: false, subagent: null }),
+      ...observable({ openState: 'open', sessionId: SESSION, removed: false, subagent: null, pendingSubmissions: [] }),
       sessionId: SESSION, projections: { faceOf: () => observable(undefined) },
     }
     const current = { ctx, sessionId: SESSION, session, eventSource: observable({ entries: [] }) }
@@ -1339,24 +1788,150 @@ describe('Self-test review', () => {
 
       const signal = new AbortController().signal
       const attachment = 'sheet' as Parameters<typeof editor.addAttachments>[0][number]
-      const asset = {
+      editor.setDraft('')
+      expect(editor.addAttachments([attachment])).toBe(true)
+      const offered = editor.state.getSnapshot()
+      const question = 'Which checks are possible without opening the file?'
+      const fileReview = prepare(question, undefined, offered)
+      if (typeof fileReview === 'string') throw new Error('Missing attachment review')
+      editor.removeAttachment(attachment)
+      expect(fileReview.confirm()).toBe('draftBlocked')
+      expect(prepare(question, undefined, offered)).toBe('draftBlocked')
+      expect(editor.state.getSnapshot().draft).toBe('')
+      expect(editor.addAttachments([attachment])).toBe(true)
+      const activeFile = editor.state.getSnapshot()
+      const interrupted = prepare(question, undefined, activeFile)
+      if (typeof interrupted === 'string') throw new Error('Missing attachment review')
+      pendingInteractions.set(new Map([[SESSION, { kind: 'question' }]]))
+      expect(interrupted.confirm()).toBe('draftBlocked')
+      expect(prepare(question, undefined, activeFile)).toBe('draftBlocked')
+      pendingInteractions.set(new Map())
+      expect(editor.state.getSnapshot().draft).toBe('')
+      editor.removeAttachment(attachment)
+      editor.setDraft('只讨论，不打开文件。')
+      const example = beginExploration()!.append({}, zh.exampleDaysText, prepare)
+      if (typeof example === 'string') throw new Error('Missing question preview')
+      expect(editor.addAttachments([attachment])).toBe(true)
+      expect(example.confirm()).toBe('draftBlocked')
+      expect(editor.state.getSnapshot().draft).toBe('只讨论，不打开文件。')
+      const withAttachment = beginExploration()!.append({}, zh.exampleDaysText, prepare)
+      if (typeof withAttachment === 'string') throw new Error('Missing updated preview')
+      expect(withAttachment.confirm()).toBe('added')
+      expect(editor.state.getSnapshot().attachmentIds).toEqual([attachment])
+      expect(editor.state.getSnapshot().draft).toContain(zh.exampleDaysText)
+      editor.removeAttachment(attachment)
+      const asset: ReusableAsset = {
         id: 'a'.repeat(64) as ReusableAsset['id'], kind: 'dataset', title: '已核对的语料', version: 2,
+        sourceSessionId: OTHER, summary: { type: 'clean', kept: 48 },
         created: '2026-05-01T00:00:00Z', content: '{"file":"rows.csv","digest":"verified"}',
       } as const
       const assets = vi.fn(async () => ({ ok: true, value: { state: 'ready', assets: [asset] } }))
       Object.assign(ctx.remote.eidolonTraining, { assets })
-      const { addAsset } = assetActions(ctx, SESSION)
+      const { addAsset } = assetActions(ctx, SESSION, generation)
       editor.setDraft('基于这批数据再试一次')
-      expect(addAsset(asset)).toBe('added')
-      expect(addAsset(asset)).toBe('duplicate')
+      assets.mockResolvedValueOnce({ ok: true, value: { state: 'ready', assets: [] } })
+      expect(await addAsset(asset, signal, false)).toBe('reuseExpired')
+      const late = addAsset(asset, signal, false)
+      editor.addAttachments([attachment])
+      expect(await late).toBe('draftBlocked')
+      editor.removeAttachment(attachment)
+      const closing = new AbortController()
+      const abandoned = addAsset(asset, closing.signal, false)
+      closing.abort()
+      expect(await abandoned).toBe('draftBlocked')
+      expect(editor.state.getSnapshot().occurrences).toHaveLength(0)
+      expect(await addAsset(asset, signal, false)).toBe('added')
+      expect(await addAsset(asset, signal, false)).toBe('duplicate')
       const reused = editor.state.getSnapshot().occurrences[0]!
-      const reuse = assetSource(ctx, generation).codec!
+      const refreshAssets = vi.fn()
+      const reuse = assetSource(ctx, generation, { refresh: refreshAssets }).codec!
       expect(reuse.clipboardText(reused.ref)).toBe(reused.clipboardText)
       expect(await reuse.serialize(reused.ref, signal)).toContain(asset.content)
       expect(assets).toHaveBeenCalledWith({ sessionId: SESSION }, signal)
       assets.mockResolvedValueOnce({ ok: true, value: { state: 'ready', assets: [] } })
       await expect(reuse.serialize(reused.ref, signal)).rejects.toThrow()
+      expect(refreshAssets).toHaveBeenCalledExactlyOnceWith(SESSION)
+      const read = materialReader(ctx, SESSION, generation)
+      const originalDraft = editor.state.getSnapshot()
+      const discover = () => read(originalDraft.draftRev, reused.occurrenceId, signal)
+      assets.mockClear()
+      expect(await read(originalDraft.draftRev, reused.occurrenceId + 1, signal)).toBeUndefined()
+      expect(await read(originalDraft.draftRev + 1, reused.occurrenceId, signal)).toBeUndefined()
+      expect(assets).not.toHaveBeenCalled()
+      const record = await discover()
+      expect(assets).toHaveBeenCalledExactlyOnceWith({ sessionId: SESSION }, signal)
+      expect(record?.summary).toEqual(asset.summary)
+      expect(record).not.toHaveProperty('content')
+      expect(record?.source).toContain(asset.title)
+      for (const changed of [[], [{ ...asset, version: 3 }], [{ ...asset, content: '{}' }], [{ ...asset, sourceSessionId: SESSION }]]) {
+        assets.mockResolvedValueOnce({ ok: true, value: { state: 'ready', assets: changed } })
+        expect(await record!.verify(signal)).toBe(false)
+      }
+      const cancel = new AbortController()
+      const verifying = record!.verify(cancel.signal)
+      cancel.abort()
+      expect(await verifying).toBe(false)
+      const switching = discover()
+      mounted.set(OTHER)
+      expect(await switching).toBeUndefined()
+      mounted.set(SESSION)
+      const rebinding = discover()
+      binding = { ...current }
+      expect(await rebinding).toBeUndefined()
+      binding = current
+      const awaitingApproval = record!.verify(signal)
+      pendingInteractions.set(new Map([[SESSION, { kind: 'approval' }]]))
+      expect(await awaitingApproval).toBe(false)
+      pendingInteractions.set(new Map())
+      expect(editor.state.getSnapshot()).toBe(originalDraft)
+      const withFile = discover()
+      editor.addAttachments([attachment])
+      expect(await withFile).toBeUndefined()
+      expect(await discover()).toBeUndefined()
+      editor.removeAttachment(attachment)
+      expect(await record!.verify(signal)).toBe(false)
+      const restoredRecord = await discover()
+      expect(await restoredRecord!.verify(signal)).toBe(true)
+      const reconnecting = discover()
+      generation.set({ id: 2, host: { home: '/home' } })
+      expect(await reconnecting).toBeUndefined()
+      const second = { ...asset, id: 'b'.repeat(64) as ReusableAsset['id'] }
+      assets.mockResolvedValueOnce({ ok: true, value: { state: 'ready', assets: [second] } })
+      expect(await addAsset(second, signal, false)).toBe('added')
+      const both = editor.state.getSnapshot()
+      expect(await read(both.draftRev, reused.occurrenceId, signal)).toBeUndefined()
+      const other = both.occurrences[1]!
+      await expect(reuse.serialize(other.ref, signal)).rejects.toThrow(format('reuseSendBlocked', { number: 2 }))
+      assets.mockResolvedValueOnce({ ok: true, value: { state: 'ready', assets: [{ ...second, content: '{}' }] } })
+      await expect(reuse.serialize(other.ref, signal)).rejects.toThrow(format('reuseSendChanged', { number: 2 }))
+      expect(editor.state.getSnapshot()).toBe(both)
+      assets.mockResolvedValueOnce({ ok: true, value: { state: 'ready', assets: [asset, second] } })
+      expect(await reuse.serialize(other.ref, signal)).toBe(other.clipboardText)
+      const checked = prepare(zh.discussSamplesPrompt)
+      if (typeof checked === 'string') throw new Error('Missing material preview')
+      const pendingSend = reuse.serialize(reused.ref, signal)
+      editor.addAttachments([attachment])
+      expect(checked.confirm()).toBe('draftBlocked')
+      await expect(pendingSend).rejects.toThrow(format('draftBlocked'))
+      editor.removeAttachment(attachment)
       expect(editor.state.getSnapshot().draft).toContain('基于这批数据')
+      editor.setDraft('')
+      const archived = { ...asset, history: 'e'.repeat(64) as NonNullable<ReusableAsset['history']> }
+      const past = { ok: true, value: { state: 'ready', assets: [archived] } }
+      assets.mockResolvedValueOnce(past).mockResolvedValueOnce(past)
+      expect(await addAsset(archived, signal, false)).toBe('added')
+      const archiveDraft = editor.state.getSnapshot()
+      const oldRecord = await read(archiveDraft.draftRev, archiveDraft.occurrences[0]!.occurrenceId, signal)
+      expect(assets).toHaveBeenLastCalledWith({ sessionId: SESSION, history: archived.history }, signal)
+      expect(await oldRecord!.verify(signal)).toBe(false)
+      expect(assets).toHaveBeenLastCalledWith({ sessionId: SESSION, history: archived.history }, signal)
+      assets.mockResolvedValueOnce(past)
+      const edited = oldRecord!.verify(signal)
+      editor.setDraft('')
+      expect(await edited).toBe(false)
+      const label = [format('reuseDataset'), new Date(asset.created).toLocaleString(), asset.title].join(' · ')
+      expect(editor.addReferences([{ source: reused.source, ref: reused.ref, clipboardText: reused.clipboardText, label }])).toBe(true)
+      expect(await reuse.serialize(reused.ref, signal)).toBe(reused.clipboardText)
       editor.setDraft('')
       const focus = vi.spyOn(editor, 'focus')
       expect(prepare('Check the baseline')).toBe('added')
@@ -1386,10 +1961,14 @@ describe('Self-test review', () => {
       const earlier = prepare('Request execution', runRequest)
       if (typeof earlier === 'string') throw new Error('No request preview')
       pendingInteractions.set(new Map([[SESSION, { kind: 'approval' }]]))
+      expect(prepare.interaction?.getSnapshot()).toBe('approval')
       expect(earlier.confirm()).toBe('approvalInChat')
       expect(prepare('Request execution', runRequest)).toBe('approvalInChat')
       expect(prepare('Continue discussing', selection)).toMatchObject({ prompt: 'Continue discussing' })
+      pendingInteractions.set(new Map([[SESSION, { kind: 'question' }], [OTHER, { kind: 'approval' }]]))
+      expect(prepare.interaction?.getSnapshot()).toBe('question')
       pendingInteractions.set(new Map([[OTHER, { kind: 'approval' }]]))
+      expect(prepare.interaction?.getSnapshot()).toBeUndefined()
       expect(prepare('Request execution', runRequest)).toMatchObject({ prompt: 'Request execution' })
       pendingInteractions.set(new Map())
       expect(editor.state.getSnapshot().draft).not.toContain('Request execution')
@@ -1500,7 +2079,7 @@ describe('Self-test review', () => {
       history.mockResolvedValueOnce({ ok: true, value: { state: 'ready', versions: [] } })
       await expect(serialize(error.ref, signal)).rejects.toThrow('errorExpired')
       const staleRead = serialize(error.ref, signal)
-      generation.set({ id: 2, host: { home: '/other' } })
+      generation.set({ id: 3, host: { home: '/other' } })
       await expect(staleRead).rejects.toThrow('errorExpired')
       expect(await serialize(error.ref, signal)).toContain('Sensitive input')
       selfTestErrors.mockResolvedValueOnce({ ok: true, value: { ...errorsPage(0), rows: [{ ...sample(3), model: 'changed' }] } })
@@ -1681,14 +2260,14 @@ it('tracks the active Host training plugin and clears even a held tab on hot dis
     ctx.emit('connection/reset')
     await vi.waitFor(() => { expect(register).toHaveBeenCalledTimes(2) })
     expect(slots.has('conversation.hero.options')).toBe(true)
-    expect(slots.has('conversation.input.dock')).toBe(false)
+    expect(slots.has('conversation.input.dock')).toBe(true)
     expect(slots.has('conversation.input.overlay')).toBe(true)
     expect(slots.has('conversation.session.header.utilities')).toBe(true)
     expect(slots.has('conversation.user.text.node')).toBe(true)
     expect(slots.has('conversation.chat.node')).toBe(true)
     expect(slots.has('conversation.input.placeholder')).toBe(false)
     expect(slots.has('conversation.session.header.actions')).toBe(false)
-    expect(slots.size).toBe(8)
+    expect(slots.size).toBe(9)
     expect([...commands]).toEqual([['reuse', zh.reuse], ['explore', zh.exploreTitle]])
     expect(remote.snapshot).toHaveBeenCalledTimes(2)
     release()

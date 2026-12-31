@@ -12,6 +12,7 @@ import { researchGraph } from '../src/client/research-graph.ts'
 import { cardKey, collectCards, reportCompletion, researchOrigin, selectionKey } from '../src/client/canvas-layout.ts'
 import { artifactAddress } from '../src/client/canvas.ts'
 import type { PrepareDraft } from '../src/client/draft.ts'
+import { MaterialDock } from '../src/client/MaterialDock.tsx'
 import { historyAddress } from '../src/client/training-state.ts'
 import { en, zh } from '../src/client/locales.ts'
 import { TrainingTab } from '../src/client/TrainingTab.tsx'
@@ -328,6 +329,13 @@ function click(scope: ParentNode, label: string) {
   act(() => { button.click() })
 }
 
+function material(kind: 'model' | 'evaluation' | 'dataset', letter: string, offset = 0) {
+  const id = letter.repeat(64)
+  const clipboardText = '\n[eidolon-asset:' + id + ']\n{"kind":"' + kind + '"}\n{"private":"secret"}\n'
+  return { source: 'eidolon-asset', label: kind, occurrenceId: letter.charCodeAt(0), ref: id + clipboardText,
+    clipboardText, offset, length: clipboardText.length }
+}
+
 it('continues a discussion with the available materials without assuming a comparison or creating a draft', () => {
   const { publication, render, draft } = open()
   publication.current = { ...record, revision: 0 }
@@ -337,25 +345,279 @@ it('continues a discussion with the available materials without assuming a compa
   render()
   expect(container.querySelector('h2')?.textContent).toBe(zh.guideResumeChat)
   expect(container.textContent).toContain(zh.guideChat)
-  const asset = (kind: 'model' | 'evaluation', letter: string) => {
-    const id = letter.repeat(64)
-    const clipboardText = '\n[eidolon-asset:' + id + ']\n{"kind":"' + kind + '"}\n{"private":"secret"}\n'
-    return { source: 'eidolon-asset', label: kind, occurrenceId: id, ref: id + clipboardText, clipboardText }
-  }
-  const evaluation = asset('evaluation', 'a')
-  const model = asset('model', 'b')
+  const evaluation = material('evaluation', 'a')
+  const model = material('model', 'b')
   publication.input.occurrences = [evaluation, model]
   render()
   expect(container.querySelector('h2')?.textContent).toBe(zh.draftMaterials)
   expect(container.textContent).toContain(zh.guideMixedMaterials)
   expect(container.textContent).not.toContain(zh.guideCompare)
   expect(container.textContent).not.toContain('secret')
+  publication.input.occurrences = [evaluation, material('evaluation', 'c')]
+  render()
+  expect(container.textContent).toContain(zh.guideReports)
   publication.input.occurrences = [evaluation, { ...model, invalid: true }]
   render()
   expect(container.textContent).toContain(zh.guideResults)
   expect(container.textContent).not.toContain(zh.guideMixedMaterials)
   expect(container.querySelector('textarea,input')).toBeNull()
   expect(draft).not.toHaveBeenCalled()
+})
+
+it('keeps the board summary read-only and leaves the question preview in chat', () => {
+  const { publication, render, draft } = open()
+  publication.current = { ...record, revision: 0 }
+  publication.canTrain = true
+  publication.retained.set(artifactAddress(sessionId, 1, undefined, publication.stamp), [])
+  const dataset = material('dataset', 'a')
+  const input = publication.input
+  input.draft = dataset.clipboardText
+  input.occurrences = [dataset]
+  render()
+  expect(container.textContent).toContain(zh.guideData)
+  expect(container.textContent).not.toContain(zh.discussErrors)
+  input.draft += 'Keep my method and only discuss the limits.'
+  render()
+  expect(container.textContent).toContain(zh.guideWritten)
+  expect(container.textContent).not.toContain(zh.discussErrors)
+  expect(container.textContent).not.toContain('secret')
+  input.draft = dataset.clipboardText
+  input.attachmentIds = ['file']
+  render()
+  expect(container.querySelector('[aria-label="' + zh.questionIdeas + '"]')).toBeNull()
+  expect(draft).not.toHaveBeenCalled()
+})
+
+type DockProps = ComponentProps<typeof MaterialDock>
+function questions(copy = zh) {
+  const confirm = vi.fn(() => 'added' as const)
+  const prepareDraft = vi.fn<PrepareDraft>(prompt => ({ prompt, confirm }))
+  const t: DockProps['t'] = (key, values) => copy[key as keyof typeof zh].replace(/\{(\w+)\}/gu, (_, name: string) => String(values?.[name]))
+  const readMaterial = vi.fn<DockProps['readMaterial']>()
+  const inputActions = { captureInsertion: vi.fn(), insertText: vi.fn() }
+  const render = (input: DockProps['input']) => {
+    act(() => { root.render(<MaterialDock t={t} input={input} prepareDraft={prepareDraft} inputActions={inputActions} readMaterial={readMaterial} />) })
+  }
+  const dialog = () => page.current!.document.querySelector('[role=dialog]')!
+  return { render, prepareDraft, confirm, dialog, inputActions, readMaterial }
+}
+
+it.each([zh, en])('previews a single record on demand and rechecks it before adding a question ($materialDiscover)', async copy => {
+  const { render, readMaterial, prepareDraft, confirm, dialog, inputActions } = questions(copy)
+  const dataset = material('dataset', 'a')
+  const verify = vi.fn(async () => true).mockResolvedValueOnce(false)
+  readMaterial.mockResolvedValue({
+    source: 'Support · v2', verify,
+    summary: { type: 'split', train: 20, dev: 2, test: 3, teacher: false, comparison: { compared: 14, disagreements: 1 } },
+  })
+  render({ draft: 'DPO + LoRA' + dataset.clipboardText, occurrences: [{ ...dataset, offset: 10 }], draftRev: 4, attachmentIds: [] })
+  expect(readMaterial).not.toHaveBeenCalled()
+  const choose = async () => {
+    await act(async () => { click(container, copy.materialDiscover) })
+    expect(readMaterial).toHaveBeenLastCalledWith(4, dataset.occurrenceId, expect.any(AbortSignal))
+    expect(dialog().textContent).toContain('Support · v2')
+    expect(dialog().textContent).toContain(copy.findingComparison)
+    expect(dialog().textContent).not.toMatch(/secret|LoRA/u)
+    click(dialog(), copy.ideaDisagreements + copy.ideaDisagreementsPrompt)
+    expect(prepareDraft).toHaveBeenLastCalledWith(copy.ideaDisagreementsPrompt, undefined, { draftRev: 4, attachmentIds: [], inputActions })
+  }
+  await choose()
+  expect(verify).not.toHaveBeenCalled()
+  await act(async () => { click(dialog(), copy.exampleAppend) })
+  expect(verify).toHaveBeenCalledOnce()
+  expect(dialog()).toBeNull()
+  expect(container.textContent).toContain(copy.materialUnavailable)
+  expect(confirm).not.toHaveBeenCalled()
+  await choose()
+  expect(confirm).not.toHaveBeenCalled()
+  await act(async () => { click(dialog(), copy.exampleAppend) })
+  expect(verify).toHaveBeenCalledTimes(2)
+  expect(confirm).toHaveBeenCalledOnce()
+  expect(dialog()).toBeNull()
+})
+
+it('ignores a late record and still offers general questions if there is no accessible summary', async () => {
+  const { render, readMaterial, prepareDraft, dialog } = questions()
+  const report = material('evaluation', 'b')
+  const input = { draft: report.clipboardText, occurrences: [report], draftRev: 1, attachmentIds: [] }
+  const response = Promise.withResolvers<Awaited<ReturnType<DockProps['readMaterial']>>>()
+  const verify = vi.fn(async () => true)
+  readMaterial.mockReturnValueOnce(response.promise).mockRejectedValueOnce(new Error('secret'))
+    .mockResolvedValueOnce({ source: 'Support', summary: undefined, verify })
+  render(input)
+  click(container, zh.materialDiscover)
+  expect(container.textContent).toContain(zh.materialChecking)
+  render({ ...input, draft: input.draft + 'different question', draftRev: 2 })
+  expect(readMaterial.mock.calls[0]![2].aborted).toBe(true)
+  await act(async () => { response.resolve({ source: 'Support', summary: { type: 'report', compared: 12 }, verify }) })
+  expect(dialog()).toBeNull()
+  await act(async () => { click(container, zh.materialDiscover) })
+  expect(container.textContent).toContain(zh.materialUnavailable)
+  expect(container.textContent).not.toContain('secret')
+  await act(async () => { click(container, zh.materialDiscover) })
+  expect(container.textContent).toContain(zh.materialNoSummary)
+  expect(container.textContent).toContain(zh.discussEvidence)
+  expect(dialog()).toBeNull()
+  expect(prepareDraft).not.toHaveBeenCalled()
+  expect(verify).not.toHaveBeenCalled()
+  const model = material('model', 'c')
+  render({ ...input, draft: model.clipboardText, occurrences: [model] })
+  expect(container.textContent).not.toContain(zh.materialDiscover)
+})
+
+it('cancels an in-flight record check when the user dismisses the preview or changes the material', async () => {
+  const { render, readMaterial, confirm, dialog } = questions()
+  const report = material('evaluation', 'a')
+  const input = { draft: report.clipboardText, occurrences: [report], draftRev: 1, attachmentIds: [] }
+  render(input)
+  for (const cancel of [() => click(dialog(), zh.cancel), () => render({ ...input, draft: '', occurrences: [], draftRev: 2 })]) {
+    const response = Promise.withResolvers<boolean>()
+    const verify = vi.fn((_signal: AbortSignal) => response.promise)
+    readMaterial.mockResolvedValueOnce({ source: 'Support', summary: { type: 'report', compared: 12, wrong: 1 }, verify })
+    await act(async () => { click(container, zh.materialDiscover) })
+    click(dialog(), zh.ideaDisagreements + zh.ideaDisagreementsPrompt)
+    click(dialog(), zh.exampleAppend)
+    cancel()
+    expect(verify.mock.calls[0]![0].aborted).toBe(true)
+    await act(async () => { response.resolve(true) })
+    expect(dialog()).toBeNull()
+    expect(confirm).not.toHaveBeenCalled()
+  }
+})
+
+it.each([zh, en])('lets an undecided user compare possible uses of a dataset ($materialIdeas)', copy => {
+  const { render, confirm, dialog, prepareDraft, inputActions } = questions(copy)
+  const dataset = material('dataset', 'a')
+  render({ draft: dataset.clipboardText, occurrences: [dataset], draftRev: 1, attachmentIds: [] })
+  click(container, copy.discussDifference)
+  const preview = dialog()
+  expect(preview.querySelector('[aria-pressed=true]')?.textContent).toBe(copy.discussDifference)
+  expect(preview.textContent).toContain(copy.discussDifferencePrompt)
+  expect(preview.textContent).not.toContain('secret')
+  expect(prepareDraft).toHaveBeenCalledExactlyOnceWith(copy.discussDifferencePrompt, undefined, {
+    draftRev: 1, attachmentIds: [], inputActions,
+  })
+  expect(confirm).not.toHaveBeenCalled()
+  click(preview, copy.exampleAppend)
+  expect(confirm).toHaveBeenCalledOnce()
+  expect(dialog()).toBeNull()
+})
+
+it('switches the suggested use of one dataset inside one preview and respects existing text on either side', () => {
+  const { render, confirm, dialog, prepareDraft, inputActions } = questions()
+  const dataset = material('dataset', 'a')
+  const input = { draft: dataset.clipboardText, occurrences: [dataset], draftRev: 1, attachmentIds: [] }
+  render(input)
+  expect(prepareDraft).not.toHaveBeenCalled()
+  click(container, zh.discussErrors)
+  const preview = dialog()
+  expect(preview.textContent).toContain(zh.discussErrorsPrompt)
+  expect(preview.textContent).not.toContain('secret')
+  click(preview, zh.discussSamples)
+  expect(dialog()).toBe(preview)
+  expect(dialog().textContent).toContain(zh.discussSamplesPrompt)
+  expect(dialog().textContent).not.toContain(zh.discussErrorsPrompt)
+  click(preview, zh.cancel)
+  expect(confirm).not.toHaveBeenCalled()
+  for (const prefix of ['', 'DPO + LoRA']) {
+    const draft = prefix + dataset.clipboardText + (prefix ? '' : '先别读取文件')
+    render({ ...input, draft, draftRev: prefix ? 3 : 2, occurrences: [{ ...dataset, offset: prefix.length }] })
+    expect(container.textContent).not.toContain(zh.discussErrors)
+    expect(container.textContent).not.toMatch(/secret|LoRA|先别读取文件/u)
+    click(container, zh.materialIdeas)
+    click(container, zh.discussIndependence)
+    expect(dialog().textContent).toContain(zh.discussIndependencePrompt)
+    if (!prefix) click(dialog(), zh.cancel)
+  }
+  expect(prepareDraft).toHaveBeenLastCalledWith(zh.discussIndependencePrompt, undefined, {
+    draftRev: 3, attachmentIds: [], inputActions,
+  })
+  click(dialog(), zh.exampleAppend)
+  expect(confirm).toHaveBeenCalledOnce()
+  expect(inputActions.insertText).not.toHaveBeenCalled()
+})
+
+it('previews only general questions for attachments and dismisses the preview if the attachment changes', () => {
+  const { render, confirm, dialog } = questions()
+  const dataset = material('dataset', 'a')
+  type FileId = DockProps['input']['attachmentIds'][number]
+  const input = { draft: '', draftRev: 1, attachmentIds: ['secret.csv' as FileId], occurrences: [] }
+  const toggle = zh.materialFileIdeas.replace('{count}', '1')
+  render(input)
+  expect(container.textContent).toBe(toggle)
+  click(container, toggle)
+  click(container, zh.materialFilePurpose)
+  expect(dialog().textContent).toContain(zh.materialFilePurposePrompt)
+  expect(dialog().textContent).not.toContain('secret')
+  click(dialog(), zh.materialFileScope)
+  expect(dialog().textContent).toContain(zh.materialFileScopePrompt)
+  render({ ...input, attachmentIds: ['other' as FileId] })
+  expect(dialog()).toBeNull()
+  render({ ...input, draftRev: 2, draft: dataset.clipboardText, occurrences: [dataset] })
+  expect(container.textContent).not.toContain(zh.materialDiscover)
+  click(container, toggle)
+  expect(container.textContent).toContain(zh.materialFileScope)
+  expect(container.textContent).not.toContain(zh.discussErrors)
+  expect(container.textContent).not.toContain(zh.discussDifference)
+  expect(confirm).not.toHaveBeenCalled()
+})
+
+it('offers distinct readings of two reports and withdraws guidance on unknown or invalid references', () => {
+  const { render, prepareDraft, dialog } = questions()
+  const first = material('evaluation', 'a')
+  const second = material('evaluation', 'b', first.length)
+  const input = { draft: first.clipboardText + second.clipboardText, draftRev: 1, attachmentIds: [], occurrences: [first, second] }
+  render(input)
+  expect(container.textContent).not.toContain(zh.materialDiscover)
+  click(container, zh.compareRead)
+  expect(dialog().textContent).toContain(zh.compareReadPrompt)
+  click(dialog(), zh.compareDesign)
+  expect(dialog().textContent).toContain(zh.compareDesignPrompt)
+  click(dialog(), zh.compareRetest)
+  expect(dialog().textContent).toContain(zh.compareRetestPrompt)
+  for (const other of [{ ...second, source: 'foreign' }, { ...second, invalid: true }, { ...second, ref: 'unknown' }]) {
+    render({ ...input, occurrences: [first, other] })
+    expect(container.textContent).toBe('')
+    expect(dialog()).toBeNull()
+  }
+  render({ ...input, hasQuotes: true })
+  expect(container.textContent).toBe('')
+  expect(prepareDraft).toHaveBeenCalledTimes(3)
+})
+
+it('separates keeping both questions from explicitly replacing the previous question', () => {
+  const { render, dialog, confirm, prepareDraft } = questions()
+  const dataset = material('dataset', 'a')
+  const replace = vi.fn(() => 'draftBlocked' as const)
+  prepareDraft.mockReturnValueOnce('duplicate')
+  prepareDraft.mockImplementation(prompt => ({ prompt, confirm, replace: { previous: zh.discussErrorsPrompt, confirm: replace } }))
+  render({ draft: dataset.clipboardText + zh.discussErrorsPrompt, draftRev: 2, attachmentIds: [], occurrences: [dataset] })
+  click(container, zh.materialIdeas)
+  click(container, zh.discussErrors)
+  const preview = dialog()
+  expect(preview.textContent).toContain(zh.duplicate)
+  expect(preview.querySelector('[aria-pressed=true]')?.textContent).toBe(zh.discussErrors)
+  expect(preview.textContent).toContain(zh.discussErrorsPrompt)
+  expect(preview.textContent).not.toContain(zh.exampleAppend)
+  expect(preview.textContent).not.toContain(zh.materialReplace)
+  click(preview, zh.discussSamples)
+  expect(dialog()).toBe(preview)
+  expect(dialog().querySelector('[aria-pressed=true]')?.textContent).toBe(zh.discussSamples)
+  expect(dialog().textContent).not.toContain(zh.duplicate)
+  expect(replace).not.toHaveBeenCalled()
+  expect(confirm).not.toHaveBeenCalled()
+  expect(dialog().textContent).toContain(zh.discussErrorsPrompt)
+  expect(dialog().textContent).toContain(zh.discussSamplesPrompt)
+  click(dialog(), zh.materialReplace)
+  expect(replace).toHaveBeenCalledOnce()
+  expect(confirm).not.toHaveBeenCalled()
+  expect(dialog().textContent).toContain(zh.draftBlocked)
+  expect(dialog().querySelector('[aria-pressed]')).toBeNull()
+  act(() => { dialog().querySelector<HTMLButtonElement>('[aria-label="' + zh.cancel + '"]')!.click() })
+  click(container, zh.discussSamples)
+  click(dialog(), zh.materialKeepBoth)
+  expect(confirm).toHaveBeenCalledOnce()
+  expect(replace).toHaveBeenCalledOnce()
 })
 
 it('enters a historical professional result from chat and keeps its exact origin on the graph', async () => {
@@ -438,7 +700,7 @@ it('warns when an explicit source or a pinned comparison disappears', () => {
   render()
   expect(container.textContent).toContain(zh.missingSource)
   expect(container.textContent).toContain(zh.canvasMissing)
-  expect(container.textContent).not.toContain('与「Evidence」对比')
+  expect(container.textContent).not.toContain(zh.comparePreview)
   click(container, zh.cancelCompare)
   expect(draft).not.toHaveBeenCalled()
 })
@@ -1055,7 +1317,7 @@ it('keeps a cited attempt separate from its successful retry through refresh and
   const retry = zh.researchAttempt.replace('{number}', '2').replace('{state}', zh.done)
   click(trail(), retry)
   expect(trail().textContent).toContain('progress · 99')
-  click(trail(), zh.compareWith.replace('{name}', 'Run study · ' + failure))
+  click(trail(), zh.comparePreview)
   expect(draft).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({
     attempt: 'retry', compare: expect.objectContaining({ attempt: 'first' }),
     quote: '[train_plan compare@1 run first]\n[train_plan compare@1 run retry]',
@@ -1098,7 +1360,8 @@ it('selects a prior input in the graph and prepares an unsent comparison on dema
   const older = container.querySelector<HTMLElement>('[data-id="compare@1"]')!
   act(() => { older.click() })
   expect(draft).not.toHaveBeenCalled()
-  click(container, '与「Clean samples」对比')
+  expect(container.textContent).toContain('Clean samples')
+  click(container, zh.comparePreview)
   expect(draft).toHaveBeenCalledWith(expect.stringContaining('Samples'), expect.objectContaining({
     quote: '[train_plan compare@2]\n[train_plan compare@1]', target: { ownerId: sessionId, itemId: reportItem, version: 1 },
     compare: expect.objectContaining({ target: { ownerId: sessionId, itemId: reportItem, version: 2 } }),

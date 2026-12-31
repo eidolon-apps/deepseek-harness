@@ -1,4 +1,4 @@
-/** Review a scenario or method in a draft or a versioned local proposal. */
+/** Browse optional questions or review explicit choices for a draft or a versioned proposal. */
 import { useEffect, useId, useMemo, useState } from 'react'
 import { Button, Checkbox, Modal } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
@@ -7,6 +7,7 @@ import { explorationChanges, explorationSchema, type Exploration } from '../shar
 import { choiceId, explorationCatalog, relatedChoices, type ExplorationAxis } from '../shared/exploration-catalog.ts'
 import type { ExplorationResult } from '../shared/board.ts'
 import { fields, preferencePrompt } from './ProposalReference.ts'
+import { useExamples, type AppliedExample, type ExampleTopic } from './ExplorationExamples.tsx'
 import { ProposalReview, Requirements, type ProposalOptions } from './ProposalReview.tsx'
 import type { NS } from './locales.ts'
 import css from './Exploration.module.css'
@@ -17,6 +18,28 @@ type Lock = NonNullable<Exploration['locked']>[number]
 type Field = Exclude<keyof Exploration, 'locked'>
 const axes = ['scenario', 'method'] as const
 const stages = explorationSchema.shape.stage.unwrap().options
+
+function examplePreferences(t: Copy['t'], previous: Exploration, choices: Exploration) {
+  const changed = explorationChanges(previous, choices)
+  const selected = fields.some(key => choices[key])
+  if (!changed.length && !selected) return
+  const additions = { ...choices }
+  for (const key of fields) {
+    if (!changed.includes(key)) delete additions[key]
+  }
+  const lines: string[] = []
+  for (const key of previous.locked ?? []) {
+    if (choices.locked?.includes(key)) continue
+    if (choices[key] === previous[key]) delete additions[key]
+    lines.push(t('exploreUnlock', { field: t(key) }))
+  }
+  for (const key of changed) {
+    if (!choices[key]) lines.push(t('exploreUnset', { field: t(key) }))
+  }
+  if (fields.some(key => additions[key])) lines.push(preferencePrompt(t, additions))
+  const addition = lines.join('\n')
+  return { current: selected ? preferencePrompt(t, choices) : addition, addition }
+}
 
 function options(t: Copy['t'], axis: ExplorationAxis, other: string | undefined) {
   const related = relatedChoices(axis, axis === 'scenario' ? { method: other } : { scenario: other })
@@ -33,19 +56,27 @@ function options(t: Copy['t'], axis: ExplorationAxis, other: string | undefined)
  * @param props - initial direction and local draft commands supplied by the hero or the sidebar.
  * @returns a DSH modal with independently editable preferences and an explicit draft action.
  */
-export function ExplorationDialog({ t, initial, previous, close, append, editor, source, base, latest, fork }: Copy & ProposalOptions & {
+export function ExplorationDialog({ t, initial, initialTopic, applied, previous, close, append, editor, source, base, latest, fork }: Copy & ProposalOptions & {
   initial: ExplorationAxis
+  initialTopic?: ExampleTopic | undefined
+  applied?: AppliedExample | undefined
   previous: Exploration
   close(): void
-  append?(choices: Exploration, text: string): void
+  append?(choices: Exploration, text: string, applied?: AppliedExample): void
 }) {
   const [axis, switchAxis] = useState(initial)
+  const [examples, browse] = useState(() => !!append && (!!initialTopic || !!applied || !fields.some(key => previous[key])))
   const [filters, search] = useState({ scenario: '', method: '' })
-  const [choices, edit] = useState(() => {
+  const [include, onInclude] = useState<string>()
+  const [choices, setChoices] = useState(() => {
     const update = explorationCatalog.updates.find(option => option.id === previous.updates)
     if (!update) return previous
     return { ...previous, updates: t(update.id) }
   })
+  const edit = (next: Exploration) => {
+    onInclude(undefined)
+    setChoices(next)
+  }
   const updates = useId()
   const otherKey = axis === 'scenario' ? 'method' : 'scenario'
   const other = choices[otherKey]
@@ -65,18 +96,24 @@ export function ExplorationDialog({ t, initial, previous, close, append, editor,
     return t('exploreCustomHint')
   }
   const checked = useMemo(() => explorationSchema.safeParse(choices), [choices])
+  const empty = !choices.locked?.length && !fields.some(key => choices[key] !== undefined)
+  const preferences = checked.success || empty ? examplePreferences(t, previous, checked.data ?? {}) : undefined
+  const example = useExamples({
+    t, active: examples && !!append, initialTopic, applied, valid: checked.success || empty, preferences, include, onInclude,
+  })
+  const question = example?.text
   const [attempt, retry] = useState(0)
   const [reviewing, review] = useState(false)
   const [response, setResponse] = useState<{ forChoices: typeof choices; result: ExplorationResult }>()
   const result = response?.forChoices === choices ? response.result : undefined
   useEffect(() => {
-    if (!editor || !checked.success) return
+    if (examples || !editor || !checked.success) return
     const request = new AbortController()
     void editor.preview({ choices: checked.data, ...source ? { source } : {} }, request.signal).then(value => {
       if (!request.signal.aborted) setResponse({ forChoices: choices, result: value })
     })
     return () => { request.abort() }
-  }, [editor, checked, choices, source, attempt])
+  }, [examples, editor, checked, choices, source, attempt])
   const changed = checked.success && (!base || fork || explorationChanges(base.choices, checked.data).length > 0)
   if (reviewing && editor && checked.success && result?.state === 'ready') {
     return <ProposalReview t={t} editor={editor} source={source} base={base} latest={latest} fork={fork}
@@ -94,24 +131,33 @@ export function ExplorationDialog({ t, initial, previous, close, append, editor,
     else next[key] = value
     edit(next)
   }
-  return <Modal open title={t('exploreTitle')} description={t(append ? 'exploreHint' : 'proposalScope')} closeLabel={t('cancel')}
+  const description = append ? 'exploreHint' : 'proposalScope'
+  return <Modal open title={t('exploreTitle')} description={t(examples ? 'exampleHint' : description)} closeLabel={t('cancel')}
     className={css.dialog!} contentClassName={css.content!} onClose={close}
     footer={<>
+      {example?.alreadyAdded && !question && <span className={tab.label} role="status">{t('exploreQuestionAdded')}</span>}
       <Button onClick={close}>{t('cancel')}</Button>
-      {append && <Button variant="outline" disabled={!checked.success} onClick={() => {
+      {append && question && <Button variant="primary" onClick={() => {
+        append(checked.data ?? {}, question, example?.applied)
+      }}>{t('exampleAppend')}</Button>}
+      {!examples && append && <Button variant="outline" disabled={!checked.success} onClick={() => {
         if (checked.success) append(checked.data, preferencePrompt(t, checked.data))
       }}>{t('addPreferences')}</Button>}
-      {editor && <Button variant="primary" disabled={!changed || result?.state !== 'ready'}
+      {!examples && editor && <Button variant="primary" disabled={!changed || result?.state !== 'ready'}
         onClick={() => { review(true) }}>{t(base && !fork ? 'proposalReview' : 'proposalSave')}</Button>}
     </>}>
-    <div className={css.columns}>
+    <div className={css.tabs}>
+      {append && <Button className={css.tab} aria-pressed={examples} data-modal-autofocus={examples || undefined}
+        onClick={() => { browse(true) }}>{t('exploreExamples')}</Button>}
+      {axes.map(key => <Button key={key} className={css.tab} aria-pressed={!examples && axis === key}
+        data-modal-autofocus={(!examples && key === initial) || undefined}
+        onClick={() => { browse(false); switchAxis(key) }}>
+        {t(key === 'scenario' ? 'exploreScenario' : 'exploreMethod')}
+      </Button>)}
+    </div>
+    {example?.content}
+    {!examples && <div className={css.columns}>
       <section className={css.catalog}>
-        <div className={css.tabs}>
-          {axes.map(key => <Button key={key} className={css.tab} aria-pressed={axis === key}
-            data-modal-autofocus={key === initial || undefined} onClick={() => { switchAxis(key) }}>
-            {t(key === 'scenario' ? 'exploreScenario' : 'exploreMethod')}
-          </Button>)}
-        </div>
         <div className={css.search}>
           <div className={tab.field}>
             <input type="search" aria-label={t('searchOrType')} value={query} autoComplete="off"
@@ -189,8 +235,8 @@ export function ExplorationDialog({ t, initial, previous, close, append, editor,
               <Button size="sm" onClick={() => { setResponse(undefined); retry(value => value + 1) }}>{t('retry')}</Button>
             </div>}
         </div>
-        {!checked.success && fields.some(key => choices[key]) && <div role="alert">{t('exploreInvalid')}</div>}
+        {!checked.success && !empty && <div role="alert">{t('exploreInvalid')}</div>}
       </section>
-    </div>
+    </div>}
   </Modal>
 }

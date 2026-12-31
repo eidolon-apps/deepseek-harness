@@ -135,7 +135,7 @@ Session A follows [A1–A10](roadmap/README.md#stages). Chat, proposals and resu
 
 First check whether the same session can hold an evaluation proposal without execution, a revision from an earlier input and a comparison across two independent results. A user can stop after any one of those outcomes.
 
-Review [Session A](roadmap/README.md#stages) independently from P3 in Session B.
+Building on [Session A checks](roadmap/session-a/README.md#acceptance), [Session G](roadmap/session-g/README.md) covers discovery, expressing intent and usability. [Session B](p3/README.md#work) owns P3 autonomous research.
 
 -----
 

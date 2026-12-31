@@ -1,5 +1,5 @@
 /** Read-only observations and verified incoming references share the board, never its write addresses. */
-import { useEffect, useRef, useState } from 'react'
+import { Fragment, useEffect, useRef, useState } from 'react'
 import { Button, FailureNotice } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { ArchiveEntry } from '../shared/archive.ts'
@@ -9,7 +9,7 @@ import type { EvidenceTarget } from './target.ts'
 import type { PrepareDraft } from './draft.ts'
 import type { NS } from './locales.ts'
 import { archiveLabel } from './ArtifactAction.tsx'
-import { AssetPreview, type AssetActions } from './Assets.tsx'
+import { AssetPreview, useAssetInsertion, type AssetActions } from './Assets.tsx'
 import { materialHint } from './guidance.ts'
 import { DraftReview } from './Playground.tsx'
 import css from './Canvas.module.css'
@@ -27,7 +27,7 @@ export function referenceGroups(entries: Board['references']) {
   })
 }
 
-type Props = Copy & AssetActions & Pick<CanvasActions, 'revealResult' | 'revealCitation'> & {
+type Props = Copy & AssetActions & Pick<CanvasActions, 'revealResult' | 'revealCitation' | 'refreshBoard'> & {
   board: Board
   groups: ReturnType<typeof referenceGroups>
   target: EvidenceTarget | undefined
@@ -50,10 +50,10 @@ function lines(t: Copy['t'], row: ArchiveEntry) {
 }
 
 /** @param props - this chat's observations. @returns navigable evidence without live run controls. */
-export function Evidence({ t, board, groups, target, prepareDraft, addAsset, sourceTitle, openSource, revealResult, revealCitation }: Props) {
+export function Evidence({ t, board, groups, target, prepareDraft, addAsset, sourceTitle, openSource, refreshBoard, revealResult, revealCitation }: Props) {
   const [draft, report] = useState<ReturnType<PrepareDraft>>()
   const [error, warn] = useState(false)
-  const [sourceFailed, failed] = useState(false)
+  const [sourceFailed, failed] = useState<typeof groups[number]['asset']>()
   const [opening, pending] = useState(false)
   const focus = useRef<HTMLElement>(null)
   const lifetime = useRef<AbortController>(undefined)
@@ -77,43 +77,66 @@ export function Evidence({ t, board, groups, target, prepareDraft, addAsset, sou
     const signal = lifetime.current?.signal
     if (!signal || !openSource || signal.aborted || opening) return
     pending(true)
-    failed(false)
-    try {
-      const opened = await openSource(asset, signal)
-      if (!signal.aborted) failed(!opened)
-    } catch (_unavailable) {
-      if (!signal.aborted) failed(true)
-    } finally {
-      if (!signal.aborted) pending(false)
+    failed(undefined)
+    const opened = await openSource(asset, signal).catch(() => false)
+    if (signal.aborted) return
+    pending(false)
+    if (!opened) {
+      failed(asset)
+      refreshBoard()
     }
   }
-  const message = groups[0]?.citations[0]?.messageSeq
-  const selectedKinds = groups.flatMap(row => row.asset && row.citations[0]?.messageSeq === message ? [row.asset.kind] : [])
+  const reference = target && 'assetId' in target ? target : undefined
+  const message = target ? reference?.messageSeq : groups[0]?.citations[0]?.messageSeq
+  const related = groups.filter(row => row.citations.some(citation => citation.messageSeq === message))
+  const missing = reference && !related.some(row => row.id === reference.assetId)
+  const incomplete = missing || related.some(row => !row.asset)
+  const ordered = reference ? [...related, ...groups.filter(row => !related.includes(row))] : groups
+  const action = useAssetInsertion(addAsset, target)
+  const quote = (asset: NonNullable<typeof groups[number]['asset']>, trial = false) => {
+    failed(undefined)
+    void action.insert(asset, trial, result => {
+      if (result !== 'reuseExpired') return report(result)
+      failed(asset)
+      refreshBoard()
+    })
+  }
+  const kinds = related.flatMap(row => row.asset ? [row.asset.kind] : [])
   const active = (selected: boolean) => ({ tabIndex: -1, ref: selected ? focus : null, 'data-selected': selected })
   return <section className={css.evidence}>
     {error && <FailureNotice message={t('canvasRevealError')} />}
-    {sourceFailed && <FailureNotice message={t('reuseExpired')} />}
+    {sourceFailed && groups.some(row => row.asset === sourceFailed) && <FailureNotice message={t('reuseExpired')} />}
     {groups.length > 0 && <>
       <h2 className={css.welcome}>{t('referencesTitle')}</h2>
-      {selectedKinds.length > 0 && <div className={css.context}>{t(materialHint(selectedKinds))}</div>}
+      {incomplete ? <div className={css.referenceNotice}>
+        <span role="status">{t('guideIncomplete')}</span>
+        <Button size="sm" variant="outline" onClick={() => { refreshBoard() }}>{t('refresh')}</Button>
+      </div>
+        : kinds.length > 0 && <div className={css.metadata}>
+          <strong>{t(reference ? 'guideSelectedMessage' : 'guideLatestMessage', { count: kinds.length })}</strong>
+          <div>{t(materialHint(kinds))}</div>
+        </div>}
       {groups.some(row => row.asset?.history) && <span className={css.metadata}>{t('reuseArchive')}</span>}
-      {groups.map(({ key, id, citations, asset }) => {
-        const selected = target && 'assetId' in target && target.assetId === id
-          ? citations.find(row => row.messageSeq === target.messageSeq) : undefined
+      {ordered.map(({ key, id, citations, asset }, index) => {
+        const selected = reference?.assetId === id ? citations.find(row => row.messageSeq === message) : undefined
         const source = asset && sourceTitle?.(asset)
-        return <article key={key} {...active(!!selected)}>
-          {asset ? <AssetPreview t={t} asset={asset} source={source} sent /> : <FailureNotice message={t('reuseExpired')} />}
-          <div className={css.inline}>
-            {asset && <Button size="sm" className={css.lead} variant="outline" onClick={() => { report(addAsset(asset)) }}>{t('quoteReport')}</Button>}
-            {citations.map((citation, index) =>
-              <Button key={citation.messageSeq} size="sm" variant={citation === selected ? 'outline' : 'ghost'}
-                onClick={() => { void reveal(signal => revealCitation(citation, signal)) }}>
-                {citations.length === 1 ? t('canvasReveal') : t('reuseReturn', { number: citations.length - index })}
-              </Button>)}
-            {asset?.canTry && asset.trial?.state !== 'unknown' && <Button size="sm" onClick={() => { report(addAsset(asset, true)) }}>{t('trialAttach')}</Button>}
-            {asset && source && openSource && <Button size="sm" disabled={opening} onClick={() => { void navigate(asset) }}>{t('reuseOrigin')}</Button>}
-          </div>
-        </article>
+        return <Fragment key={key}>
+          {reference && index === related.length && <h3 className={css.otherReferences}>{t('otherReferences')}</h3>}
+          <article {...active(!!selected)}>
+            {asset && reference && citations.some(row => row.messageSeq === message) && <span className={css.pinned}>{t('includedHere')}</span>}
+            {asset ? <AssetPreview t={t} asset={asset} source={source} sent /> : <span className={css.metadata}>{t('reuseUnavailable')}</span>}
+            <div className={css.inline}>
+              {asset && <Button size="sm" className={css.lead} variant="outline" disabled={action.adding} onClick={() => { quote(asset) }}>{t('quoteReport')}</Button>}
+              {citations.map((citation, position) =>
+                <Button key={citation.messageSeq} size="sm" variant={citation === selected ? 'outline' : 'ghost'}
+                  onClick={() => { void reveal(signal => revealCitation(citation, signal)) }}>
+                  {citations.length === 1 ? t('canvasReveal') : t('reuseReturn', { number: citations.length - position })}
+                </Button>)}
+              {asset?.canTry && asset.trial?.state !== 'unknown' && <Button size="sm" disabled={action.adding} onClick={() => { quote(asset, true) }}>{t('trialAttach')}</Button>}
+              {asset && source && openSource && <Button size="sm" disabled={opening} onClick={() => { void navigate(asset) }}>{t('reuseOrigin')}</Button>}
+            </div>
+          </article>
+        </Fragment>
       })}
     </>}
     {board.archive && <>

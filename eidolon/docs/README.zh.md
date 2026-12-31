@@ -135,7 +135,7 @@ Session A 按 [A1 至 A10](roadmap/README.zh.md#stages)验收。对话、保存�
 
 优先检查同一会话能否容纳未执行的评测建议、从旧输入发起的修订和汇合两个独立结果的对比。用户拿到其中任一项即可结束。
 
-按[路线图](roadmap/README.zh.md#stages)独立评审 Session A。P3 由 Session B 负责。
+在 [Session A 联验](roadmap/session-a/README.zh.md#acceptance)基础上，由 [Session G](roadmap/session-g/README.zh.md)负责探索、需求表达和体验验收。P3 自主研究由 [Session B](p3/README.zh.md#work)负责。
 
 -----
 

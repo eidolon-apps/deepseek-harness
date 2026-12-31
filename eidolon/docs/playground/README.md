@@ -78,7 +78,7 @@ Explicitly select a permitted source in the receiving chat. Recheck access befor
 <a id="entry"></a>
 ## Explore by scenario or training method
 
-Start from the conversation, a file, a model or an open question. Offer relevant actions based on available evidence. Leave room for unlisted methods.
+Start from a conversation, file, model or open question. Unlisted methods are welcome. **Ideas** on Home and **Explore examples and methods** in an empty Playground share the composer’s [guidance](guidance/README.md). In a new chat, open a question directly, change a condition and review its effect before adapting the wording. Selecting an example creates no research record.
 
 <a id="start"></a>
 ## From conversation to an editable plan

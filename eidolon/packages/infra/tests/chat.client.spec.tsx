@@ -58,10 +58,10 @@ function click(text: string, scope: ParentNode = host) {
   act(() => { action.click() })
 }
 
-it('offers a separate one-time trial only for an eligible model', () => {
+it('offers a separate one-time trial only for an eligible model', async () => {
   const model = { id: 'selected', title: '客服分流', kind: 'model', version: 2, run: 'run-2',
     created: '2026-12-28T00:00:00Z', canTry: true, content: '{"path":"v2"}' }
-  const addAsset = vi.fn(() => 'added' as const)
+  const addAsset = vi.fn(async () => 'added' as const)
   const close = vi.fn()
   const useResource = () => ({ failure: undefined, status: 'live' as const, value: { state: 'ready', assets: [model] } })
   const props = { sessionId, addAsset, close, useResource, t } as ComponentProps<typeof AssetPicker>
@@ -71,16 +71,16 @@ it('offers a separate one-time trial only for an eligible model', () => {
   expect(dialog.textContent).toContain(zh.trialEligible)
   act(() => { dialog.querySelector<HTMLInputElement>('input[type=radio]')!.click() })
   expect(addAsset).not.toHaveBeenCalled()
-  click(zh.trialAttach, dialog)
-  expect(addAsset).toHaveBeenCalledWith(model, true)
+  await act(async () => { click(zh.trialAttach, dialog) })
+  expect(addAsset).toHaveBeenCalledWith(model, expect.any(AbortSignal), true)
   expect(close).toHaveBeenCalledOnce()
 })
 
-it('previews only the selected asset and inserts it into the receiving draft on request', () => {
+it('previews only the selected asset and inserts it into the receiving draft on request', async () => {
   const asset = { id: 'version', title: '工单分类', kind: 'model', version: 2, run: 'run-1',
     created: '2026-04-10T00:00:00Z', content: '{"volume":"models","path":"v2"}' }
   const second = { ...asset, id: 'other', version: 3, run: 'run-2' }
-  const addAsset = vi.fn(() => 'added' as const)
+  const addAsset = vi.fn(async () => 'added' as const)
   const close = vi.fn()
   const useResource = () => ({ failure: undefined, status: 'live' as const, value: { state: 'ready', assets: [asset, second] } })
   const props = { sessionId, addAsset, sourceTitle: () => '客服复核', close, useResource, t } as ComponentProps<typeof AssetPicker>
@@ -92,16 +92,16 @@ it('previews only the selected asset and inserts it into the receiving draft on 
   expect(dialog.textContent).toContain(asset.content)
   expect(addAsset).not.toHaveBeenCalled()
   expect(dialog.textContent).toContain('客服复核')
-  click(zh.reuseMore, dialog)
+  await act(async () => { click(zh.reuseMore, dialog) })
   expect(close).not.toHaveBeenCalled()
   expect(addAsset).toHaveBeenCalledOnce()
   expect(dialog.textContent).not.toContain(asset.content)
   expect(dialog.textContent).toContain(zh.addedChoice)
   expect(choices[0]!.disabled).toBe(true)
   act(() => { choices[1]!.click() })
-  click(zh.reuseAdd, dialog)
-  expect(addAsset).toHaveBeenNthCalledWith(1, asset)
-  expect(addAsset).toHaveBeenNthCalledWith(2, second)
+  await act(async () => { click(zh.reuseAdd, dialog) })
+  expect(addAsset).toHaveBeenNthCalledWith(1, asset, expect.any(AbortSignal), false)
+  expect(addAsset).toHaveBeenNthCalledWith(2, second, expect.any(AbortSignal), false)
   expect(close).toHaveBeenCalledOnce()
 })
 
@@ -188,7 +188,7 @@ it('keeps distinct return addresses on one card and does not merge unavailable e
   const props = {
     t, groups, board: { state: 'ready', versions: [], layout: null },
     target: { assetId: id, messageSeq: citation(5).messageSeq },
-    addAsset: vi.fn(), revealResult: vi.fn(), revealCitation, prepareDraft: vi.fn(),
+    addAsset: vi.fn(), revealResult: vi.fn(), revealCitation, prepareDraft: vi.fn(), refreshBoard: vi.fn(),
   } as ComponentProps<typeof Evidence>
   act(() => { root.render(<Evidence {...props} />) })
   expect(scroll).toHaveBeenCalledOnce()
@@ -205,4 +205,48 @@ it('keeps distinct return addresses on one card and does not merge unavailable e
     items.find(item => item.textContent === t('reuseReturn', { number: 2 }))!.click()
   })
   expect(revealCitation).toHaveBeenCalledWith(citation(8), expect.any(AbortSignal))
+})
+
+it('follows the chosen message when a source is reused, revoked and restored', () => {
+  const id = 'a'.repeat(64) as ReusableAsset['id']
+  const otherId = 'b'.repeat(64) as ReusableAsset['id']
+  const asset: ReusableAsset = { id, title: 'Inputs', version: 1, kind: 'dataset', content: '{}', created: '2026-10-30' }
+  const model = { ...asset, id: otherId, kind: 'model' as const, title: 'Candidate' }
+  const older = { turnSeq: 4, messageSeq: 5, messageId: 'one' } as ArtifactCitation
+  const newer = { turnSeq: 9, messageSeq: 10, messageId: 'two' } as ArtifactCitation
+  const addAsset = vi.fn()
+  const prepareDraft = vi.fn()
+  const refreshBoard = vi.fn()
+  Object.defineProperty(Element.prototype, 'scrollIntoView', { value: vi.fn(), configurable: true })
+  onTestFinished(() => { Reflect.deleteProperty(Element.prototype, 'scrollIntoView') })
+  function view(messageSeq?: ArtifactCitation['messageSeq'], revoked = false) {
+    const groups = referenceGroups([
+      { id: otherId, citation: newer, ...!revoked && { asset: model } },
+      { id, asset, citation: newer }, { id, asset, citation: older },
+    ])
+    const props = {
+      t, groups, board: { state: 'ready', versions: [], layout: null }, addAsset, prepareDraft,
+      target: messageSeq ? { assetId: id, messageSeq } : undefined,
+      revealCitation: vi.fn(), revealResult: vi.fn(), refreshBoard,
+    } as ComponentProps<typeof Evidence>
+    act(() => { root.render(<Evidence {...props} />) })
+  }
+  view()
+  expect(host.textContent).toContain(zh.guidePair)
+  view(older.messageSeq)
+  expect(host.textContent).toContain(zh.guideData)
+  expect(host.textContent).not.toContain(zh.guidePair)
+  expect(host.querySelector('article')?.textContent).toContain(asset.title)
+  expect(host.querySelector('h3')?.textContent).toBe(zh.otherReferences)
+  view(newer.messageSeq, true)
+  expect(host.textContent).toContain(zh.guideIncomplete)
+  expect(host.textContent).not.toContain(zh.guideData)
+  expect(host.textContent).not.toContain(model.title)
+  click(zh.refresh, host)
+  expect(refreshBoard).toHaveBeenCalledOnce()
+  view(newer.messageSeq)
+  expect(host.textContent).toContain(zh.guidePair)
+  expect(host.textContent).not.toContain(zh.guideIncomplete)
+  expect(addAsset).not.toHaveBeenCalled()
+  expect(prepareDraft).not.toHaveBeenCalled()
 })

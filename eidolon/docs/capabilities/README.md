@@ -25,7 +25,7 @@ English | [中文](README.zh.md)
 
 [Monostate’s training page](https://monostate.ai/training) groups 13 examples of specialized models under language models, text, vision, tabular data and semantic matching. It marks five more as coming soon. See the [training page review](../references/monostate/training/README.md) for individual examples. These groups help people find familiar terms. For a request like “reduce disputes over returns,” choosing a single data type up front hides other approaches.
 
-Describe the goal in the [main composer](../playground/README.md#entry) or add data, models or evaluations from another chat. For guidance, select **Choose a task or method**. Leave either scenario or method open or combine them.
+Describe the goal in the [main composer](../playground/README.md#entry) or add data, models or evaluations from another chat. Choose **Ideas** on Home to find [contrasting examples](../playground/guidance/README.md#contrast) by problem, material or method. Leave either scenario or method open or combine them.
 
 | Entry | What appears first | What to decide next |
 | --- | --- | --- |
@@ -34,7 +34,7 @@ Describe the goal in the [main composer](../playground/README.md#entry) or add d
 | Explore by training method | Search [method families](#methods) and aliases. Show the intended change, learning signal, minimal example and constraints. Offer baselines that need no training separately | Start with DPO and find tasks with ranked answers to the same input. Keep just the method until data clarifies the goal. Lock LoRA independently as an update strategy |
 | Continue from an artifact | Preview origin, permitted use and version. Choose “Rethink this plan” on a version or discuss which errors to reduce from an evaluation | Decide whether the candidate is a baseline or a starting checkpoint. Reuse allowed inputs, preserve old results and redefine outputs and acceptance for a different scenario |
 
-**How the paths converge.** Given the same materials, goal, locks and site, choosing method or scenario first must produce the same missing requirements and feasibility judgment. Order only changes what gets explained first. Both entries share a search state and keep selections on switching. Clearing a filter affects the list alone. Removing a constraint takes explicit action. Preserve conflicting locks and explain why they conflict.
+**Keeping choices.** Switching views within one explorer preserves choices and each direction has its own search. Clearing a filter changes the list only. Reuse applied preferences under the [explorer rules](../architecture/exploration/README.md#sources). With the same materials, goals, locks and site evidence, choosing method or scenario first should yield the same missing requirements.
 
 **How candidates appear.** Search terms and aliases rank results. Explicit constraints apply together. Prioritize inexpensive baselines that can be verified with existing material and explain their relevance. Show each candidate once. Keep blocked choices available for inspection, revision or later completion. When no options match, keep the input and offer a [custom task or code](#extension). Identify connection and access failures separately from empty results.
 

@@ -36,8 +36,8 @@ it.each([zh, en])('withdraws the run preview and offers only input review for $r
   let pending = false
   const listeners = new Set<() => void>()
   const prepareDraft = Object.assign(vi.fn<PrepareDraft>(prompt => ({ prompt, confirm })), {
-    approval: {
-      getSnapshot: () => pending,
+    interaction: {
+      getSnapshot: () => pending ? 'approval' : undefined,
       subscribe(listener: () => void) {
         listeners.add(listener)
         return () => { listeners.delete(listener) }

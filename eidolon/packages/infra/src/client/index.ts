@@ -11,12 +11,13 @@ import { IconThinkOutlineRegular, IconLayersOutlineRegular, isMobileDevice } fro
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
 import trainingRemote from '@eidolon-apps/dsh-infra/remote'
-import { assetActions, assetProvider, assetSource } from './Assets.tsx'
+import { assetActions, assetProvider, assetSource, materialReader } from './Assets.tsx'
 import { errorSource } from './ErrorReference.ts'
 import { ErrorPages, feedbackFor } from './feedback.ts'
 import { draftFor } from './draft.ts'
 import { ExplorationDrafts } from './exploration-draft.ts'
 import { currentBinding } from './binding.ts'
+import { GuidanceDock, type GuidanceActions } from './GuidanceDock.tsx'
 import {
   HomeFrame, HomeOptions, ComposerOverlay, PlaygroundButton,
   type ComposerCommand, type ExploreActions, type OverlayActions, type PlaygroundNavigation,
@@ -138,7 +139,7 @@ function register(ctx: Context, connection: ConnectionHandle): void {
     name: 'sidebar.right.pane.tab', key: ID, locale: NS,
     inject: (sessionId): TrainingInjected => ({
       chooseAsset: () => { chooseAsset(sessionId) },
-      ...assetActions(ctx, sessionId),
+      ...assetActions(ctx, sessionId, connection.generation),
       refreshTraining: () => { directory.refresh(sessionId) },
       ...canvasFor(ctx, sessionId, board),
       refresh: address => { source.refresh(address) },
@@ -156,7 +157,7 @@ function register(ctx: Context, connection: ConnectionHandle): void {
     const evidence = (sessionId: SessionId) => (target: EvidenceTarget) => {
       if (currentBinding(scope, sessionId)) sidebar.openTab(KIND, { params: { sessionId, evidence: target } })
     }
-    scope.effect(() => scope.inputTriggers.registerSource(assetSource(scope, connection.generation)), 'eidolon: asset references')
+    scope.effect(() => scope.inputTriggers.registerSource(assetSource(scope, connection.generation, board.board)), 'eidolon: asset references')
     scope.effect(() => scope.inputTriggers.registerSource(errorSource(scope, connection.generation)), 'eidolon: self-test reference serializer')
     scope.effect(() => scope.inputTriggers.registerSource(researchSource(scope, connection.generation, directory)), 'eidolon: research reference serializer')
     scope.effect(() => scope.inputTriggers.registerSource(proposalSource(scope, connection.generation)), 'eidolon: proposal reference serializer')
@@ -222,10 +223,21 @@ function register(ctx: Context, connection: ConnectionHandle): void {
       name: 'conversation.session.header.utilities', id: ID, locale: NS,
       inject: (sessionId): Pick<PlaygroundNavigation, 'openPlayground'> => ({ openPlayground: () => { open(sessionId) } }),
     }, PlaygroundButton)), 'eidolon: reopen Playground')
+    scope.effect(() => scope.slots.inject('conversation.input.dock', () => scope.slots.register({
+      name: 'conversation.input.dock', id: ID, locale: NS,
+      inject: (sessionId): GuidanceActions => ({
+        hooks: { mounted: sidebar.mounted, pending: scope.uiSession.pendingInteractions },
+        readMaterial: materialReader(scope, sessionId, connection.generation),
+        prepareDraft: draftFor(scope, sessionId, connection.generation),
+        openExample: topic => {
+          if (currentBinding(scope, sessionId)) command.set({ sessionId, action: 'explore', topic })
+        },
+      }),
+    }, GuidanceDock)), 'eidolon: optional questions in the main composer')
     scope.effect(() => scope.slots.inject('conversation.input.overlay', () => scope.slots.register({
       name: 'conversation.input.overlay', id: ID, locale: NS,
       inject: (sessionId): OverlayActions => ({
-        ...inputs(sessionId), ...assetActions(scope, sessionId),
+        ...inputs(sessionId), ...assetActions(scope, sessionId, connection.generation),
         hooks: { trainingCommand: command },
         dismiss: request => { if (request === command.getSnapshot()) command.set(undefined) },
         revealFirstResult: () => {

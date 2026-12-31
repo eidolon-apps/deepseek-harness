@@ -24,7 +24,7 @@ export function currentBinding(ctx: Context, sessionId: SessionId) {
  * A late authorization reply must still belong to this editor, draft and Host.
  * @param ctx - registered client scope.
  * @param connection - DSH connection generations.
- * @param signal - the native submission attempt.
+ * @param signal - the local edit or native submission attempt.
  * @returns the visible draft and a guard for every asynchronous read.
  */
 export function draftSubmission(ctx: Context, connection: ConnectionGenerationState, signal: AbortSignal) {
@@ -38,8 +38,9 @@ export function draftSubmission(ctx: Context, connection: ConnectionGenerationSt
   const before = editor.state.getSnapshot()
   const current = () => !signal.aborted && generation.id === connection.getSnapshot()?.id
     && currentBinding(ctx, sessionId) === binding && binding.ctx.get('conversation')?.input === input
-    && editor.state.getSnapshot().draftRev === before.draftRev
-  return { sessionId, before, current }
+    && input.for(binding.ctx) === editor && editor.state.getSnapshot().draftRev === before.draftRev
+    && editor.state.getSnapshot().attachmentIds === before.attachmentIds
+  return { sessionId, binding, input, editor, before, current }
 }
 
 /**

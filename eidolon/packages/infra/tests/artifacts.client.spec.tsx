@@ -3,6 +3,7 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
+import type { ConnectionGeneration } from '@deepseek-ai/dsh-client-connection/client'
 import type { ConversationViewDefinition, ConversationViewNode, UserTextFacts } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type { SessionEvent, SessionId } from '@deepseek-ai/dsh-session/types'
 import { act, type ComponentProps } from 'react'
@@ -13,7 +14,7 @@ import { REVISION_NODE, revisionAction } from '../src/client/ProposalSuggestion.
 import { REVISION_TOOL } from '../src/shared/revision.ts'
 import { APPROVAL_NODE, ApprovalResult, approvalAction, ArtifactAction, artifactAction } from '../src/client/ArtifactAction.tsx'
 import { assetActions } from '../src/client/Assets.tsx'
-import type { ReusableAsset } from '../src/shared/assets.ts'
+import { assetBody, type ReusableAsset } from '../src/shared/assets.ts'
 import { approvalAudit, trainingTurn } from '../src/client/training-turn.ts'
 import { openArtifact } from '../src/client/canvas.ts'
 import { RESULT_NODE, returnToMessage } from '../src/client/artifact-navigation.ts'
@@ -604,6 +605,34 @@ it('preserves ordinary user text and recognizes only complete history hints and 
   expect(referenceRule.match(raw, 5 + ref.length, facts)).toBeUndefined()
 })
 
+it('disables a revoked material in chat without displaying its serialized body or opening it on recovery', () => {
+  const { host, root, t } = mount()
+  const id = 'a'.repeat(64) as ReusableAsset['id']
+  const asset: ReusableAsset = { id, version: 3, created: '2026-10-30', title: 'Reviews', kind: 'dataset', content: '{"file":"private"}' }
+  const citation = { messageSeq: 3, turnSeq: 2, messageId: 'material' } as ArtifactCitation
+  const raw = zh.reuseEvidence + '\n[eidolon-asset:' + id + ']\n' + assetBody(asset)
+  const facts: Partial<UserTextFacts> & { chatMessage: ArtifactCitation } = { chatMessage: citation }
+  const node = referenceRule.match(raw, 0, {
+    read<K extends keyof UserTextFacts>(key: K) { return facts[key] as UserTextFacts[K] | undefined },
+  })
+  const openEvidence = vi.fn()
+  function render(visible: boolean) {
+    const references = [{ id, citation, ...visible && { asset } }]
+    const useResource = () => ({ status: 'live', value: { state: 'ready', references } })
+    const props = { t, node, raw, sessionId: 'main' as SessionId, useResource, interactive: true, openEvidence } as ComponentProps<typeof SentArtifact>
+    act(() => { root.render(<SentArtifact {...props} />) })
+    expect(host.textContent).not.toContain('private')
+  }
+  render(true)
+  expect(host.querySelector('button')?.textContent).toContain(asset.title)
+  render(false)
+  expect(host.querySelector('button')).toBeNull()
+  expect(host.textContent).not.toContain(asset.title)
+  render(true)
+  expect(host.querySelector('button')?.textContent).toContain(asset.title)
+  expect(openEvidence).not.toHaveBeenCalled()
+})
+
 it('opens the original conversation only after rechecking the version and both Sessions', async () => {
   const ctx = new Context()
   const sessionId = 'main' as SessionId
@@ -623,7 +652,8 @@ it('opens the original conversation only after rechecking the version and both S
     list: createSnapshotStore({ byId: { [sourceSessionId]: { displayTitle: 'Source' } } }),
     binding: () => binding, retainInfo: () => createSnapshotStore({ retainedBy: { mainView: 1 } }),
   })
-  const actions = assetActions(ctx, sessionId)
+  const generation = createSnapshotStore<ConnectionGeneration | undefined>({ id: 1, host: { home: '/home' } })
+  const actions = assetActions(ctx, sessionId, generation)
   const signal = new AbortController().signal
   expect(actions.sourceTitle?.(asset)).toBe('Source')
   expect(await actions.openSource!(asset, signal)).toBe(true)
