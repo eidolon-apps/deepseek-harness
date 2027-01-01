@@ -199,6 +199,22 @@ it('keeps the goal and the measure when a result is recorded, also when only a f
   expect(record().work.latest.has('again')).toBe(false)
 })
 
+it('asks about a percentage that arrives as a share of one, also when it seems to keep a limit', async () => {
+  const { tried } = await host()
+  const objective = { metric: 'right', direction: 'max', unit: '%', target: 95, guards: [{ metric: 'missed', unit: '%', max: 5 }, { metric: 'wait', max: 5 }] }
+  const cautionOf = async (id: string, metrics: object) => {
+    await tried({ action: 'record', objective, results: [{ id, source: 'user', title: id, metrics }] })
+    return (await tried({ action: 'read', id })).standing.caution as string | undefined
+  }
+  expect(await cautionOf('shares', { right: 0.94, missed: 0.09, wait: 0.5 })).toContain('right, missed should be in %')
+  expect(await cautionOf('percent', { right: 94, missed: 9, wait: 0.5 })).toBeUndefined()
+  // Nothing missed is nothing in either form.
+  expect(await cautionOf('none', { right: 94, missed: 0, wait: 0.5 })).toBeUndefined()
+  await tried({ action: 'save', objective: { ...objective, metric: 'sold_out', direction: 'min', target: 0.5, guards: [] } })
+  await tried({ action: 'record', results: [{ id: 'small', source: 'user', title: 'small', metrics: { sold_out: 0.16 } }] })
+  expect((await tried({ action: 'read', id: 'small' })).standing).not.toHaveProperty('caution')
+})
+
 it('blames a trial from before the measure changed only for limits it reported', async () => {
   const { tried } = await host()
   await tried({ action: 'record', objective: { metric: 'gain', direction: 'max' }, results: [

@@ -110,7 +110,7 @@ export function trialParameters(limits: TrialLimits) {
         metric: { type: 'string', required: true, description: 'Its name in metrics.json or in the recorded metrics. Leave out the part of the data, so "error" and not "error_val", because a final test reports under the same name. Use a new name when the kind of test question or the rule for a right answer changes, not for more examples of the same kind.' },
         direction: { type: 'string', required: true, enum: ['max', 'min'] },
         label: { type: 'string', description: 'Plain words that the user sees instead of the metric name.' },
-        unit: { type: 'string', description: 'For example "%" or "ms".' },
+        unit: { type: 'string', description: 'For example "%" or "ms". The program reports the metric in this unit, so 94.2 for "%" and not 0.942.' },
         baseline: { type: 'number', description: 'Measured value of the current solution under the same conditions.' },
         target: { type: 'number', description: 'Value at which the work is done.' },
         guards: {
@@ -118,7 +118,7 @@ export function trialParameters(limits: TrialLimits) {
           items: { type: 'object', additionalProperties: false, properties: {
             metric: { type: 'string', required: true, description: 'Its name in metrics.json or in the recorded metrics.' },
             label: { type: 'string', description: 'Plain words for the quantity alone, such as "Answer time", that the user sees instead of the metric name. Playground adds the limit.' },
-            unit: { type: 'string' }, min: { type: 'number' }, max: { type: 'number' },
+            unit: { type: 'string', description: 'As for the metric.' }, min: { type: 'number' }, max: { type: 'number' },
           } },
         },
       },

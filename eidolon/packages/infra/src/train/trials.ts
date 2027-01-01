@@ -219,6 +219,14 @@ export function trialsOf(history: TrialHistory, observed?: RunObserver): Trial[]
 
 const change = (value: number, from: number) => Number((value - from).toPrecision(6))
 
+/** @returns metrics in % that came as a share of one although their limits are above one. A value below 1 % looks the same, so this is a question and never a correction. */
+function sharesOf({ guards = [], ...main }: TrialObjective, { metrics }: Trial): string[] {
+  return [{ ...main, bounds: [main.baseline, main.target] }, ...guards.map(row => ({ ...row, bounds: [row.min, row.max] }))].filter(({ metric, unit, bounds }) => {
+    const value = metrics.find(row => row.name === metric)?.value
+    return unit === '%' && value !== undefined && value > 0 && value <= 1 && bounds.some(bound => bound !== undefined && bound > 1)
+  }).map(row => row.metric)
+}
+
 /**
  * Compare one trial with the current solution and with the best of the others.
  * @param objective - the measure to rank by.
@@ -233,6 +241,7 @@ export function standing(objective: TrialObjective | undefined, trials: readonly
   const { metric, direction, baseline, target, guards } = objective
   const against = (from: number) => ({ value: from, change: change(value, from), better: better(objective, value, from) })
   const rival = leader(objective, trials.filter(row => row !== trial))
+  const shares = sharesOf(objective, judged)
   return {
     metric, direction, value, ...judged !== trial && { measuredBy: judged.id }, ...trial.origin !== 'infra' && { origin: trial.origin },
     ...baseline !== undefined && { vsBaseline: against(baseline) },
@@ -245,6 +254,7 @@ export function standing(objective: TrialObjective | undefined, trials: readonly
       const actual = judged.metrics.find(row => row.name === name)?.value
       return { metric: name, ...actual === undefined ? { missing: true as const } : { value: actual }, ...min !== undefined && { min }, ...max !== undefined && { max } }
     }) },
+    ...shares.length && { caution: `${shares.join(', ')} should be in %, but the value is not above 1. If 0.94 means 94 %, the target, the limits and what the user sees are wrong. Let the program report 94 and start this trial again before the next one.` },
     ...target !== undefined && { target: { value: target, reached: !judged.breaches && (value === target || better(objective, value, target)) } },
   }
 }
