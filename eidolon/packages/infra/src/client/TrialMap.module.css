@@ -1,0 +1,111 @@
+.diagram {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--dsw-alias-bg-layer-1);
+}
+
+.key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin: 0;
+  padding: 8px 16px;
+  border-block-start: 0.5px solid var(--dsw-alias-border-l3);
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+  line-height: 18px;
+  list-style: none;
+}
+
+.key li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* The weight of a line tells a changed trial from one that only reads results. */
+.from :global(.react-flow__edge-path),
+.uses :global(.react-flow__edge-path) {
+  fill: none;
+  stroke: var(--dsw-alias-label-tertiary);
+  stroke-width: 2;
+}
+
+.uses :global(.react-flow__edge-path) {
+  stroke-width: 1.25;
+  stroke-dasharray: 4 4;
+}
+
+.card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: center;
+  gap: 2px;
+  height: 100%;
+  font-size: 14px;
+  line-height: 20px;
+  text-align: start;
+}
+
+.card strong {
+  display: -webkit-box;
+  overflow: hidden;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.card span {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow: hidden;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+  line-height: 18px;
+  white-space: nowrap;
+}
+
+/* Lines are read-only, so their attachment points stay invisible. */
+.diagram :global(.react-flow__handle) {
+  opacity: 0;
+}
+
+.diagram :global(.react-flow__controls) {
+  margin: 8px;
+}
+
+.diagram :global(.react-flow) {
+  flex: 1 1 auto;
+  min-height: 0;
+  --xy-node-background-color: var(--dsw-alias-bg-layer-1);
+  --xy-node-color: var(--dsw-alias-label-primary);
+  --xy-node-border: 1px solid var(--dsw-alias-border-l3);
+  --xy-node-border-radius: 12px;
+  --xy-edge-stroke: var(--dsw-alias-label-tertiary);
+  --xy-controls-button-color: var(--dsw-alias-label-primary);
+  --xy-controls-button-border-color: var(--dsw-alias-border-l2);
+  --xy-controls-button-background-color: var(--dsw-alias-bg-layer-1);
+  --xy-controls-button-background-color-hover: var(--dsw-alias-interactive-bg-hover);
+}
+
+.diagram :global(.react-flow__node) {
+  box-sizing: border-box;
+  cursor: pointer;
+}
+
+.diagram :global(.react-flow__node):focus-visible {
+  outline: 2px solid var(--dsw-alias-state-business-primary);
+  outline-offset: 2px;
+}
+
+.diagram :global(.react-flow__attribution) {
+  background: var(--dsw-alias-bg-layer-1);
+}
+
+.diagram :global(.react-flow__attribution a) {
+  color: var(--dsw-alias-label-secondary);
+}

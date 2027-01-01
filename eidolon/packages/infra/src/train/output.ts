@@ -1,46 +1,34 @@
-/** Shared model text and presentation-only workspace navigation for record tools. */
+/** Results of the tools: compact text for the model, and a link to the Playground for the page alone. */
 
 import type { ToolExecution } from '@deepseek-ai/dsh-tools'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
-import { destinations } from '../shared/artifacts.ts'
-import type { EidolonTrainingTarget } from '../shared/training.ts'
-import type { TrainingRecord } from './record.ts'
+import { LINK, type PlaygroundLink } from '../shared/links.ts'
 
-const text = (value: unknown) => [{ type: 'text' as const, text: JSON.stringify(value) }]
 /** A tool's result as the plain JSON that the registry records. */
 export const json = (value: object): Promise<JsonValue> => Promise.resolve(JSON.parse(JSON.stringify(value)) as JsonValue)
-const output = { schema: { type: 'json' }, render: (_args: unknown, value: unknown) => text(value) } as const
 
-/** Keep navigation out of the model-facing text and the values returned to nested tool callers. */
-export function located(exec: ToolExecution, record: TrainingRecord, version: number, value: object, runId?: string): Promise<JsonValue> {
-  return navigate(exec, record, { ownerId: record.sessionId, version, ...runId === undefined ? {} : { runId } }, value)
+/**
+ * @param exec - calling tool execution. A call from inside another tool gets no link, because its result has no row of its own.
+ * @param link - what the Playground opens.
+ * @param value - result for the model.
+ * @returns the result with the link beside it.
+ */
+export function linked(exec: ToolExecution, link: PlaygroundLink, value: object): Promise<JsonValue> {
+  return json(exec.callId === exec.rootCallId ? { ...value, [LINK]: link } : value)
 }
 
-/** Attach the exact workspace location only to the outer call's presentation. */
-export function navigate(exec: ToolExecution, record: TrainingRecord, eidolonTraining: EidolonTrainingTarget, value: object): Promise<JsonValue> {
-  if (exec.callId !== exec.rootCallId) return json(value)
-  const { commitId } = record
-  if (!commitId) return json(value)
-  const scored = exec.name === 'train_status' && !!eidolonTraining.runId && !!record.run(eidolonTraining.runId).end?.result
-  const kinds = destinations(exec.name, eidolonTraining, scored)
-  if (!kinds.length) return json(value)
-  return json({ ...value, eidolonTraining, eidolonArtifacts: { format: 1, commitId, kinds } })
+function parts(value: JsonValue): { body: JsonValue; link?: JsonValue } {
+  if (typeof value !== 'object' || value === null || Array.isArray(value) || !Object.hasOwn(value, LINK)) return { body: value }
+  const { [LINK]: link, ...body } = value
+  return { body, ...link !== undefined && { link } }
 }
 
-function hasTarget(value: JsonValue): value is { [key: string]: JsonValue; eidolonTraining: JsonValue } {
-  return typeof value === 'object' && value !== null && !Array.isArray(value) && Object.hasOwn(value, 'eidolonTraining')
-}
-
-export const locatedOutput = {
-  schema: output.schema,
-  render: (_args: unknown, value: JsonValue) => {
-    if (!hasTarget(value)) return text(value)
-    const { eidolonTraining: _navigation, eidolonArtifacts: _positions, ...body } = value
-    return text(body)
-  },
+/** Output of every tool here. The link never reaches the model. */
+export const linkedOutput = {
+  schema: { type: 'json' },
+  render: (_args: unknown, value: JsonValue) => [{ type: 'text' as const, text: JSON.stringify(parts(value).body) }],
   presentationMeta: (_args: unknown, value: JsonValue) => {
-    if (!hasTarget(value)) return null
-    const { eidolonTraining, eidolonArtifacts } = value
-    return eidolonArtifacts === undefined ? null : { eidolonTraining, eidolonArtifacts }
+    const { link } = parts(value)
+    return link === undefined ? null : { [LINK]: link }
   },
 } as const

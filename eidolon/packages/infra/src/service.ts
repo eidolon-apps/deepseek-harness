@@ -62,7 +62,7 @@ export class EidolonInfra {
     const release = this.connection.begin()
     try {
       const handle = this.subprocess.spawn({
-        env: { DSH_EIDOLON_SITE: this.connection.site.url, DSH_EIDOLON_LOGIN: options.loginKey,
+        env: { DSH_EIDOLON_SITE: this.connection.site.url, DSH_EIDOLON_COMMANDS: 'python', DSH_EIDOLON_LOGIN: options.loginKey,
           DSH_EIDOLON_GRANT: permission?.binding },
         argv: [this.cli.executable, 'python', ...argv], cwd: homedir(),
         stdio: { stdin: options.stdin === undefined ? 'ignore' : { data: options.stdin }, stdout: 'pipe', stderr: { maxBytes: STDERR_BYTES } },

@@ -1,127 +1,253 @@
-.home,
-.frame {
-  display: contents;
-}
-
-.home {
-  --dsh-hero-selected-workspace-display: none;
-}
-
-.shortcuts {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-wrap: wrap;
-  gap: 4px;
-  min-width: 0;
-}
-
 button.launcher {
   width: 28px;
   padding: 0;
   flex: none;
 }
 
-.examples {
-  container-type: inline-size;
-  margin-inline: var(--dsh-composer-side-clearance, 12px);
-}
-
-.starters {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px;
-  padding-block: 4px 8px;
-}
-
-button.starter {
+.starter {
   --accent: var(--dsw-alias-state-business-primary);
+  container-type: inline-size;
   display: grid;
-  grid-template:
-    "subject chevron" auto
-    "problem problem" 1fr
-    "blurb blurb" auto / minmax(0, 1fr) auto;
+  gap: 20px;
+}
+
+.group {
+  display: grid;
+  gap: 8px;
+}
+
+.heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 8px;
+  color: var(--dsw-alias-label-primary);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 22px;
+}
+
+.heading small {
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 18px;
+}
+
+.problems {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.methods {
+  display: grid;
   gap: 4px;
+}
+
+/* One material for both groups. States change only ink, fill and ring, so nothing moves. */
+button.problem,
+button.method {
   height: auto;
-  padding: 12px 14px;
-  border-radius: var(--dsw-radius-lg);
-  background: color-mix(in srgb, var(--accent) 5%, var(--dsw-alias-bg-layer-1));
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 12%, var(--dsw-alias-border-l1));
+  background: var(--dsw-alias-bg-layer-1);
+  box-shadow: inset 0 0 0 1px var(--dsw-alias-border-l2);
+  font-size: 13px;
+  line-height: 20px;
   text-align: start;
   white-space: normal;
   overflow-wrap: anywhere;
 }
 
-.starter[data-topic='Routing'] {
-  --accent: color-mix(in srgb, var(--dsw-alias-state-success-primary) 72%, var(--dsw-alias-state-business-primary));
+button.problem {
+  display: grid;
+  grid-template: 'icon mark' 18px 'name name' auto 'pain pain' auto / auto 1fr;
+  align-content: start;
+  row-gap: 2px;
+  padding: 10px 12px;
+  border-radius: var(--dsw-radius-lg);
 }
 
-.starter[data-topic='Preference'] {
-  --accent: var(--dsw-alias-state-done-primary);
+.problem > svg {
+  grid-area: icon;
+  color: var(--accent);
 }
 
-.subject,
-.chevron {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  color: color-mix(in srgb, var(--accent) 65%, var(--dsw-alias-label-primary));
+.name {
+  grid-area: name;
+  font-weight: 500;
 }
 
-.subject {
-  grid-area: subject;
+.pain {
+  grid-area: pain;
+  color: var(--dsw-alias-label-secondary);
   font-size: 12px;
   line-height: 18px;
+  text-wrap: pretty;
+}
+
+button.method {
+  display: grid;
+  grid-template-columns: minmax(104px, 2fr) minmax(0, 3fr) 48px;
+  gap: 8px;
+  justify-content: stretch;
+  padding: 8px 12px;
+}
+
+.have {
   font-weight: 500;
 }
 
-.chevron {
-  grid-area: chevron;
+.way small {
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
 }
 
-.problem {
-  grid-area: problem;
-  align-self: start;
-  font-weight: 500;
-  line-height: 20px;
+.mark {
+  display: flex;
+  justify-content: flex-end;
+  color: color-mix(in srgb, var(--accent) 70%, var(--dsw-alias-label-primary));
+  font-size: 12px;
+  line-height: 18px;
+  white-space: nowrap;
 }
 
-.blurb {
-  grid-area: blurb;
+.problem .mark {
+  grid-area: mark;
+}
+
+/* The other group has a choice: what goes well with it stands out, and the rest stays readable and selectable. */
+.starter button[data-common='true'] {
+  background: color-mix(in srgb, var(--accent) 6%, var(--dsw-alias-bg-layer-1));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 40%, transparent);
+}
+
+.starter button[data-common='false'][aria-pressed='false'] {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--dsw-alias-border-l1);
+}
+
+.starter button[data-common='false'][aria-pressed='false'] :is(.name, .have, .way) {
+  color: var(--dsw-alias-label-secondary);
+}
+
+.starter button[data-common='false'][aria-pressed='false'] svg {
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.starter button[aria-pressed='true'] {
+  background: color-mix(in srgb, var(--accent) 12%, var(--dsw-alias-bg-layer-1));
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+
+@media (hover: hover) {
+  .starter button[aria-pressed]:hover {
+    background: color-mix(in srgb, var(--accent) 10%, var(--dsw-alias-bg-layer-1));
+  }
+}
+
+@container (min-width: 560px) {
+  .problems {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+/* Above the composer: smaller problems, and methods that flow like words. */
+.starter[data-compact] {
+  gap: 12px;
+  margin-inline: var(--dsh-composer-side-clearance, 12px);
+}
+
+[data-compact] .group {
+  gap: 6px;
+}
+
+[data-compact] .heading {
+  padding-inline: 4px;
   color: var(--dsw-alias-label-secondary);
   font-size: 12px;
   line-height: 18px;
 }
 
-@media (hover: hover) {
-  .starters button.starter:hover {
-    background: color-mix(in srgb, var(--accent) 10%, var(--dsw-alias-bg-layer-1));
-    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 32%, transparent);
-  }
+[data-compact] .problems {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
 }
 
-@container (max-width: 599px) {
-  .starters {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 6px;
-    padding-block: 0 4px;
+[data-compact] button.problem {
+  grid-template: 'icon name' auto 'pain pain' auto / auto 1fr;
+  column-gap: 6px;
+  align-items: center;
+  padding: 7px 10px;
+  border-radius: var(--dsw-radius-md);
+}
+
+[data-compact] .methods {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+[data-compact] button.method {
+  display: flex;
+  gap: 6px;
+  padding: 5px 10px;
+}
+
+[data-compact] .have {
+  font-weight: 400;
+}
+
+[data-compact] .way {
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+}
+
+[data-compact] .way small {
+  display: none;
+}
+
+/* The fill and the ring say it on screen. Assistive technology reads the word. */
+[data-compact] .mark {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+/* Little width or height leaves room for the names alone. The request says the rest. */
+@container (max-width: 559px) {
+  [data-compact] .problems {
+    display: flex;
+    flex-wrap: wrap;
   }
 
-  button.starter {
-    grid-template: "subject problem chevron" auto / auto minmax(0, 1fr) auto;
-    gap: 10px;
-    padding: 10px 12px;
-    border-radius: var(--dsw-radius-md);
-  }
-
-  .topic,
-  .blurb {
+  [data-compact] :is(.pain, .have),
+  [data-compact] .group:has(.have):not(:has([data-common])) .heading small {
     display: none;
   }
+
+  [data-compact] .way {
+    color: inherit;
+    font-size: inherit;
+  }
 }
 
+@media (max-height: 699px) {
+  [data-compact] :is(.pain, .have),
+  [data-compact] .group:has(.have):not(:has([data-common])) .heading small {
+    display: none;
+  }
+
+  [data-compact] .way {
+    color: inherit;
+    font-size: inherit;
+  }
+}
+
+/* With an open virtual keyboard only the composer fits. */
 @media (max-height: 519px) {
-  .examples {
+  .starter[data-compact] {
     display: none;
   }
 }

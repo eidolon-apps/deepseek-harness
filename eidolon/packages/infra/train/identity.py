@@ -1,4 +1,4 @@
-"""Identify the signed-in workspace for report approvals and recheck it inside the launcher."""
+"""Identify the signed-in workspace for an approval and recheck it inside the launcher."""
 
 import contextlib
 import io

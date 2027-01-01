@@ -1,5 +1,6 @@
 /** Resolve the connected Infra destination for a single approval or dispatch. Never return CLI diagnostics to the model. */
 
+import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { z } from 'zod'
 import type { EidolonInfra } from '../service.ts'
@@ -39,25 +40,39 @@ export function computeGrant(infra: ComputeInfra, account: Identity): ComputeGra
  */
 export function checkGrant(infra: ComputeInfra, account: Identity, grant: ComputeGrant | undefined): void {
   if (grant && (account.loginKey !== grant.loginKey || infra.autoCompute?.(account) !== grant.signal || grant.signal.aborted)) {
-    throw new TrainingError('Automatic compute authorization changed. No call was submitted. Review the current settings before continuing.', 'BRIEF_OUTDATED')
+    throw new TrainingError('Automatic compute authorization changed. No call was submitted. Review the current settings before continuing.', 'TRIAL_OUTDATED')
   }
 }
 
+const message = 'Connect to the intended Eidolon Infra workspace before requesting compute.'
+
 /**
+ * Looks the account up again while the site cannot be reached, because a short interruption after the user confirmed would otherwise cost the confirmation. The lookup changes nothing on the site.
  * @param infra - the same managed CLI that will run the launcher.
  * @param signal - cancellation of the current DSH tool execution.
+ * @param reconnectSeconds - time after the first failed lookup in which another one may start. Zero reports the failure at once.
  * @returns a fresh authenticated destination. A disconnected or ambiguous account prevents dispatch.
  */
-export async function destination(infra: Pick<EidolonInfra, 'available' | 'python'>, signal: AbortSignal): Promise<Identity> {
-  const message = 'Connect to the intended Eidolon Infra workspace before requesting compute.'
+export async function destination(infra: Pick<EidolonInfra, 'available' | 'python'>, signal: AbortSignal, reconnectSeconds: number): Promise<Identity> {
   signal.throwIfAborted()
   if (!infra.available()) throw new TrainingError(message, 'INFRA_FAILED')
+  let account = await lookUp(infra, signal)
+  const end = Date.now() + reconnectSeconds * 1000
+  for (let wait = 1000; !account && Date.now() + wait <= end; wait *= 2) {
+    await delay(wait, undefined, { signal })
+    account = await lookUp(infra, signal)
+  }
+  if (!account) throw new TrainingError('Cannot reach the Eidolon Infra site. Check the network and any local port forwarding before retrying.', 'INFRA_FAILED')
+  return account
+}
+
+/** @returns the signed-in account, or nothing while the site cannot be reached. */
+async function lookUp(infra: Pick<EidolonInfra, 'python'>, signal: AbortSignal): Promise<Identity | undefined> {
   const lines: string[] = []
-  let unreachable = false
   try {
     const { exitCode } = await infra.python([IDENTITY], { signal, onLine: line => { lines.push(line) } })
     signal.throwIfAborted()
-    unreachable = exitCode === 4
+    if (exitCode === 4) return
     if (exitCode === 0 && lines.length === 1) {
       const { loginKey, ...account } = identity.parse(JSON.parse(lines[0]!))
       // Existing order digests and the Python launcher compare the four destination fields.
@@ -68,7 +83,6 @@ export async function destination(infra: Pick<EidolonInfra, 'available' | 'pytho
     signal.throwIfAborted()
     throw new TrainingError(message, 'INFRA_FAILED', { cause })
   }
-  if (unreachable) throw new TrainingError('Cannot reach the Eidolon Infra site. Check the network and any local port forwarding before retrying.', 'INFRA_FAILED')
   throw new TrainingError(message, 'INFRA_FAILED')
 }
 

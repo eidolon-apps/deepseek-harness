@@ -1,117 +1,68 @@
-/** Session training history and version reads owned by the DSH resource registry. */
-import type { Context } from '@deepseek-ai/cordis'
+/** Follows the revision of each open Session. The Host alone reports denial or missing records. */
 import type { ConnectionGenerationState } from '@deepseek-ai/dsh-client-connection/client'
 import type { ResourceOpenContext, ResourceProvider } from '@deepseek-ai/dsh-client-resources/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
-import type {
-  PlaygroundHistory, TrainingHead, TrainingState, ReviewExamples, ReviewExamplesInput,
-} from '../shared/training.ts'
+import type { PlaygroundSession, TrainingState } from '../shared/training.ts'
+import { rereadLater } from './refresh.ts'
+import { addressedSession, sessionAddress } from './session-address.ts'
 
-type Remote = Context['remote']['eidolonTraining']
-/** Local subscription state. The Host alone reports denial or missing records. */
-export type FeedStatus = { state: 'disconnected' | 'reconnecting' }
-type Directory = TrainingState | FeedStatus
-const PREFIX = 'dsh-resource://eidolon-playgrounds/session/'
-const HISTORY = 'dsh-resource://eidolon-history/session/'
-const REVIEW = 'dsh-resource://eidolon-review/session/'
+/** The state of the record, or of the subscription to it. */
+export type FollowedState = TrainingState | { readonly state: 'disconnected' | 'reconnecting' }
+const PREFIX = 'dsh-resource://eidolon-state/session/'
 
 declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface ResourceProtocolMap {
-    'eidolon-playgrounds': Directory
-    'eidolon-history': PlaygroundHistory
-    'eidolon-review': ReviewExamples
+    'eidolon-state': FollowedState
   }
 }
 
-/** @returns the address for the Session’s latest training revision. */
+/** @param sessionId - Session from the slot. @returns the address of its followed state. */
 export function stateAddress(sessionId: SessionId): string {
-  return PREFIX + encodeURIComponent(sessionId)
+  return sessionAddress(PREFIX, sessionId)
 }
 
-/** @returns the immutable cache key for a revision's version list. */
-export function historyAddress(sessionId: SessionId, record: TrainingHead): string {
-  return HISTORY + encodeURIComponent(sessionId) + '/' + record.revision
-}
-
-function decodeSession(encoded: string | undefined): SessionId | undefined {
-  if (!encoded || /[/?#]/u.test(encoded)) return
-  try { return decodeURIComponent(encoded) as SessionId } catch (_invalidEncoding) { return }
-}
-
-/** @param target - a published brief and the revision that authorizes reading it.
- * @returns identifiers only. No excerpts or file paths enter the address.
+/**
+ * Least time in ms between one opening of an interrupted stream and the next, by the number of failures since the last content.
+ * A stream that had run for longer reopens at once. After the last entry the reader has to retry.
  */
-export function reviewAddress(target: ReviewExamplesInput): string {
-  return REVIEW + encodeURIComponent(target.sessionId) + '/' + target.revision + '/' + target.version
+const REOPEN_SPACING = [500, 500, 1_000, 2_000, 4_000, 8_000]
+
+/** @returns after the delay, or as soon as the read is released. */
+async function pause(delay: number, signal: AbortSignal): Promise<void> {
+  if (delay <= 0 || signal.aborted) return
+  const { promise, resolve } = Promise.withResolvers<void>()
+  const cancel = rereadLater(delay, resolve)
+  signal.addEventListener('abort', () => { resolve() }, { once: true })
+  await promise
+  cancel()
 }
 
-/** One transient sample. The registry releases it with the last visible owner. */
-export class ReviewSamples implements ResourceProvider<'eidolon-review'> {
-  readonly protocol = 'eidolon-review'
-
-  constructor(private readonly remote: Pick<Remote, 'reviewExamples'>) {}
-
-  async *open(address: string, { signal }: ResourceOpenContext): AsyncIterable<RemoteResult<ReviewExamples>> {
-    if (signal.aborted) return
-    const [encoded, revision, version, extra] = address.slice(REVIEW.length).split('/')
-    const sessionId = decodeSession(encoded)
-    if (!address.startsWith(REVIEW) || !sessionId || extra !== undefined
-      || !revision || !version || ![revision, version].every(value => /^[1-9]\d*$/u.test(value) && Number.isSafeInteger(Number(value)))) {
-      yield { ok: true, value: { state: 'unavailable' } }
-      return
-    }
-    try {
-      const result = await this.remote.reviewExamples({ sessionId, revision: Number(revision), version: Number(version) }, signal)
-      if (!signal.aborted) yield result
-    } catch (_releasedRemote) {
-      if (!signal.aborted) yield { ok: true, value: { state: 'unavailable' } }
-    }
-  }
-}
-
-/** A historical menu holds a single read until it closes or the revision changes. */
-export class HistoryReader implements ResourceProvider<'eidolon-history'> {
-  readonly protocol = 'eidolon-history'
-
-  constructor(private readonly remote: Pick<Remote, 'history'>) {}
-
-  async *open(address: string, { signal }: ResourceOpenContext): AsyncIterable<RemoteResult<PlaygroundHistory>> {
-    if (signal.aborted) return
-    const [encoded, revision, extra] = address.slice(HISTORY.length).split('/')
-    const sessionId = decodeSession(encoded)
-    if (!address.startsWith(HISTORY) || !sessionId
-      || !revision || !/^(0|[1-9]\d*)$/u.test(revision) || extra !== undefined) {
-      yield { ok: true, value: { state: 'unavailable' } }
-      return
-    }
-    try {
-      const frame = await this.remote.history({ sessionId }, signal)
-      if (!signal.aborted) yield frame
-    } catch (_releasedRemote) {
-      if (!signal.aborted) yield { ok: true, value: { state: 'unavailable' } }
-    }
-  }
-}
-
-/** A generation change drops the old Session view before subscribing to the next Host. */
-export class SessionFeed<T extends { state: string }> {
+/** A generation change drops the old view before subscribing to the next Host. */
+export class TrainingFeed implements ResourceProvider<'eidolon-state'> {
+  readonly protocol = 'eidolon-state'
   private readonly retries = new EventTarget()
+  private readonly revisions = new Map<SessionId, number>()
 
+  /**
+   * @param remote - state stream.
+   * @param connection - generation owner.
+   * @param published - called when a followed Session has a different revision than before.
+   */
   constructor(
-    private readonly prefix: string, private readonly connection: ConnectionGenerationState,
-    private readonly follow: (sessionId: SessionId, signal: AbortSignal) => AsyncIterable<T>,
+    private readonly remote: { followTraining(input: PlaygroundSession, signal: AbortSignal): AsyncIterable<TrainingState> },
+    private readonly connection: ConnectionGenerationState, private readonly published: (sessionId: SessionId) => void,
   ) {}
 
-  /** @param sessionId - Session whose stream needs a fresh baseline. */
+  /** @param sessionId - Session whose stream needs a fresh start. */
   refresh(sessionId: SessionId): void {
-    this.retries.dispatchEvent(new Event(this.prefix + encodeURIComponent(sessionId)))
+    this.retries.dispatchEvent(new Event(stateAddress(sessionId)))
   }
 
-  async *open(address: string, { signal }: ResourceOpenContext): AsyncIterable<RemoteResult<T | FeedStatus | { state: 'unavailable' }>> {
+  async *open(address: string, { signal }: ResourceOpenContext): AsyncIterable<RemoteResult<FollowedState>> {
     if (signal.aborted) return
-    const sessionId = address.startsWith(this.prefix) && decodeSession(address.slice(this.prefix.length))
-    if (!sessionId) {
+    const sessionId = addressedSession(PREFIX, address)
+    if (sessionId === undefined) {
       yield { ok: true, value: { state: 'unavailable' } }
       return
     }
@@ -130,26 +81,7 @@ export class SessionFeed<T extends { state: string }> {
           yield { ok: true, value: { state: 'disconnected' } }
         }
         generation = active?.id
-        if (active && !reading.aborted) {
-          // A Host plugin reload can close its subscriptions without replacing the connection.
-          // Reopen an interrupted read once. Explicit denials and other Host decisions stand.
-          for (const retry of [false, true]) {
-            if (retry) yield { ok: true, value: { state: 'reconnecting' } }
-            if (reading.aborted) break
-            let reported = false
-            try {
-              for await (const frame of this.follow(sessionId, reading)) {
-                if (reading.aborted) break
-                reported = frame.state !== 'ready'
-                yield { ok: true, value: frame }
-              }
-            } catch (_releasedRemote) {
-              // A disposed stream can also reject its pending read.
-            }
-            if (reading.aborted || reported) break
-            if (retry) yield { ok: true, value: { state: 'unavailable' } }
-          }
-        }
+        if (active && !reading.aborted) yield* this.follow(sessionId, reading)
         await wake
       }
     } finally {
@@ -158,13 +90,41 @@ export class SessionFeed<T extends { state: string }> {
       this.retries.removeEventListener(address, reset)
     }
   }
-}
 
-/** The current Session's revision invalidates live cards and history. */
-export class TrainingFeed extends SessionFeed<TrainingState> implements ResourceProvider<'eidolon-playgrounds'> {
-  readonly protocol = 'eidolon-playgrounds'
+  /**
+   * A Host plugin reload can close its subscriptions without replacing the connection.
+   * Reopen an interrupted read. Explicit denials and other Host decisions stand.
+   */
+  private async *follow(sessionId: SessionId, reading: AbortSignal): AsyncIterable<RemoteResult<FollowedState>> {
+    let failures = 0
+    while (!reading.aborted) {
+      const opened = performance.now()
+      let state: TrainingState['state'] | undefined
+      try {
+        for await (const frame of this.remote.followTraining({ sessionId }, reading)) {
+          if (reading.aborted) break
+          ({ state } = frame)
+          if (frame.state === 'ready') failures = 0
+          yield { ok: true, value: frame }
+          if (frame.state === 'ready') this.announce(sessionId, frame.revision)
+        }
+      } catch (_releasedRemote) {
+        // A disposed stream can also reject its pending read.
+      }
+      if (reading.aborted || state === 'forbidden' || state === 'mismatch') return
+      const spacing = REOPEN_SPACING[failures++]
+      if (spacing === undefined) {
+        yield { ok: true, value: { state: 'unavailable' } }
+        return
+      }
+      yield { ok: true, value: { state: 'reconnecting' } }
+      await pause(opened + spacing - performance.now(), reading)
+    }
+  }
 
-  constructor(remote: Pick<Remote, 'followTraining'>, connection: ConnectionGenerationState) {
-    super(PREFIX, connection, (sessionId, signal) => remote.followTraining({ sessionId }, signal))
+  private announce(sessionId: SessionId, revision: number): void {
+    const last = this.revisions.get(sessionId)
+    this.revisions.set(sessionId, revision)
+    if (last !== undefined && last !== revision) this.published(sessionId)
   }
 }

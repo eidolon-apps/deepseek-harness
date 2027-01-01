@@ -18,7 +18,7 @@ export class Approvals<T> {
   take(token: ToolExecution['token']): T {
     const card = this.pending.get(token)
     this.pending.delete(token)
-    if (!card) throw new TrainingError('Request a new confirmation card for this execution.', 'BRIEF_OUTDATED')
+    if (!card) throw new TrainingError('Request a new confirmation card for this execution.', 'TRIAL_OUTDATED')
     return card
   }
 }
@@ -46,10 +46,13 @@ interface Request<P> extends Pick<JobSpec, 'owner' | 'toolCall' | 'kind' | 'labe
 }
 interface Tracker<P> {
   progress: P
+  /** End the remote work and wait until its release is confirmed. */
   stop(): Promise<void>
+  /** Leave the remote work running and wait until this Host no longer follows it. */
+  detach(): Promise<void>
 }
 
-/** Tracks a single worker per execution, regardless of the type of experiment. */
+/** Tracks a single worker per execution. */
 export class ManagedJobs<P> {
   private readonly active = new Map<string, Tracker<P>>()
 
@@ -80,6 +83,10 @@ export class ManagedJobs<P> {
             // Quiesce submission before looking up or stopping the app. Only the Job waits on release.
             stopping ??= worker.then(outcome => outcome.status === 'completed' ? undefined : request.release(tracker.progress))
             return stopping
+          },
+          async detach() {
+            controller.abort()
+            await done
           },
         }
         this.active.set(key, tracker)

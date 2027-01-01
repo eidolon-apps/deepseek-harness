@@ -1,0 +1,1371 @@
+/* The panel around this view is the size container. Below 560px every pair of columns becomes a stack. */
+.view {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  max-width: 960px;
+  margin-inline: auto;
+}
+
+.view p {
+  margin: 0;
+}
+
+.quiet {
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 18px;
+}
+
+/* Overview */
+.overview,
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.goal {
+  display: grid;
+  justify-items: start;
+  gap: 2px;
+}
+
+.goalText {
+  font-size: 18px;
+  font-weight: 500;
+  line-height: 26px;
+}
+
+.summary {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  overflow: hidden;
+  border: 1px solid var(--dsw-alias-border-l3);
+  border-radius: var(--dsw-radius-lg);
+  background: var(--dsw-alias-bg-layer-1);
+}
+
+.summary[data-single="true"] {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.standing,
+.turn,
+.verdict {
+  padding: 14px 16px;
+}
+
+.standing {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.now {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  border-inline-start: 1px solid var(--dsw-alias-border-l2);
+}
+
+.summary[data-single="true"] .now {
+  border-inline-start: 0;
+}
+
+.figure {
+  display: grid;
+  gap: 2px;
+}
+
+.figureLine {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+}
+
+.final {
+  display: grid;
+  margin-block-start: 6px;
+}
+
+.final strong {
+  font-weight: 500;
+}
+
+.source {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 8px;
+}
+
+/* A line never ends between a number and its unit. */
+.whole {
+  white-space: nowrap;
+}
+
+.mixed {
+  margin-block-start: 6px;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+/* A program can name its measure at any length. The full name stays on hover and in the chart. */
+.measureName {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+  line-height: 18px;
+  overflow-wrap: anywhere;
+}
+
+.refused {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr);
+  gap: 8px;
+  padding-block-start: 10px;
+  border-block-start: 1px solid var(--dsw-alias-border-l2);
+}
+
+.refused > svg {
+  margin-block-start: 4px;
+  color: var(--dsw-alias-state-error-primary);
+}
+
+.hero {
+  font-size: 32px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  line-height: 40px;
+}
+
+.noFigure {
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 24px;
+}
+
+.gains {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 14px;
+}
+
+.gains [data-reached="true"] {
+  font-weight: 500;
+}
+
+.span {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 6px;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.track {
+  grid-column: 1 / -1;
+  height: 6px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: var(--dsw-alias-border-l2);
+}
+
+.track::before {
+  display: block;
+  width: var(--share);
+  min-width: 6px;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--dsw-alias-state-business-primary);
+  content: "";
+}
+
+.limits {
+  display: grid;
+  gap: 4px;
+}
+
+.limits ul {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.limits li {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.limits svg {
+  flex-shrink: 0;
+  margin-block-start: 3px;
+  color: var(--dsw-alias-state-success-primary);
+}
+
+.limits .rowCrossed svg {
+  color: inherit;
+}
+
+.limitNow {
+  margin-inline-start: 6px;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.turn {
+  display: grid;
+  grid-template-columns: 14px minmax(0, 1fr);
+  gap: 10px;
+}
+
+.turnMark {
+  display: grid;
+  place-items: center;
+  height: 20px;
+}
+
+.turnBody {
+  display: grid;
+  justify-items: start;
+  gap: 2px;
+}
+
+.turnBody strong,
+.callout strong {
+  font-weight: 500;
+}
+
+.turnBody .actions {
+  margin-block-start: 6px;
+}
+
+/* What the newest result misses must not read like the gray text around it. */
+.caution {
+  display: grid;
+  grid-template-columns: 14px minmax(0, 1fr);
+  gap: 6px;
+  color: var(--dsw-alias-state-warn-label);
+}
+
+.caution > svg {
+  margin-block-start: 3px;
+}
+
+.turn + .verdict {
+  border-block-start: 1px solid var(--dsw-alias-border-l2);
+}
+
+.verdict {
+  display: grid;
+  justify-items: start;
+  gap: 4px;
+}
+
+.verdictHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+/* A text destination inside a sentence keeps the text's own size and position. */
+.actions + .actions:empty {
+  display: none;
+}
+
+button.link {
+  height: auto;
+  min-height: 24px;
+  margin-inline: -6px;
+  padding: 2px 6px;
+  color: var(--dsw-alias-state-business-primary);
+  font-size: 13px;
+  line-height: 20px;
+  overflow-wrap: anywhere;
+  text-align: start;
+  white-space: normal;
+}
+
+.sectionTitle {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 0;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 22px;
+}
+
+.count {
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+  font-weight: 400;
+}
+
+/* The light amber label color loses its hue for some readers on a dark surface. */
+.view {
+  --unsure: var(--dsw-alias-state-warn-label);
+}
+
+:global(body[data-ds-dark-theme]) .view {
+  --unsure: var(--dsw-alias-state-warn-primary);
+}
+
+/* Marks */
+.mark {
+  flex-shrink: 0;
+  overflow: visible;
+  fill: none;
+  stroke: var(--dsw-alias-label-tertiary);
+  stroke-linecap: round;
+  stroke-width: 2;
+}
+
+.mark[data-outcome="keep"] {
+  fill: var(--dsw-alias-state-business-primary);
+  stroke: none;
+}
+
+.mark[data-outcome="done"] {
+  stroke: var(--dsw-alias-state-business-primary);
+}
+
+.mark[data-outcome="discard"] {
+  fill: var(--dsw-alias-bg-layer-1);
+}
+
+.mark[data-outcome="inconclusive"] {
+  fill: var(--unsure, var(--dsw-alias-state-warn-label));
+  stroke: none;
+}
+
+.mark[data-outcome="failed"] {
+  stroke: var(--dsw-alias-state-error-primary);
+}
+
+.mark[data-outcome="crossed"] {
+  fill: var(--dsw-alias-bg-layer-1);
+  stroke: var(--dsw-alias-state-error-primary);
+  stroke-linejoin: round;
+}
+
+.mark[data-outcome="approval"] {
+  fill: var(--unsure, var(--dsw-alias-state-warn-label));
+  stroke: none;
+}
+
+.mark[data-outcome="pending"] {
+  fill: var(--dsw-alias-bg-layer-1);
+  stroke: var(--unsure, var(--dsw-alias-state-warn-label));
+}
+
+.mark[data-outcome="blocked"] {
+  stroke: var(--unsure, var(--dsw-alias-state-warn-label));
+  stroke-dasharray: 2 2.2;
+}
+
+.mark[data-outcome="ready"] {
+  stroke-dasharray: 2 2.2;
+}
+
+.mark[data-outcome="declined"] {
+  stroke-width: 1.4;
+}
+
+/* Charts. Lines stretch with the panel. Text and marks keep their size. */
+.chart {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  margin: 0;
+}
+
+.chartHead {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.chartHead > .quiet {
+  flex-shrink: 0;
+}
+
+/* The whole name stays on hover and in the summary above. */
+.chartTitle {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 22px;
+}
+
+.chartGrid {
+  display: grid;
+  grid-template-rows: var(--height) auto;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 8px 10px;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 11px;
+  line-height: 16px;
+}
+
+.axis,
+.anchors {
+  display: grid;
+  align-items: start;
+}
+
+.axis > span,
+.anchors > span {
+  grid-area: 1 / 1;
+  transform: translateY(calc(var(--y) - 50%));
+  white-space: nowrap;
+}
+
+.axis {
+  justify-items: end;
+}
+
+.anchors {
+  color: var(--dsw-alias-label-primary);
+}
+
+.plot {
+  position: relative;
+  min-width: 0;
+}
+
+.plot > svg {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.plot path,
+.plot polyline {
+  vector-effect: non-scaling-stroke;
+}
+
+.grid {
+  fill: none;
+  stroke: var(--dsw-alias-border-l2);
+  stroke-width: 1;
+}
+
+.reference {
+  fill: none;
+  stroke: var(--dsw-alias-label-secondary);
+  stroke-dasharray: 2 4;
+  stroke-linecap: round;
+  stroke-width: 1.5;
+}
+
+.reference[data-kind="target"] {
+  stroke-dasharray: 7 4;
+}
+
+.best {
+  fill: none;
+  stroke: var(--dsw-alias-state-business-primary);
+  stroke-linejoin: round;
+  stroke-width: 2;
+}
+
+.cursor {
+  stroke: var(--dsw-alias-label-tertiary);
+  stroke-width: 1;
+}
+
+.point {
+  position: absolute;
+  top: var(--y);
+  left: var(--x);
+  display: grid;
+  place-items: center;
+  width: min(28px, var(--step));
+  height: 28px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--dsw-alias-label-primary);
+  cursor: pointer;
+  font: inherit;
+  transform: translate(-50%, -50%);
+}
+
+/* The surface ring separates a mark from the lines that pass behind it. */
+.point > :is(.mark, span:first-child) {
+  box-sizing: content-box;
+  border: 2px solid var(--dsw-alias-bg-base);
+  border-radius: 50%;
+  background: var(--dsw-alias-bg-base);
+}
+
+.point > .mark:is([data-outcome="discard"], [data-outcome="crossed"]) {
+  border-radius: 3px;
+}
+
+.point[data-best="true"] > .mark {
+  outline: 2px solid var(--dsw-alias-state-business-primary);
+}
+
+.point:focus-visible {
+  outline: 2px solid var(--dsw-alias-state-business-primary);
+  outline-offset: -2px;
+}
+
+@media (hover: hover) {
+  .point:hover {
+    background: var(--dsw-alias-interactive-bg-hover);
+  }
+}
+
+.pointValue {
+  position: absolute;
+  bottom: calc(100% - 3px);
+  left: 50%;
+  padding-inline: 3px;
+  border-radius: var(--dsw-radius-xs);
+  background: color-mix(in srgb, var(--dsw-alias-bg-base) 82%, transparent);
+  font-size: 12px;
+  font-weight: 500;
+  pointer-events: none;
+  transform: translateX(-50%);
+  white-space: nowrap;
+}
+
+.pointCrossed {
+  margin-inline-start: 4px;
+  color: var(--dsw-alias-state-error-primary);
+}
+
+.pointValue[data-edge="start"] {
+  left: 0;
+  transform: none;
+}
+
+.pointValue[data-edge="end"] {
+  right: 0;
+  left: auto;
+  transform: none;
+}
+
+.pointValue[data-below="true"] {
+  top: calc(100% - 3px);
+  bottom: auto;
+}
+
+.numbers {
+  position: relative;
+  grid-column: 2;
+  height: 16px;
+}
+
+.numbers > span {
+  position: absolute;
+  left: var(--x);
+  white-space: nowrap;
+  transform: translateX(-50%);
+}
+
+.key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.key > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.keyLine::before {
+  width: 16px;
+  height: 2px;
+  background: var(--dsw-alias-state-business-primary);
+  content: "";
+}
+
+.keyAxis {
+  margin-inline-start: auto;
+}
+
+.curve {
+  display: grid;
+  gap: 10px;
+}
+
+.reading {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 12px;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.reading strong {
+  color: var(--dsw-alias-label-primary);
+  font-weight: 500;
+}
+
+.curve .span {
+  grid-column: 2;
+}
+
+.dot {
+  position: absolute;
+  top: var(--y);
+  left: var(--x);
+  width: 8px;
+  height: 8px;
+  border: 2px solid var(--dsw-alias-bg-layer-1);
+  border-radius: 50%;
+  background: var(--dsw-alias-state-business-primary);
+  pointer-events: none;
+  transform: translate(-50%, -50%);
+}
+
+/* The native slider supplies keyboard control for the whole plot. */
+.scrub {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  cursor: crosshair;
+  opacity: 0;
+  touch-action: pan-y;
+}
+
+.plot:has(.scrub:focus-visible) {
+  border-radius: var(--dsw-radius-xs);
+  outline: 2px solid var(--dsw-alias-state-business-primary);
+  outline-offset: 4px;
+}
+
+.choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+/* Trial rows */
+.rows,
+.samples,
+.files {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.rows {
+  overflow: hidden;
+  border: 1px solid var(--dsw-alias-border-l3);
+  border-radius: var(--dsw-radius-lg);
+  background: var(--dsw-alias-bg-layer-1);
+}
+
+.row {
+  scroll-margin-block-start: 12px;
+}
+
+.row + .row {
+  border-block-start: 1px solid var(--dsw-alias-border-l2);
+}
+
+.rowHead {
+  position: relative;
+  display: grid;
+  grid-template-columns: 14px minmax(0, 1fr) auto 14px;
+  gap: 4px 12px;
+  padding: 12px 14px;
+}
+
+.rowMark {
+  display: grid;
+  place-items: center;
+  height: 20px;
+}
+
+.rowMain {
+  display: grid;
+  align-content: start;
+  justify-items: start;
+  gap: 4px;
+  min-width: 0;
+}
+
+/* The title button covers its whole line, so the reader can press anywhere on it. */
+.rowTitle {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 8px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+  text-align: start;
+}
+
+.rowTitle::after {
+  position: absolute;
+  inset: 0;
+  content: "";
+}
+
+.rowTitle:focus-visible {
+  outline: none;
+}
+
+.rowTitle:focus-visible::after {
+  border-radius: var(--dsw-radius-md);
+  outline: 2px solid var(--dsw-alias-state-business-primary);
+  outline-offset: -4px;
+}
+
+/* A trial that cannot change the result stands back until it is opened. */
+.row[data-quiet="true"][data-open="false"] .rowTitle {
+  color: var(--dsw-alias-label-secondary);
+  font-weight: 400;
+}
+
+.row[data-quiet="true"] .rowSummary {
+  -webkit-line-clamp: 1;
+}
+
+.row[data-quiet="true"] .mark {
+  stroke: var(--dsw-alias-label-tertiary);
+}
+
+.rowNumber {
+  flex-shrink: 0;
+  color: var(--dsw-alias-label-secondary);
+  font-weight: 400;
+}
+
+.rowSummary,
+.rowText {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.rowSummary {
+  color: var(--dsw-alias-label-secondary);
+}
+
+.rowCrossed {
+  display: grid;
+  grid-template-columns: 14px minmax(0, 1fr);
+  gap: 6px;
+  color: var(--dsw-alias-state-error-primary);
+}
+
+.rowCrossed > svg {
+  margin-block-start: 3px;
+}
+
+.rowHeading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 8px;
+}
+
+.origin {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  margin-inline: -4px 6px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: var(--dsw-radius-xs);
+  background: none;
+  color: var(--dsw-alias-label-secondary);
+  cursor: pointer;
+  font: inherit;
+  font-size: 12px;
+}
+
+.origin > svg {
+  align-self: center;
+}
+
+.origin:focus-visible {
+  outline: 2px solid var(--dsw-alias-state-business-primary);
+}
+
+.rowFigure {
+  display: grid;
+  align-content: start;
+  justify-items: end;
+  max-width: 220px;
+  text-align: end;
+}
+
+.rowFigure strong {
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 20px;
+}
+
+.rowFigure span {
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.chevron {
+  grid-column: 4;
+  align-self: start;
+  margin-block-start: 3px;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.row[data-open="true"] > .rowHead > .chevron {
+  transform: rotate(180deg);
+}
+
+@media (hover: hover) {
+  /* An open row already stands out by its details, and a strong shade would read as a selection. */
+  .row[data-open="false"] > .rowHead:hover {
+    background: color-mix(in srgb, var(--dsw-alias-interactive-bg-hover) 45%, transparent);
+  }
+
+  .rowHead:hover > .chevron {
+    color: var(--dsw-alias-label-secondary);
+  }
+
+  .origin:hover {
+    background: var(--dsw-alias-interactive-bg-hover);
+    color: var(--dsw-alias-label-primary);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .chevron {
+    transition: transform var(--ds-transition-duration);
+  }
+}
+
+/* Details */
+.details {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 8px 16px 16px 40px;
+}
+
+.part {
+  display: grid;
+  grid-template-columns: 88px minmax(0, 1fr);
+  gap: 4px 12px;
+}
+
+.part[data-wide="true"] {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  padding-block-start: 14px;
+  border-block-start: 1px solid var(--dsw-alias-border-l2);
+}
+
+.part h4 {
+  margin: 0;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 13px;
+  font-weight: 400;
+}
+
+.part[data-wide="true"] h4 {
+  color: inherit;
+  font-weight: 500;
+}
+
+.partBody {
+  display: grid;
+  justify-items: start;
+  gap: 4px;
+  min-width: 0;
+}
+
+.part[data-wide="true"] .partBody {
+  justify-items: stretch;
+  gap: 10px;
+}
+
+.replaced {
+  display: grid;
+  gap: 4px;
+}
+
+.passage {
+  max-width: 72ch;
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+  white-space: pre-wrap;
+}
+
+.passage[data-folded="true"] {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 6;
+}
+
+.goalText[data-folded="true"] {
+  -webkit-line-clamp: 3;
+}
+
+button.fold {
+  justify-self: start;
+  height: 24px;
+  margin-inline-start: -8px;
+  padding-inline: 8px;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.callout {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr);
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: var(--dsw-radius-md);
+  background: color-mix(in srgb, var(--callout) 9%, transparent);
+}
+
+.callout > svg {
+  margin-block-start: 2px;
+  color: var(--callout);
+}
+
+.callout[data-tone="danger"] {
+  --callout: var(--dsw-alias-state-error-primary);
+}
+
+.callout[data-tone="warning"] {
+  --callout: var(--unsure, var(--dsw-alias-state-warn-label));
+}
+
+.working {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 24px;
+}
+
+.line {
+  display: block;
+  overflow: hidden;
+  color: var(--dsw-alias-label-secondary);
+  font-family: var(--ds-font-family-code);
+  font-size: 12px;
+  line-height: 18px;
+  overflow-wrap: anywhere;
+}
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.table :is(th, td) {
+  padding: 6px 0 6px 16px;
+  border-block-end: 1px solid var(--dsw-alias-border-l2);
+  font-weight: 400;
+  text-align: end;
+  vertical-align: top;
+}
+
+.table :is(th, td):first-child {
+  padding-inline-start: 0;
+  text-align: start;
+}
+
+/* The next part draws its own line. */
+.table tbody tr:last-child > * {
+  border-block-end: 0;
+}
+
+.table thead th {
+  white-space: nowrap;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.table tbody th .quiet {
+  display: block;
+}
+
+.table td {
+  white-space: nowrap;
+}
+
+.table strong {
+  font-weight: 500;
+}
+
+.table td[data-crossed="true"] {
+  color: var(--dsw-alias-state-error-primary);
+}
+
+.missing {
+  color: var(--dsw-alias-state-error-primary);
+}
+
+.output {
+  max-height: 260px;
+  margin: 0;
+  padding: 10px 12px;
+  overflow: auto;
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-markdown-code-block);
+  font-family: var(--ds-font-family-code);
+  font-size: 12px;
+  line-height: 19px;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.output:focus-visible {
+  outline: 2px solid var(--dsw-alias-state-business-primary);
+}
+
+/* Disclosures: one line until the reader opens it. */
+.extra summary,
+.seen summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 8px;
+  width: fit-content;
+  max-width: 100%;
+  cursor: pointer;
+  list-style: none;
+}
+
+.extra summary::-webkit-details-marker,
+.seen summary::-webkit-details-marker {
+  display: none;
+}
+
+.seen summary > svg {
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.extra summary::after,
+.seen summary::after {
+  width: 5px;
+  height: 5px;
+  margin: 0 4px 3px;
+  border: solid var(--dsw-alias-label-tertiary);
+  border-width: 0 1.5px 1.5px 0;
+  content: "";
+  transform: rotate(45deg);
+}
+
+.extra[open] > summary::after,
+.seen[open] > summary::after {
+  margin-block: 3px 0;
+  transform: rotate(225deg);
+}
+
+.extra summary:focus-visible,
+.seen summary:focus-visible {
+  border-radius: var(--dsw-radius-xs);
+  outline: 2px solid var(--dsw-alias-state-business-primary);
+  outline-offset: 4px;
+}
+
+.extra[open] > p,
+.extra[open] > ul,
+.extra[open] > pre,
+.extra[open] > div {
+  margin-block-start: 8px;
+}
+
+.files li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 12px;
+  padding-block: 3px;
+  overflow-wrap: anywhere;
+}
+
+.files li > :last-child {
+  color: var(--dsw-alias-label-secondary);
+}
+
+.stamp {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 14px;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+/* Answers side by side */
+.samples {
+  display: grid;
+  gap: 12px;
+}
+
+.sample {
+  overflow: hidden;
+  border: 1px solid var(--dsw-alias-border-l3);
+  border-radius: var(--dsw-radius-md);
+}
+
+.question,
+.answerKey,
+.answers > section {
+  display: grid;
+  align-content: start;
+  justify-items: start;
+  gap: 4px;
+  padding: 10px 12px;
+}
+
+.question {
+  background: var(--dsw-alias-markdown-code-block);
+}
+
+.questionHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+}
+
+.answers {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+  gap: 1px;
+  background: var(--dsw-alias-border-l2);
+}
+
+.answers > section {
+  background: var(--dsw-alias-bg-layer-1);
+}
+
+.answers h5 {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 18px;
+}
+
+.answerKey {
+  border-block-start: 1px solid var(--dsw-alias-border-l2);
+}
+
+.question .passage,
+.answerKey .passage {
+  max-width: none;
+}
+
+.picture {
+  display: block;
+  max-width: 100%;
+  max-height: 280px;
+  border-radius: var(--dsw-radius-sm);
+}
+
+.enlarge {
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: var(--dsw-radius-sm);
+  background: none;
+  cursor: zoom-in;
+}
+
+.sound {
+  width: min(100%, 360px);
+  height: 40px;
+}
+
+.media {
+  display: grid;
+  gap: 2px;
+}
+
+.mediaName {
+  overflow-wrap: anywhere;
+  font-size: 13px;
+}
+
+/* Keeps roughly the place of the file while it loads, so that the rows below do not jump far. */
+.mediaWait {
+  display: grid;
+  place-items: center;
+  width: min(100%, 280px);
+  height: 160px;
+  border-radius: var(--dsw-radius-sm);
+  background: var(--dsw-alias-bg-layer-2);
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+}
+
+.mediaWait[data-sound='true'] {
+  height: 40px;
+}
+
+.pager {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+/* Other records */
+.seenFiles {
+  display: grid;
+  gap: 8px;
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.seenFiles li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0 12px;
+  scroll-margin: 16px;
+}
+
+.seenFiles li > :nth-child(2) {
+  grid-row: 2;
+  grid-column: 1 / -1;
+}
+
+.seenFiles li:focus-visible {
+  outline: 2px solid var(--dsw-alias-state-business-primary);
+  outline-offset: 2px;
+}
+
+@media (pointer: coarse) {
+  /* A larger touch target that leaves the line height alone. */
+  .origin::before {
+    position: absolute;
+    inset: -7px 0;
+    content: "";
+  }
+}
+
+@container (width < 560px) {
+  .summary {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .now {
+    border-block-start: 1px solid var(--dsw-alias-border-l2);
+    border-inline-start: 0;
+  }
+
+  .part {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+
+  .details {
+    padding-inline-start: 16px;
+  }
+
+  .rowHead {
+    grid-template-columns: 14px minmax(0, 1fr) auto;
+    column-gap: 10px;
+  }
+
+  /* The value gets its own line under the title, so the text keeps the whole width. */
+  .rowMain {
+    display: contents;
+  }
+
+  .rowMain > *,
+  .rowFigure {
+    grid-column: 2;
+    justify-self: start;
+  }
+
+  .rowMark {
+    grid-column: 1;
+  }
+
+  .rowFigure {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0 8px;
+    max-width: none;
+    text-align: start;
+  }
+
+  .rowSummary {
+    order: 1;
+  }
+
+  .rowText {
+    order: 2;
+  }
+
+  .chevron {
+    grid-row: 1;
+    grid-column: 3;
+  }
+
+  .numbers > [data-minor="true"] {
+    display: none;
+  }
+
+  /* Many trials share a narrow plot. Smaller marks without a ring stay apart. */
+  .plot[data-dense="true"] .point > .mark {
+    width: 8px;
+    height: 8px;
+    border-width: 0;
+  }
+}

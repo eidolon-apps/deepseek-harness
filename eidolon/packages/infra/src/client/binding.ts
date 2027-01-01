@@ -1,6 +1,5 @@
-/** The chat composer and Playground share the retained main Session. */
+/** The Session on screen, which the composer and the Playground share. */
 import type { Context } from '@deepseek-ai/cordis'
-import type { ConnectionGenerationState } from '@deepseek-ai/dsh-client-connection/client'
 import type {} from '@deepseek-ai/dsh-api-session-controller/client'
 import type {} from '@deepseek-ai/dsh-client-ui-session/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
@@ -18,29 +17,6 @@ export function currentBinding(ctx: Context, sessionId: SessionId) {
   const session = binding?.session.getSnapshot()
   if (!session || session.removed || session.openState !== 'open' || session.sessionId !== sessionId) return
   return binding
-}
-
-/**
- * A late authorization reply must still belong to this editor, draft and Host.
- * @param ctx - registered client scope.
- * @param connection - DSH connection generations.
- * @param signal - the local edit or native submission attempt.
- * @returns the visible draft and a guard for every asynchronous read.
- */
-export function draftSubmission(ctx: Context, connection: ConnectionGenerationState, signal: AbortSignal) {
-  const generation = connection.getSnapshot()
-  const sessionId = ctx.sidebarRight.mounted.getSnapshot()
-  if (!generation || !sessionId || signal.aborted) return
-  const binding = currentBinding(ctx, sessionId)
-  const input = binding?.ctx.get('conversation')?.input
-  if (!binding || !input) return
-  const editor = input.for(binding.ctx)
-  const before = editor.state.getSnapshot()
-  const current = () => !signal.aborted && generation.id === connection.getSnapshot()?.id
-    && currentBinding(ctx, sessionId) === binding && binding.ctx.get('conversation')?.input === input
-    && input.for(binding.ctx) === editor && editor.state.getSnapshot().draftRev === before.draftRev
-    && editor.state.getSnapshot().attachmentIds === before.attachmentIds
-  return { sessionId, binding, input, editor, before, current }
 }
 
 /**

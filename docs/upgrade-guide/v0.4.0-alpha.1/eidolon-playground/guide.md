@@ -1,6 +1,6 @@
 ---
 kind: upgrade-guide
-description: Eidolon stores training records by Session and removes project selection.
+description: Eidolon keeps one unit of work, the trial, and removes the separate training workflow and project selection.
 ---
 
 # Eidolon Playground
@@ -9,22 +9,22 @@ English | [中文](guide.zh.md)
 
 ## Change
 
-The development plugin opens one Playground per main Session. It uses `playgrounds.sqlite` and ignores `projects.sqlite` and `.eidolon/project.jsonl`. Existing DSH conversations and remote resources remain in place. Recognized tool receipts in earlier conversations appear as read-only history cards. The plugin does not import old plans, sample data or run controls.
+The development plugin gives every main session one Playground, and it contains only **trials**. Training, comparing, trying a result and the final test all use `train_trial`. `train_inspect` looks at data. The other training tools, briefs, data review pages, research proposal cards and the built-in classifier training are removed without compatibility code.
 
-Standard mode uses training skills when needed. Select **Choose a plan** or **Add data, models or evaluations** on the home screen or under **+** in an existing chat. Playground opens in the right sidebar. Each run and trial needs separate approval.
+The plugin uses format 1 of the storage domain `eidolon_trials` in `playgrounds.sqlite`. Records of earlier domains stay on disk and are no longer read. Existing DSH conversations and remote resources are unchanged. Earlier conversations still open, and their training records no longer appear in Playground.
 
-Open a node or use **View receipts** and **Find node**. The date picker, grouped timeline and manual positioning controls have been removed. Stored positions no longer affect visibility. Branching, redoing and comparing prepare drafts. Answer DSH questions separately from execution approval.
+The settings of `eidolon-train` are reduced as well. The old names have no effect, and nothing at startup points them out.
 
-`eidolon_playgrounds` format 8 records branch origins, user message links, measurement scope and input restrictions. Eidolon checks the format on open. Older development databases, migration and downgrade are unsupported.
-
-`train_brief` requires confirmation for new row uses or column mappings. Refusal preserves the brief. Empty splits and new template directories outside the workspace are rejected.
+| Old setting | Now |
+| --- | --- |
+| `maxExperimentGpus` | `maxGpus` |
+| `maxReportBytes` | `maxInputBytes` |
+| `reportSeconds`, `holdoutFile`, `trainingByDefault` | Removed |
 
 ## Migration
 
-1. Finish or reconcile any active jobs on the original installation. Retain any data, reports and model locations you need before upgrading. There is no automatic import.
-2. Rebuild with the bundled `cordis.patch.yml`. For older development databases, configure a fresh `eidolon-playgrounds` path or separate DSH home. Incompatible databases remain closed and intact. The new database starts empty.
-3. Remove project management calls and the `projectId` and `projectRevision` tool arguments. Open a new Session and check that Playground opens without a selection and a second Session starts empty.
-4. Remove `trainingByDefault` from `eidolon-train` and remove calls to `eidolonTraining/followMode` and `eidolonTraining/setMode`. Verify that Standard mode can prepare a plan and handle an unrelated request in the same conversation.
-5. Check history cards in the source Playground. In a new chat in the same workspace, choose **Add data, models or evaluations** and **Find older models and evaluations**. Earlier records are read-only. Bundled single-GPU models with a passing independent test in the current store can be tried in the new chat with separate approval.
-6. When editing a published proposal’s method, model or files through `train_plan`, pin the current item and version with `revise` in `sources`. Give alternatives distinct ids and link the shared design with `use`. List and approve the actual files separately for execution. A change to the set of compared versions also needs a new item id.
-7. Handle `approval/request` for `train_brief` in SDK clients. Verify that declining the initial split saves nothing and accepting starts no job. Approve labels and execution separately. For inspection alone use `train_inspect`.
+1. Before upgrading, finish or check running jobs in the old environment and copy the data, reports and models you need to this computer.
+2. Rebuild and install the plugin. Change the settings of `eidolon-train` in `cordis.patch.yml` and startup patches as listed above.
+3. Remove calls to `train_plan`, `train_brief`, `train_report`, `train_run` and the other old tools, and to `eidolonTraining/followMode` and `eidolonTraining/setMode`. Use `train_trial` instead.
+4. Open an earlier conversation and check that its messages are complete. To continue its work, say so in the conversation. The agent records existing results or measures them again.
+5. Open a new session and check that Playground is empty. After a request, trials appear by themselves.

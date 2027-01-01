@@ -1,12 +1,12 @@
-/** Keeps the agent's other tools out of the plugin's folder, where the acceptance rows and their predictions are. */
+/** Keeps the agent's other tools out of the plugin's folder, where approved orders, their files and private output are. */
 
 import { homedir } from 'node:os'
 import { resolve, sep } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import type { PreToolDecision } from '@deepseek-ai/dsh-tools'
 
-const REASON = 'Refused: that folder belongs to the training plugin. It holds the acceptance rows, and a model that was improved after someone '
-  + 'saw them can no longer be judged by them. train_status gives results and where the model is, train_errors gives wrong self-test rows.'
+const REASON = 'Refused: that folder belongs to the training plugin. It holds approved orders and what programs printed. '
+  + 'Use train_trial: get reads a result, its output and samples, and copies saved files into the working directory.'
 
 /**
  * Check whether a tool call names the folder.

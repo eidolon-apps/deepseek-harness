@@ -14,8 +14,10 @@ const require = createRequire(import.meta.url)
  * @returns the DSH module system and a disposer for its scripts and document.
  */
 export function clientModules(...entries: string[]) {
-  const page = new JSDOM('<!doctype html>', { runScripts: 'outside-only' })
+  const page = new JSDOM('<!doctype html>', { runScripts: 'outside-only', pretendToBeVisual: true })
   const context = page.getInternalVMContext()
+  // JSDOM has no layout, so observed sizes never change.
+  runInContext('window.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} }', context)
   const boot = { rev: 'test', entries: [], batches: [] }
   const [bootstrap] = bootInjections(boot)
   if (bootstrap?.kind !== 'script') throw new Error('Missing DSH module loader')

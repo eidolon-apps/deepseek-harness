@@ -1,6 +1,6 @@
 ---
 kind: upgrade-guide
-description: Eidolon 按会话保存训练记录，取消项目选择。
+description: Eidolon 只保留一种工作单位“试验”，移除训练专用流程和项目选择。
 ---
 
 # Eidolon 训练场
@@ -9,22 +9,22 @@ description: Eidolon 按会话保存训练记录，取消项目选择。
 
 ## 变更
 
-开发版插件为每个主会话提供一个训练场。插件使用 `playgrounds.sqlite`，不再读取 `projects.sqlite` 和 `.eidolon/project.jsonl`。原有 DSH 对话和远端资源保持原状。旧对话中可核对的工具回执会显示为只读历史卡。缺少可识别回执的计划、样本和运行控制不会导入。
+开发版插件为每个主会话提供一个训练场，其中只有**试验**。训练、比较、试用和最终检验都用 `train_trial` 完成，看数据用 `train_inspect`。其他训练工具、任务书、数据审核页、研究方案卡和内置分类训练已经移除，没有兼容代码。
 
-标准模式下，智能体按需使用训练技能。在首页或已有对话的**＋**中选择**选训练方案**或**添加数据、模型或评测**。训练场在右侧栏。每次训练和模型试用都要单独确认。
+插件在 `playgrounds.sqlite` 中使用存储域 `eidolon_trials` 格式 1。旧域的记录留在磁盘上，插件不再读取。原有 DSH 对话和远端资源保持原状，旧对话仍能打开，其中的训练记录不再显示在训练场。
 
-点节点查看依据，也可用**查看回执**与**定位节点**往返。日期切换、分组时间线和手动排列入口已移除。旧位置仍留在存储中，不再影响节点显示。分叉、重做和对比只准备草稿。DSH 选项提问和执行审批分别处理。
+`eidolon-train` 的设置同时精简。旧名字不再起作用，启动时也不会提示。
 
-`eidolon_playgrounds` 格式 8 记录分支起点、用户消息位置、统计范围和输入限制。Eidolon 打开时校验格式。不支持旧开发库的读取、迁移或降级。
-
-`train_brief` 新增行用途或改变列映射前需确认。拒绝后保留原任务书。没有可用行或需要在工作区外新建模板目录时，工具拒绝保存。
+| 旧设置 | 现在 |
+| --- | --- |
+| `maxExperimentGpus` | `maxGpus` |
+| `maxReportBytes` | `maxInputBytes` |
+| `reportSeconds`、`holdoutFile`、`trainingByDefault` | 已移除 |
 
 ## 迁移
 
-1. 升级前在原环境完成或核查运行中的作业，保留需要的数据、报告和模型位置。插件不会自动导入旧记录。
-2. 用随附的 `cordis.patch.yml` 重新构建插件。旧开发库需另配新的 `eidolon-playgrounds` 路径或独立的 DSH 主目录。格式不符时原库保持关闭，文件不变，新库从空记录开始。
-3. 移除项目管理调用和工具参数 `projectId`、`projectRevision`。打开新会话，确认无需选择就能进入训练场，再开一个会话确认训练场为空。
-4. 删除 `eidolon-train` 中的 `trainingByDefault` 配置以及对 `eidolonTraining/followMode` 和 `eidolonTraining/setMode` 的调用。在标准模式下确认同一对话可以制定训练方案，也可以处理普通请求。
-5. 在原对话打开训练场核对历史卡。在同一工作区的新会话点**添加数据、模型或评测**，勾选**查找更早的模型和评测**。早期记录只读。当前版本通过独立复测的内置单卡模型可在新对话单独申请试用。
-6. 直接调用 `train_plan` 修改已发布方案的方法、模型或文件时，在 `sources` 中用 `revise` 指明当前条目和版本。给新的候选项独立标识，用 `use` 关联共用方案。执行前另列实际文件并审批。改变比较对象或其版本时也要使用新的条目标识。
-7. 保存任务书的 SDK 客户端需处理 `train_brief` 的 `approval/request`。拒绝首次划分后应没有任务书，同意后应没有作业。标注审核和执行仍需独立授权。只检查原表时只用 `train_inspect`。
+1. 升级前在原环境完成或核查运行中的作业，把需要的数据、报告和模型取回本机。
+2. 重新构建并安装插件。按上表修改 `cordis.patch.yml` 和启动补丁中 `eidolon-train` 的设置。
+3. 移除对 `train_plan`、`train_brief`、`train_report`、`train_run` 等旧工具以及 `eidolonTraining/followMode`、`eidolonTraining/setMode` 的调用，改用 `train_trial`。
+4. 打开一个旧对话，确认消息完整。需要继续其中的工作时，直接在对话里说明，智能体会从已有结果登记或重新测量。
+5. 新建会话，确认训练场为空，发送一个请求后试验自动出现。

@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as shellEnv from '@deepseek-ai/dsh-shell-env'
 import type { ToolExecution } from '@deepseek-ai/dsh-tools'
-import { approvalReason } from '../src/gate.ts'
+import { approvalReason, GUARDED } from '../src/gate.ts'
 import { en, zh } from '../src/locales.ts'
 import { SIGN_IN_MESSAGE } from '../src/refusal.ts'
 import { EidolonCli } from '../src/cli.ts'
@@ -229,23 +229,24 @@ describe('account', () => {
 describe('approval', () => {
   const PATH = '/home/me/.dsh/eidolon-infra/cli/bin/eidolon'
 
-  it('marks only the reviewed shell execution for a direct run', async () => {
+  it('names only the reviewed commands to the client of that shell execution', async () => {
     await host.ctx.plugin(shellEnv)
     await host.load()
     const check = async (command: string) => {
       const exec = { name: 'bash', arguments: { command }, token: {} } as ToolExecution
       const decision = await host.ctx.waterfall('tools/pre-execute', exec, async () => ({ kind: 'allow' as const }))
-      return [decision.kind, host.ctx.shellEnv.collect(exec).DSH_EIDOLON_RUN]
+      return [decision.kind, host.ctx.shellEnv.collect(exec).DSH_EIDOLON_COMMANDS]
     }
-    expect(await check(`"${PATH}" run --detach job.py`)).toEqual(['ask', '1'])
+    expect(await check(`"${PATH}" run --detach job.py`)).toEqual(['ask', 'run'])
     expect(await check('./run.sh')).toEqual(['allow', undefined])
     expect(await check(`${PATH} run --help`)).toEqual(['allow', undefined])
-    expect(await check(`${PATH} deploy job.py`)).toEqual(['ask', undefined])
+    expect(await check(`${PATH} deploy job.py && ${PATH} volume rm data x`)).toEqual(['ask', 'deploy,volume rm'])
   })
 
   it.each([
     `${PATH} run job.py`, `"${PATH}" run --detach job.py`, `cd work && ${PATH} deploy job.py`, `${PATH}  shell`,
     `C:\\eidolon.exe run job.py`, `${PATH} python call.py`, `${PATH} endpoint create x`, `${PATH} run --help; ${PATH} run job.py`,
+    `${PATH} deploy job.py # --help`, `${PATH} run job.py --help`, `${PATH} run --help job.py`, `${PATH} container exec x sh`,
   ])('is asked for compute: %s', (command) => { expect(approvalReason(command)).toBe('gate.compute') })
 
   it.each([`${PATH} volume rm data x`, `${PATH} secret delete key`, `${PATH} queue clear q`])(
@@ -253,8 +254,15 @@ describe('approval', () => {
 
   it.each([
     `${PATH} auth status`, `${PATH} app list`, `${PATH} app logs run`, `${PATH} app stop x`, `${PATH} run --help`, `${PATH} run -h`,
+    `${PATH} volume rm --help | head`, `${PATH} deploy --help 2>&1`, `(${PATH} run --help)`,
     `${PATH} volume put data a b`, `${PATH} volume list`, `"${PATH}" volume get experiment-results /run results`, 'npm run build', 'ls eidolon-runs', 'cat eidolon/run.py',
   ])('is not asked for: %s', (command) => { expect(approvalReason(command)).toBeUndefined() })
+
+  it('guards the same commands in the client, which also sees calls hidden in a script', () => {
+    const source = readFileSync(join(import.meta.dirname, '../python/eidolon_cli/main.py'), 'utf8')
+    const guarded = /^GUARDED = \{(.*?)^\}/msu.exec(source)?.[1]?.match(/(?<=")[a-z -]+(?=")/gu)?.filter(name => /[a-z]/u.test(name))
+    expect(guarded?.sort()).toEqual(Object.values(GUARDED).flat().sort())
+  })
 })
 
 describe('text', () => {

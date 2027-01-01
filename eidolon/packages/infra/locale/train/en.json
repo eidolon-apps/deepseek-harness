@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Research and training",
-    "description": "Inspect data, compare experiments, train and deliver models in chat. The eidolon command stays available when this component is off."
+    "description": "Inspect data, train, compare and try models in chat. The eidolon command stays available when this component is off."
   }
 }

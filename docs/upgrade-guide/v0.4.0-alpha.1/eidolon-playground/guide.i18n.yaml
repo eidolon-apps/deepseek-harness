@@ -3,14 +3,14 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write docs/upgrade-guide/v0.4.0-alpha.1/eidolon-playground/guide.md
 /:
-  en: 135d94830a13747f
-  zh: 4e012ace511e1d67
+  en: 3aec88189fbbc5aa
+  zh: 3e48d2c7f2f77f25
 /eidolon-playground:
   en: 3146b6b8ac4b3677
   zh: 90ac730b39e388e7
 /eidolon-playground/change:
-  en: cf06c1108e8f274a
-  zh: 91e88ad512b7545f
+  en: 5b179dd0413911a9
+  zh: 5bc29ba515ad8382
 /eidolon-playground/migration:
-  en: e45c6bd7e6d7c554
-  zh: 528ffc71ed82eb4e
+  en: 90a29ebfe6db403f
+  zh: 0e432cbd8c2b6fa9

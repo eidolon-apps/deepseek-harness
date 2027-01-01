@@ -4,8 +4,6 @@ import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { ToolRegistryUnavailableError } from '@deepseek-ai/dsh-tools'
 import type { SkillRegistration } from '@deepseek-ai/dsh-skill'
-import { recordTools } from '../shared/artifacts.ts'
-import { REVISION_TOOL } from '../shared/revision.ts'
 
 declare module '@deepseek-ai/cordis' {
   interface Events {
@@ -17,7 +15,8 @@ declare module '@deepseek-ai/cordis' {
   }
 }
 
-const names: readonly string[] = [...recordTools, REVISION_TOOL]
+/** Every tool of this plugin for the agent. */
+const names: readonly string[] = ['train_inspect', 'train_trial']
 
 /** @param ctx - training plugin scope. @param agent - current DSH Agent.
  * @returns whether this main Agent has the skill loader in its effective preset.
@@ -41,7 +40,10 @@ export function supportsTraining(ctx: Context, agent: Agent): boolean {
 export function registerTraining(ctx: Context, rules: string, skill: SkillRegistration): void {
   const active = new Map<Agent, { available: boolean; dispose(): void }>()
   let storageReady = false
+  // A configuration change restarts the same fiber, so its uid does not show that this registration ended.
+  let ended = false
   const sync = (agent: Agent) => {
+    if (ended) return
     const available = storageReady && supportsTraining(ctx, agent)
     const current = active.get(agent)
     if (current?.available === available) return
@@ -51,10 +53,10 @@ export function registerTraining(ctx: Context, rules: string, skill: SkillRegist
     ctx.emit('eidolon/availability-changed', agent.session.id)
   }
   const refresh = () => {
-    if (ctx.fiber.uid === null) return
     for (const agent of ctx.get('agents')?.list() ?? []) sync(agent)
   }
   ctx.effect(() => () => {
+    ended = true
     for (const entry of active.values()) entry.dispose()
     active.clear()
   }, 'eidolon: session training tools')
@@ -76,7 +78,6 @@ export function registerTraining(ctx: Context, rules: string, skill: SkillRegist
     queued = true
     queueMicrotask(() => {
       queued = false
-      if (ctx.fiber.uid === null) return
       for (const agent of active.keys()) {
         if (agent.status === 'idle') sync(agent)
       }

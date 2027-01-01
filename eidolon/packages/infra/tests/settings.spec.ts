@@ -67,7 +67,7 @@ it('allows the six direct CPU commands in a research session without waiving del
   for (const label of ['baseline', 'one', 'two', 'three', 'four', 'history']) {
     const auto = await shell(run.replace('experiment', label))
     expect(auto.decision).toBe('allow')
-    expect(auto.env).toMatchObject({ DSH_EIDOLON_RUN: '1', DSH_EIDOLON_LOGIN: key, DSH_EIDOLON_SITE: SERVER })
+    expect(auto.env).toMatchObject({ DSH_EIDOLON_COMMANDS: 'run', DSH_EIDOLON_LOGIN: key, DSH_EIDOLON_SITE: SERVER })
   }
   expect((await shell(run, 'ask')).decision).toBe('ask')
   expect((await shell(run, 'deny')).decision).toBe('deny')

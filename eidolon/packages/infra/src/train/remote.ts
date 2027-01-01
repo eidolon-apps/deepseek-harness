@@ -1,77 +1,39 @@
-/** Owner-only training history and local material previews. */
+/** What the page of the owner reads about the trials of a conversation. */
 
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-api-remote-access'
-import type {} from '@deepseek-ai/dsh-session-persistence'
+import { brandString } from '@deepseek-ai/dsh-brand'
+import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { Remote, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
-import type {} from '@deepseek-ai/dsh-working-directory'
-import type {
-  EidolonTrainingErrors, EidolonTrainingErrorsInput, EidolonTrainingSnapshot, EidolonTrainingSnapshotInput,
-  PlaygroundHistory, TrainingState, PlaygroundSession,
-  ReviewExamples, ReviewExamplesInput,
-} from '../shared/training.ts'
-import { listAssets } from './assets.ts'
-import type { ArtifactLocations } from './artifacts.ts'
-import type { AssetRequest, AssetList } from '../shared/assets.ts'
-import { localDirectory } from './session-directory.ts'
-import { boardAccess, failure, preview, trainingState, reviewExamples } from './access.ts'
-import { watchWorkspace } from './playgrounds/watch.ts'
-import type { Reports } from './reports.ts'
+import type { PlaygroundSession, TrainingSnapshot, TrainingState } from '../shared/training.ts'
+import type { TrialEvidence, TrialEvidenceInput, TrialMediaContent, TrialMediaInput } from '../shared/trials.ts'
+import { failure, readRecord, trainingState } from './access.ts'
+import { watchRecord } from './playgrounds/watch.ts'
 import type { Runs } from './runs.ts'
-import { readSelfTestErrors, readTrainingView } from './view.ts'
-import { visiblePlan } from './fact-view.ts'
-
-export { EidolonBoard } from './playgrounds/board-remote.ts'
+import { trialsOf, type TrialSource } from './trials.ts'
 
 declare module '@deepseek-ai/cordis' {
   interface Context {
-    /** Training workspace for the Session owner. */
+    /** Trials of a conversation for its owner. */
     eidolonTraining: EidolonTraining
   }
 }
 
-/** Reads the committed Session directory without opening a Session or creating an Agent. */
-export class EidolonTraining extends TypertRemoteService {
-  /**
-   * @param ctx - Session projections and Remote access for this Host.
-   * @param runs - the training plugin's live progress reader.
-   * @param maxViewBytes - maximum bytes to read from a single training record.
-   * @param locations - published result reader for an optional historical search.
-   * @param reports - plan and aggregate reports from this Host.
-   */
-  constructor(
-    ctx: Context, private readonly runs: Pick<Runs, 'progress' | 'selfTest'>, private readonly maxViewBytes: number,
-    private readonly reports: Pick<Reports, 'summary'>, private readonly locations?: ArtifactLocations,
-  ) {
-    super(ctx, 'eidolonTraining')
-    ctx.effect(() => () => this.lifetime.abort())
-  }
+/** Sample rows of one page. */
+const PAGE_ROWS = 10
 
+/** Reads published records without opening a Session or creating an Agent. */
+export class EidolonTraining extends TypertRemoteService {
   private readonly lifetime = new AbortController()
 
-  /** List authorized read-only inputs from other main Sessions in this Workspace. */
-  @Remote({ resources: { session: input => input.sessionId } })
-  async assets(input: AssetRequest, signal: AbortSignal): Promise<AssetList> {
-    return listAssets(this.ctx, input.sessionId, signal, this.locations,
-      input.history === 'all' ? 'all' : input.history ? new Set([input.history]) : undefined)
-  }
-
-  /** List the reachable decisions of this Session. */
-  @Remote({ resources: { session: input => input.sessionId } })
-  async history(input: PlaygroundSession, signal: AbortSignal): Promise<PlaygroundHistory> {
-    const { sessionId } = input
-    try {
-      const { store, workspaceId } = await boardAccess(this.ctx, sessionId, signal)
-      const snapshot = store.get(sessionId)
-      if (snapshot && snapshot.workspaceId !== workspaceId) return { state: 'mismatch' }
-      return { state: 'ready', versions: store.history(sessionId) }
-    } catch (error) { return failure(error) }
-  }
-
-  /** Show a transient training sample only for the original Session's current record and local material. */
-  @Remote({ resources: { session: input => input.sessionId } })
-  async reviewExamples(input: ReviewExamplesInput, signal: AbortSignal): Promise<ReviewExamples> {
-    return reviewExamples(this.ctx, input, signal, this.maxViewBytes)
+  /**
+   * @param ctx - context with Remote access to this Host.
+   * @param runs - live calls of this Host.
+   * @param results - output, samples and media of ended runs on this Host.
+   */
+  constructor(ctx: Context, private readonly runs: Pick<Runs, 'observer'>, private readonly results: TrialSource) {
+    super(ctx, 'eidolonTraining')
+    ctx.effect(() => () => { this.lifetime.abort() })
   }
 
   /** Coalesce invalidations and emit only changes visible to the current owner. */
@@ -80,49 +42,68 @@ export class EidolonTraining extends TypertRemoteService {
     const peer = this.ctx.invocation?.peer
     if (peer?.principal.kind !== 'owner') { yield { state: 'forbidden' }; return }
     const lifetime = AbortSignal.any([signal, peer.signal, this.lifetime.signal])
-    yield* watchWorkspace(this.ctx, lifetime, () => trainingState(this.ctx, input.sessionId, lifetime), input.sessionId)
+    yield* watchRecord(this.ctx, lifetime, () => trainingState(this.ctx, input.sessionId, lifetime), input.sessionId)
   }
 
   /**
-   * Read a brief and its run. Unqualified requests open the latest record view.
-   * @param input - Session and optional record-bound selection.
+   * Read everything recorded in one conversation.
+   * @param input - main Session.
    * @param signal - cancelled when the client releases this request.
-   * @returns a read-only summary, or a state with no record data on denial, absence or read failure.
+   * @returns its goal, measure, trials and looks at data, or a state without record data.
    */
   @Remote({ resources: { session: input => input.sessionId } })
-  async snapshot(input: EidolonTrainingSnapshotInput, signal: AbortSignal): Promise<EidolonTrainingSnapshot> {
+  async snapshot(input: PlaygroundSession, signal: AbortSignal): Promise<TrainingSnapshot> {
     try {
-      const record = await preview(this.ctx, input.sessionId, signal, input.commitId)
-      const view = readTrainingView(record, this.runs, input)
-      if (!record || (view.state !== 'ready' && (input.version !== undefined || input.runId !== undefined))) return view
-      const plan = visiblePlan(this.reports.summary(record), this.ctx.sessions.get(input.sessionId), this.locations)
-      if (!plan) return view
-      if (view.state === 'ready') return { ...view, plan }
-      return { state: 'empty', plan }
-    } catch (error) { return readFailure(error) }
+      const { record } = await readRecord(this.ctx, input.sessionId, signal)
+      const { work, revision } = record
+      const { goal, objective, looks } = work
+      return {
+        state: 'ready', revision, ...goal && { goal }, ...objective && { objective },
+        trials: trialsOf(work, this.runs.observer(record)), looks: looks.toReversed(),
+      }
+    } catch (error) { return failure(error) }
   }
 
   /**
-   * Read one page of wrong predictions after an explicit request for a completed local run.
-   * @param input - Session, exact record, version, run and page offset.
+   * Read the program output and one page of samples of an exact attempt after an explicit request.
+   * @param input - Session, trial version, attempt and first sample row.
    * @param signal - cancelled when the client releases this request.
-   * @returns self-test mistakes only, or a state without record data.
+   * @returns the output stored on this Host, or a state without record data. Never another attempt's output.
    */
-  @Remote({ resources: { session: input => input.sessionId } })
-  async selfTestErrors(input: EidolonTrainingErrorsInput, signal: AbortSignal): Promise<EidolonTrainingErrors> {
-    const { sessionId, commitId } = input
+  @Remote({ resources: { session: input => brandString<SessionId>(input.sessionId) } })
+  async trialEvidence(input: TrialEvidenceInput, signal: AbortSignal): Promise<TrialEvidence> {
+    const { run, offset = 0 } = input
     try {
-      await boardAccess(this.ctx, sessionId, signal, true)
-      const local = await localDirectory(this.ctx, sessionId, signal)
-      if (!local) return { state: 'unavailable' }
-      const record = await preview(this.ctx, sessionId, signal, commitId, local.folder)
-      if (!local.current()) return { state: 'unavailable' }
-      return readSelfTestErrors(record, this.runs, input, this.maxViewBytes)
-    } catch (error) { return readFailure(error) }
+      const attempt = await this.attempt(input, signal)
+      if (!attempt || !Number.isSafeInteger(offset) || offset < 0) return { state: 'mismatch' }
+      const evidence = await this.results.evidence(attempt.record, attempt.value, run, { offset, limit: PAGE_ROWS })
+      attempt.checkAccess()
+      return evidence ? { state: 'ready', ...evidence } : { state: 'unavailable' }
+    } catch (error) { return failure(error) }
   }
-}
 
-function readFailure(error: unknown): { state: 'forbidden' | 'unavailable' | 'mismatch' } {
-  const { state } = failure(error)
-  return { state: state === 'forbidden' || state === 'mismatch' ? state : 'unavailable' }
+  /**
+   * Read one picture, sound or video that a sample of an exact attempt shows.
+   * @param input - Session, trial version, attempt and saved file.
+   * @param signal - cancelled when the client releases this request.
+   * @returns the copy kept on this Host, or a state without content. Never a file of another attempt.
+   */
+  @Remote({ resources: { session: input => brandString<SessionId>(input.sessionId) } })
+  async trialMedia(input: TrialMediaInput, signal: AbortSignal): Promise<TrialMediaContent> {
+    try {
+      const attempt = await this.attempt(input, signal)
+      if (!attempt) return { state: 'mismatch' }
+      const media = this.results.media(attempt.record, attempt.value, input.run, input.path)
+      attempt.checkAccess()
+      return media ? { state: 'ready', ...media } : { state: 'unavailable' }
+    } catch (error) { return failure(error) }
+  }
+
+  /** The record and version that hold the named attempt, for an owner with current access. */
+  private async attempt({ sessionId, id, version, run }: Omit<TrialEvidenceInput, 'offset'>, signal: AbortSignal) {
+    const { record, checkAccess } = await readRecord(this.ctx, brandString<SessionId>(sessionId), signal)
+    const value = record.work.versions.find(({ trial }) => trial.id === id && trial.version === version)
+    if (!value || (value.start?.run !== run && !value.previous?.some(prior => prior.start.run === run))) return
+    return { record, value, checkAccess }
+  }
 }

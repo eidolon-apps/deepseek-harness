@@ -5,7 +5,7 @@ import { HarnessError } from '@deepseek-ai/dsh-llm'
 
 /** Failure classes the training tools report. */
 export type TrainingErrorCode =
-  | 'DATA_UNREADABLE' | 'BRIEF_INVALID' | 'BRIEF_NOT_READY' | 'BRIEF_OUTDATED' | 'RUN_NOT_FOUND' | 'RUN_ACTIVE' | 'INFRA_FAILED' | 'RECORD_DAMAGED'
+  | 'DATA_UNREADABLE' | 'TRIAL_INVALID' | 'TRIAL_NOT_READY' | 'TRIAL_OUTDATED' | 'RUN_NOT_FOUND' | 'RUN_ACTIVE' | 'INFRA_FAILED' | 'RECORD_DAMAGED'
 
 /** A failure whose message tells the model what to change. */
 export class TrainingError extends HarnessError {

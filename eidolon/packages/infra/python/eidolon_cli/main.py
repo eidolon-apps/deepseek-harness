@@ -17,6 +17,17 @@ REPLACED = {
     "skills": "the eidolon-infra skill",
 }
 
+#: Commands that start compute, publish or delete. `src/gate.ts` asks the user about the same ones.
+GUARDED = {
+    "run", "deploy", "serve", "shell", "python", "endpoint create", "server deploy", "image build",
+    "app rollback", "app rollover", "app promote", "container exec",
+    "volume delete", "volume rm", "secret delete", "environment delete", "dict delete", "dict clear", "queue delete", "queue clear",
+    "image names delete",
+}
+
+#: Width of output that no terminal shows, such as the one an agent reads. The client cuts its status lines at the width,
+#: and its default of 80 columns loses the end of a web address.
+UNSEEN_COLUMNS = "200"
 
 #: Ends every message about a missing or refused sign-in. The DSH plugin looks for it to check the account again.
 SIGN_IN = "Sign in on the Eidolon Infra plugin page."
@@ -89,12 +100,22 @@ def _signed_in(work: Callable[[], object]) -> None:
         sys.exit(3)
 
 
+def _guarded(arguments: list[str]) -> str | None:
+    """The guarded command these arguments run. A request for the client's own help runs nothing."""
+    for size in (1, 2, 3):
+        name = " ".join(arguments[:size])
+        if name in GUARDED:
+            return None if arguments[size:] in (["--help"], ["-h"]) else name
+    return None
+
+
 def main() -> None:
     arguments = sys.argv[1:]
     command = arguments[0] if arguments else None
     expected_site = os.environ.pop("DSH_EIDOLON_SITE", None)
     expected_login = os.environ.pop("DSH_EIDOLON_LOGIN", None)
     expected_grant = os.environ.pop("DSH_EIDOLON_GRANT", None)
+    reviewed = os.environ.pop("DSH_EIDOLON_COMMANDS", "").split(",")
     try:
         if command == "auth":
             sys.exit(_auth(arguments[1:], expected_site))
@@ -102,16 +123,12 @@ def main() -> None:
     except sites.SiteError as error:
         print(f"eidolon: {error}", file=sys.stderr)
         sys.exit(2)
-    # Shell wrappers can hide a submission from DSH's command review. Refuse before importing the user's job.
-    if (
-        command == "run"
-        and arguments[1:] not in (["--help"], ["-h"])
-        and os.environ.get("DSH_SHELL") == "1"
-        and os.environ.get("DSH_EIDOLON_RUN") != "1"
-    ):
+    # A script can hide a call from DSH's review of the shell command. Refuse it before importing the user's job.
+    guarded = _guarded(arguments)
+    if guarded and os.environ.get("DSH_SHELL") == "1" and guarded not in reviewed:
         print(
-            "eidolon: no job submitted. Run the bundled eidolon run --detach job.py command directly "
-            "in the DSH shell so the user can review it. Stop if approval was denied.",
+            f"eidolon: nothing was submitted, published or deleted. Run the bundled `eidolon {guarded}` command directly "
+            "in the DSH shell, not from a script, so the user can review it. Stop if approval was denied.",
             file=sys.stderr,
         )
         sys.exit(2)
@@ -131,6 +148,8 @@ def main() -> None:
         # The client's own message would send people to modal.com.
         print(f"eidolon: not signed in to Eidolon Infra. {SIGN_IN}", file=sys.stderr)
         sys.exit(3)
+    if not sys.stdout.isatty():
+        os.environ.setdefault("COLUMNS", UNSEEN_COLUMNS)
     if command == "python":
         sys.exit(_python(arguments[1:]))
     import modal.__main__ as client

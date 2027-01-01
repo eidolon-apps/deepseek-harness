@@ -1,29 +1,25 @@
 /** Resolve training operations from the invoking main Session. */
 import type { Context } from '@deepseek-ai/cordis'
-import { extractTextContent } from '@deepseek-ai/dsh-llm/message'
+import { HarnessError } from '@deepseek-ai/dsh-error'
 import type { ToolExecution } from '@deepseek-ai/dsh-tools'
 import { TrainingError } from './error.ts'
-import { proposalMention } from '../shared/artifacts.ts'
 import { playgroundStore } from './access.ts'
-import type { ArtifactLocations } from './artifacts.ts'
-import { checkFactMessages } from './fact-view.ts'
-import { TrainingRecord } from './record.ts'
+import { receiptId, TrainingRecord } from './record.ts'
 
 // DSH calls the approval hook and the tool separately with the same execution token.
 // Check the original Session, directory and turn again on every subsequent lookup.
 const originChecks = new WeakMap<ToolExecution['token'], () => void>()
 
 function stale(): never {
-  throw new TrainingError('The Session or its training record changed. Reopen Playground and review the latest version.', 'BRIEF_OUTDATED')
+  throw new TrainingError('The conversation or its record changed. Read the trial again before continuing.', 'TRIAL_OUTDATED')
 }
 
 /** @param ctx - Host providing the current Session.
  * @param exec - invoking tool call.
  * @param folder - verified local directory for inputs.
- * @param locations - read the current Session projection owner when publishing a plan with message links.
  * @returns a working copy bound to the Session, its Workspace and this execution.
  */
-export function toolRecord(ctx: Context, exec: ToolExecution, folder: string, locations?: () => ArtifactLocations | undefined): TrainingRecord {
+export function toolRecord(ctx: Context, exec: ToolExecution, folder: string): TrainingRecord {
   originChecks.get(exec.token)?.()
   const agent = exec.agent
   const session = agent?.session
@@ -31,10 +27,6 @@ export function toolRecord(ctx: Context, exec: ToolExecution, folder: string, lo
   const sessionId = session.id
   const owner = ctx.get('workspaceRegistry')?.resolveBySession(sessionId)
   const workspaceId = owner?.id ?? null
-  const prompt = session.deriveMessages().findLast(message => message.role === 'user' && message.source.kind === 'user')
-  if (prompt && proposalMention(extractTextContent(prompt.content, { separator: '\n' }))?.revise) {
-    throw new TrainingError('A proposal revision is for review only.', 'BRIEF_NOT_READY')
-  }
   const store = playgroundStore(ctx)
   const turnOf = () => ctx.get('agents')?.turnBoundaryOf(session).openTurnStartSeq
   const turn = turnOf()
@@ -56,7 +48,6 @@ export function toolRecord(ctx: Context, exec: ToolExecution, folder: string, lo
     let revision = base?.revision ?? 0
     return new TrainingRecord(folder, {
       sessionId, ...owner && { workspace: owner.title }, revision, entries: base?.entries ?? [],
-      ...base && { commitId: base.commitId },
       reopen: read,
       checkDispatch(expected) {
         checkAccess()
@@ -64,27 +55,41 @@ export function toolRecord(ctx: Context, exec: ToolExecution, folder: string, lo
       },
       async publish(entries) {
         const source = { workspaceId, revision, sessionId, entries }
-        const single = entries[0]
-        if (entries.length === 1 && single?.kind === 'delivery' && single.state !== 'unknown') {
-          return store.publishReceipt({ ...source, operationId: JSON.stringify(['delivery', single.request]) })
-        }
-        if (entries.every(entry => ['submitted', 'end', 'report-end'].includes(entry.kind))) {
-          const operationId = JSON.stringify(entries.map(item => [item.kind, 'run' in item ? item.run : 'id' in item ? item.id : '']))
-          return store.publishReceipt({ ...source, operationId })
-        }
-        const result = await store.publish({
-          ...source, operationId: JSON.stringify([exec.callId, revision]),
-          checkAccess() {
-            checkAccess()
-            checkFactMessages(session, entries, locations?.())
-          },
-        })
-        revision = result.revision
-        return result
+        // How a run ended is recorded even after the conversation moved on.
+        const published = await (entries.every(entry => entry.kind === 'end')
+          ? store.publishReceipt({ ...source, operationId: receiptId(entries) })
+          : store.publish({ ...source, operationId: JSON.stringify([exec.callId, revision]), checkAccess }))
+        ;({ revision } = published)
+        return revision
       },
     })
   }
   checkAccess()
   originChecks.set(exec.token, checkAccess)
   return read()
+}
+
+/** Publications from other jobs can land between reading and writing. Applying the same change to the new head is always safe. */
+const ATTEMPTS = 5
+
+/**
+ * Change the record and publish it, on the newest head.
+ * @param ctx - Host providing the current Session.
+ * @param exec - invoking tool call.
+ * @param folder - verified local directory for inputs.
+ * @param change - stages entries. It runs again when a receipt was published in the meantime.
+ * @returns the published record and what the last run of `change` returned.
+ */
+export async function publishChange<T>(ctx: Context, exec: ToolExecution, folder: string, change: (record: TrainingRecord) => T): Promise<{ record: TrainingRecord; value: T }> {
+  for (let attempt = 1; ; attempt++) {
+    const record = toolRecord(ctx, exec, folder)
+    const value = change(record)
+    exec.signal.throwIfAborted()
+    try {
+      await record.commit()
+      return { record, value }
+    } catch (error) {
+      if (!(error instanceof HarnessError) || error.code !== 'PLAYGROUND_CONFLICT' || attempt === ATTEMPTS) throw error
+    }
+  }
 }

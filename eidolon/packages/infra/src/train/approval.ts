@@ -1,17 +1,7 @@
-/** The card that starts training: what will run, on what, and for how long at most. */
+/** Words of a confirmation card: what will run, on what, and for how long at most. */
 
-import type { Context } from '@deepseek-ai/cordis'
-import { computeDecision } from '../approval.ts'
-import type { Agent } from '@deepseek-ai/dsh-agent'
-import type { PreToolDecision } from '@deepseek-ai/dsh-tools'
-import { z } from 'zod'
-import type { Brief } from './brief.ts'
-import { TEXT_ROUTE } from './code.ts'
-import { TrainingError } from './error.ts'
-import { destinationLabel, type Identity } from './identity.ts'
-import { toolRecord } from './tool-record.ts'
-import { TrainingRecord } from './record.ts'
-import type { Runs } from './runs.ts'
+import type { Identity } from './identity.ts'
+import type { TrainingRecord } from './record.ts'
 
 /** @param value - one user-controlled field. @returns a quoted value without Markdown or directional controls. */
 export function approvalQuote(value: string): string {
@@ -19,73 +9,60 @@ export function approvalQuote(value: string): string {
     `\\u{${character.codePointAt(0)!.toString(16)}}`)
 }
 
+/** The same statement in each language of the dialog. */
+export interface CardText { readonly en: string; readonly zh: string }
+
+/**
+ * Join the sentences of a card. DSH shows plain text and folds line breaks, so every line is a complete sentence.
+ * @param lines - sentences, with an absent one for whatever does not apply.
+ * @returns the text for the dialog.
+ */
+export function sentences(...lines: readonly (CardText | false | undefined)[]): CardText {
+  const said = lines.filter(line => !!line)
+  return { en: said.map(line => line.en).join('\n'), zh: said.map(line => line.zh).join('\n') }
+}
+
+/** @param account - connected recipient. @returns its host name. The account and environment stay in the audit reason. */
+export function siteName({ site }: Pick<Identity, 'site'>): CardText {
+  const host = URL.canParse(site) ? new URL(site).hostname : approvalQuote(site)
+  return { en: `Eidolon Infra (${host})`, zh: `Eidolon Infra（${host}）` }
+}
+
+/** @param seconds - a time limit. @returns the exact limit in units people use. */
+export function timeText(seconds: number): CardText {
+  const parts = [[Math.floor(seconds / 3600), 'h', '小时'], [Math.floor(seconds / 60) % 60, 'min', '分钟'], [seconds % 60, 's', '秒']] as const
+  const used = parts.filter(([count]) => count)
+  return { en: used.map(([count, unit]) => `${String(count)} ${unit}`).join(' '), zh: used.map(([count, , unit]) => `${String(count)} ${unit}`).join(' ') }
+}
+
+/** @param gpus - requested count. @returns the hardware named after a time limit. */
+export function hardwareText(gpus: number): CardText {
+  return gpus ? { en: `on ${String(gpus)} GPU${gpus === 1 ? '' : 's'}`, zh: `用 ${String(gpus)} 张 GPU` } : { en: 'without a GPU', zh: '不用 GPU' }
+}
+
+/** @param bytes - total size. @returns it with one unit. */
+export function sizeText(bytes: number): string {
+  return bytes < 1000 ? `${String(bytes)} B` : bytes < 1e6 ? `${(bytes / 1e3).toFixed(1)} KB` : `${(bytes / 1e6).toFixed(1)} MB`
+}
+
+/** @param names - paths or titles. @param count - noun with its measure word for a longer list. @returns at most three names and the total. Chinese text follows the `zh` form directly. */
+export function namesText(names: readonly string[], count: CardText = { en: 'files', zh: '个文件' }): CardText {
+  const shown = names.slice(0, 3).map(approvalQuote)
+  if (names.length <= 3) return { en: shown.join(', '), zh: shown.join('、') + ' ' }
+  const total = String(names.length)
+  return { en: `${shown.join(', ')} and others, ${total} ${count.en} in total,`, zh: `${shown.join('、')} 等 ${total} ${count.zh}` }
+}
+
 /**
  * @param record - a Host-resolved record and its Workspace.
- * @param text - action, recipient and limits shown for the operation.
- * @returns the exact target for the audit log and a compact target for the confirmation dialog.
+ * @param text - short statement for the user.
+ * @param audit - complete scope for the log, when the dialog shows less.
+ * @returns the exact target and scope for the audit log, and the statement for the confirmation dialog.
  */
-export function confirmationCard(record: TrainingRecord, text: { en: string; zh: string }) {
+export function confirmationCard(record: TrainingRecord, { en, zh }: CardText, audit = en) {
   const target = record.workspace && approvalQuote(record.workspace)
-  if (!target) return { reason: text.en, displayReason: text }
   return {
-    reason: `Workspace ${target} · Session ${record.sessionId} · r${String(record.revision)}. ${text.en}`,
-    displayReason: { en: `${text.en}\n${target}`, zh: `${text.zh}\n${target}` },
+    reason: target ? `Workspace ${target} · Session ${record.sessionId} · r${String(record.revision)}. ${audit}` : audit,
+    displayReason: { en, zh },
   }
-}
-
-/** Name of the tool that the card belongs to. */
-export const RUN_TOOL = 'train_run'
-
-/**
- * Write the card's text.
- * @param brief - the version to approve.
- * @param identity - the connected recipient of code and data.
- * @returns the text in each language of the plugin.
- */
-export function approvalText({ draft, facts }: Brief, identity: Identity): { en: string; zh: string } {
-  const { gpus = 0, memory_gib: memory } = draft.method ?? {}
-  const summary = (draft.method?.summary ?? '').replace(/[.。]+$/u, '')
-  const rows = String(facts.train + facts.dev + facts.test)
-  const minutes = String(draft.minutes ?? 0)
-  const destination = destinationLabel(identity)
-  const limit = draft.standard.limits.find(item => item.metric === 'wrong')?.max
-  const builtIn = draft.method?.code === TEXT_ROUTE
-  const extra = builtIn && limit !== undefined
-  const proposed = draft.suggested.includes('standard.wrong')
-  const params = draft.method?.params
-  const priority = params?.priority_label
-  const cost = params?.miss_cost
-  const names = builtIn && typeof params?.label_names === 'string' ? z.record(z.string(), z.string()).parse(JSON.parse(params.label_names)) : undefined
-  const priorityName = typeof priority === 'string' ? approvalQuote(String(names?.[priority] ?? priority)) : undefined
-  const goal = builtIn ? approvalQuote(draft.goal) : summary
-  const decision = builtIn && priorityName && typeof cost === 'number'
-  return {
-    en: `Train ${goal}. ${gpus === 0 ? 'CPU only' : `${String(gpus)} GPU`}${memory === undefined ? '' : `, ${String(memory)} GiB of memory`}, at most ${minutes} minutes for training and acceptance. `
-      + `Sends ${rows} rows of ${draft.data.file} and the training code to Eidolon Infra (${destination}).`
-      + (decision ? `\nPrioritize ${priorityName} (miss cost ×${cost}). More cases may require review. Compare after training.` : '')
-      + (extra ? `\n${facts.train} training, ${facts.dev} review and ${facts.test} reserved examples. ${proposed ? 'Suggested maximum' : 'Maximum'} error rate ${limit}% including sampling uncertainty. No deployment.` : ''),
-    zh: `训练目标为 ${goal}。${gpus === 0 ? '只用 CPU' : `用 ${String(gpus)} 张显卡`}${memory === undefined ? '' : `、${String(memory)} GB 内存`}，训练加验收最多 ${minutes} 分钟。`
-      + `会把 ${draft.data.file} 里的 ${rows} 条数据和训练代码传到 Eidolon Infra（${destination}）。`
-      + (decision ? `\n优先少漏掉 ${priorityName}，漏判代价按 ${cost} 倍计算。可能需要多看一些，实际变化请对比评测结果。` : '')
-      + (extra ? `\n${facts.train} 条用于学习，${facts.dev} 条可看错例，另留 ${facts.test} 条验收。${proposed ? '建议' : ''}算上抽样误差后，判错比例不超过 ${limit}%。本次不发布。` : ''),
-  }
-}
-
-/**
- * Ask before starting training unless the destination already has automatic compute authorization.
- * @param ctx - the plugin's Context, which owns the listener.
- * @param runs - checks whether the version can be trained.
- * @param folderOf - an agent's working directory.
- */
-export function registerApproval(ctx: Context, runs: Runs, folderOf: (agent: Agent) => string): void {
-  ctx.on('tools/pre-execute', async (exec, next): Promise<PreToolDecision> => {
-    const decision = await next()
-    if (exec.name !== RUN_TOOL || (decision.kind !== 'allow' && decision.kind !== 'ask') || exec.agent === undefined) return decision
-    const { version } = exec.arguments as { readonly version?: unknown }
-    const folder = folderOf(exec.agent)
-    const record = toolRecord(ctx, exec, folder)
-    if (record === undefined) throw new TrainingError('write the brief before starting training', 'BRIEF_NOT_READY')
-    const { brief, identity, automatic } = await runs.forApproval(record, Number(version), exec)
-    return computeDecision(decision, automatic ? undefined : confirmationCard(record, approvalText(brief, identity)))
-  })
 }

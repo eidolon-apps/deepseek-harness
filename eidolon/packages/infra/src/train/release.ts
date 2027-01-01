@@ -4,7 +4,10 @@ import { existsSync } from 'node:fs'
 import { z } from 'zod'
 import type { EidolonInfra } from '../service.ts'
 import { TrainingError } from './error.ts'
-import { readLocalFile } from './record.ts'
+import { readLocalFile } from './local-files.ts'
+
+/** Time for one stop request, including the wait until the site reports no containers. */
+export const STOP_TIMEOUT_MS = 180_000
 
 /** @param path - the original order file. @returns whether submitting or deploying may have reached the site. */
 export function hasSubmission(path: string): boolean {

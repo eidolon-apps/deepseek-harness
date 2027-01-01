@@ -1,12 +1,12 @@
-Use standard conversations to design experiments, inspect data and compare results. Connect an Eidolon Infra workspace when you need cloud CPUs or GPUs.
+Describe the model you want. The AI looks at data, runs trials, trains and explains the result. Connect Eidolon Infra to run on cloud CPUs and GPUs.
 
 ## Start with a question
 
+- **Solve a business problem.** “Our support model keeps promising refunds it cannot make. Find out where it goes wrong, then decide whether training is needed.”
 - **Plan only.** “Suggest two ways to evaluate movie recommendations. Don’t run anything yet.”
-- **Inspect local data.** “Count missing and duplicate values in my ratings table. Which could affect the comparison?”
-- **Run a comparison.** “Use one CPU core to run a baseline, then compare four parameter sets. List each result.”
+- **Run a comparison.** “Compare the learning rates 1e-4 and 3e-4 and keep everything else the same.”
 
-Local checks and saved records require no remote compute. Running a remote program to look up history still counts toward usage. Standalone commands do not automatically attach their runs to Playground entries.
+Every trial appears by itself in **Playground** on the right: what changed, what came out and whether to adopt it. You can check any finished result with your own examples.
 
 ## Account and compute
 
@@ -19,10 +19,10 @@ Remote jobs may use workspace Credit. Cost information and spending limits are u
 ## How the five components work together
 
 - **Eidolon Infra** manages your account, SDK and `eidolon` command. Research and training also requires this component.
-- **Research and training** provides conversation tools, Playground, evaluation and model delivery. You can still use the `eidolon` command with this component off.
-- **Playground records** keeps plans, versions, layouts and run history locally. Turning it off suspends record access and the tools that rely on it.
+- **Research and training** provides the tools for looking at data and running trials, and Playground. You can still use the `eidolon` command with this component off.
+- **Playground records** keeps trials, results and conclusions on this computer. Turning it off suspends record access and research and training.
 - **storage** manages local SQLite storage for Playground. **storage-domain** validates records and notifies the interface when they change. Keep both on to use Playground.
 
 ## Where your data goes
 
-Sign-in credentials, Playground records and execution orders stay on the DSH host. Running experiments sends code and selected materials to the connected workspace. Cloud volumes can retain models and results after a job ends. Conversations and tool output may reach the model provider for the current conversation.
+Sign-in credentials, Playground records and execution orders stay on the DSH host. Running experiments sends code and selected materials to the connected workspace. Cloud volumes retain models, results and larger input files after a job ends, so unchanged data is sent only once in a conversation. Conversations and tool output may reach the model provider for the current conversation.

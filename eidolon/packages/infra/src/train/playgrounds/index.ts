@@ -3,16 +3,15 @@ import { lstat, mkdir, realpath } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import { FileLockError, withFileLock } from '@deepseek-ai/dsh-atomic-write'
-import { DomainError, type Domain, type DomainSpec } from '@deepseek-ai/dsh-storage-domain'
+import type {} from '@deepseek-ai/dsh-storage-domain'
 import * as Sqlite from '@deepseek-ai/dsh-storage-sqlite'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
-import { BoardStore, layoutDomain, proposalDomain } from './board.ts'
 import { PlaygroundStoreError } from './error.ts'
-import { trainingDomain, trialDomain } from './schema.ts'
+import { trialDomain } from './schema.ts'
 import { PlaygroundStore } from './store.ts'
 
 export { PlaygroundStoreError } from './error.ts'
-export type { TrainingSnapshot, PlaygroundStore } from './store.ts'
+export type { PlaygroundStore, StoredRecord } from './store.ts'
 
 declare module '@deepseek-ai/cordis' {
   interface Context {
@@ -36,17 +35,6 @@ export interface Config extends Sqlite.Config {}
 /** Use the native backend configuration and journal mode defaults. */
 export const Config = Sqlite.Config
 
-async function openBoardDomain<S extends DomainSpec>(ctx: Context, spec: S): Promise<Domain<S> | undefined> {
-  try {
-    return await ctx.storageDomain.open(spec)
-  } catch (error) {
-    if (!(error instanceof DomainError) || error.code !== 'invalid-record') throw error
-    // Preserve the damaged domain. Other valid domains remain available for reads.
-    ctx.logger.warn('Cannot load ' + spec.name + '. Check the local record database before restoring this domain.')
-    return undefined
-  }
-}
-
 async function mount(ctx: Context, path: string): Promise<void> {
   if (ctx.storage.domain !== ctx.storageDomain || ctx.storage.backend.names().join() !== 'sqlite') {
     throw new PlaygroundStoreError('PLAYGROUND_UNAVAILABLE')
@@ -54,30 +42,20 @@ async function mount(ctx: Context, path: string): Promise<void> {
   const ready = Promise.withResolvers<PlaygroundStore>()
   const release = Promise.withResolvers<void>()
   const locked = withFileLock(path, async () => {
-    const handles = new AsyncDisposableStack()
-    let store: PlaygroundStore | undefined
+    const domain = await ctx.storageDomain.open(trialDomain)
+    const store = new PlaygroundStore(domain)
     try {
-      const domain = await ctx.storageDomain.open(trainingDomain)
-      handles.defer(() => domain.close())
-      const proposals = await openBoardDomain(ctx, proposalDomain)
-      if (proposals) handles.defer(() => proposals.close())
-      const layouts = await openBoardDomain(ctx, layoutDomain)
-      if (layouts) handles.defer(() => layouts.close())
-      const trials = await openBoardDomain(ctx, trialDomain)
-      if (trials) handles.defer(() => trials.close())
-      store = new PlaygroundStore(domain, new BoardStore(domain, proposals, layouts), handles, trials)
       await verifyFile(path)
       ctx.on('domain/changed', change => {
-        if (change.domain === trials?.name && change.operation === 'put') ctx.emit('eidolon/training-changed', change.key as SessionId)
-        if (change.domain !== domain.name || change.operation !== 'put') return
+        if (change.domain !== domain.name || change.operation !== 'put' || change.table !== 'heads') return
         const key = change.key as SessionId
-        if (change.table === 'heads' && domain.table('heads').get(key) === change.value) ctx.emit('eidolon/training-changed', key)
+        if (domain.table('heads').get(key) === change.value) ctx.emit('eidolon/training-changed', key)
       })
       ready.resolve(store)
       await release.promise
     } finally {
-      if (store) await store.close()
-      else await handles.disposeAsync()
+      await store.close()
+      await domain.close()
     }
   }, { waitMs: 0 })
   locked.catch(ready.reject)

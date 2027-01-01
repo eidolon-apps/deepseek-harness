@@ -10,6 +10,7 @@ import sys
 from dataclasses import dataclass, replace
 from pathlib import Path
 from urllib.parse import urlsplit
+from urllib.request import proxy_bypass
 
 PROFILE = "eidolon"
 #: Settings from the user's own shell that never select a site or an account.
@@ -137,6 +138,9 @@ def apply(site: Site, *, anonymous: bool = False) -> None:
         for name in PROXY_SETTINGS:
             os.environ.pop(name, None)
             os.environ.pop(name.upper(), None)
+    elif proxy_bypass(urlsplit(site.server_url).hostname or ""):
+        # The client's gRPC channel honors NO_PROXY. Its HTTP session, used for large inputs and volume reads, does not.
+        os.environ["MODAL_DISABLE_API_PROXY"] = "1"
     _guard_lookups(site)
 
 

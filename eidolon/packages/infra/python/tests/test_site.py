@@ -123,6 +123,14 @@ def test_a_tunnel_moves_only_the_sites_https_hosts(folder):
     assert not {"https_proxy", "HTTPS_PROXY"} & os.environ.keys()
 
 
+@pytest.mark.parametrize("exempt, direct", [("api.site.test", "1"), ("other.test", None)])
+def test_only_a_site_that_no_proxy_exempts_is_reached_directly(folder, exempt, direct):
+    os.environ.update(https_proxy="http://127.0.0.1:1", no_proxy=exempt, NO_PROXY=exempt)
+    write(folder, server_url="https://api.site.test")
+    sites.apply(sites.load())
+    assert os.environ.get("MODAL_DISABLE_API_PROXY") == direct
+
+
 def test_the_sign_in_page_moves_to_the_local_console(folder):
     link = "https://console.site.test/api/v1/auth/token-flow?port=5"
     assert sites.console_link(sites.Site("https://api.site.test"), link) == link
@@ -161,19 +169,27 @@ def test_hosted_account_commands_point_to_their_replacement(folder, command):
     assert "use " in result.stderr
 
 
-def test_indirect_run_stops_before_loading_the_job_or_signing_in(folder, monkeypatch):
+@pytest.mark.parametrize("command", [["run", "--detach", "job.py"], ["deploy", "job.py"], ["python", "job.py"], ["volume", "rm", "data", "x"]])
+def test_a_guarded_command_hidden_in_a_script_stops_before_signing_in(folder, monkeypatch, command):
     write(folder, server_url="https://api.example.invalid")
     monkeypatch.setenv("DSH_SHELL", "1")
-    monkeypatch.delenv("DSH_EIDOLON_RUN", raising=False)
-    result = run(folder, "run", "--detach", "job.py")
-    assert result.returncode == 2
-    assert "no job submitted" in result.stderr
-    assert run(folder, "run", "--help").returncode == 0
-    assert run(folder, "auth", "status").returncode == 0
-    monkeypatch.setenv("DSH_EIDOLON_RUN", "1")
-    reviewed = run(folder, "run", "--detach", "job.py")
+    monkeypatch.setenv("DSH_EIDOLON_COMMANDS", "image build,shell")
+    hidden = run(folder, *command)
+    assert hidden.returncode == 2
+    assert "nothing was submitted" in hidden.stderr
+    monkeypatch.setenv("DSH_EIDOLON_COMMANDS", "run,deploy,python,volume rm")
+    reviewed = run(folder, *command)
     assert reviewed.returncode == 3
     assert "not signed in" in reviewed.stderr
+
+
+def test_help_and_read_only_commands_need_no_review(folder, monkeypatch):
+    write(folder, server_url="https://api.example.invalid")
+    monkeypatch.setenv("DSH_SHELL", "1")
+    monkeypatch.delenv("DSH_EIDOLON_COMMANDS", raising=False)
+    assert run(folder, "run", "--help").returncode == 0
+    assert run(folder, "auth", "status").returncode == 0
+    assert run(folder, "app", "list").returncode == 3
 
 
 def test_without_an_account_status_is_signed_out_and_sign_out_is_harmless(folder):
@@ -226,6 +242,25 @@ def test_a_script_runs_with_the_infra_settings(folder):
     script.write_text("import os, sys\nprint(os.environ['MODAL_SERVER_URL'], sys.argv[1:])\n")
     result = run(folder, "python", str(script), "--size", "2")
     assert result.stdout.strip() == "https://api.example.com ['--size', '2']"
+
+
+def test_an_agent_reads_the_whole_address_of_a_deployed_page(folder, monkeypatch):
+    monkeypatch.delenv("COLUMNS", raising=False)
+    write(folder, server_url="https://api.example.com")
+    save_token(folder / "credentials-api.example.com.toml")
+    address = f"https://{'w' * 63}.apps.infra.example.com:52308"
+    script = folder / "created.py"
+    script.write_text(f"""
+import modal
+from modal._output.manager import OutputManager
+from modal._output.status import FunctionCreationStatus
+from modal_proto import api_pb2
+with modal.enable_output(), OutputManager.get().display_object_tree(), FunctionCreationStatus("web function", "page") as row:
+    metadata = api_pb2.FunctionHandleMetadata(web_url="{address}")
+    row.set_response(api_pb2.FunctionCreateResponse(handle_metadata=metadata))
+""")
+    result = run(folder, "python", str(script))
+    assert address in result.stdout.split(), result.stdout + result.stderr
 
 
 @pytest.mark.parametrize("command", ["python", "run"])
