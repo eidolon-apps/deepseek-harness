@@ -37,6 +37,8 @@ If you relied on the DeepSeek account or dedicated route, open Settings → Mode
 
 The [product profile](../../../../brand/cordis.patch.yml) disables dedicated DeepSeek account, notification, inference and search plugins. Standard providers and HTTP fetching remain available. There is no separate connection panel, provider list or credential resolver.
 
+**Session data.** General settings omit DeepSeek chat import and the session log upload switch. The standard Studio profile disables the import routes, the DeepSeek request extension that adds session logs and subagent headers, and the feedback log exporter. A saved upload preference does not activate these plugins. Existing local sessions remain available. If you choose DeepSeek as your provider, it receives the messages and context needed for inference. Review any additional plugins or profile changes separately.
+
 <a id="site"></a>
 ## Site configuration
 

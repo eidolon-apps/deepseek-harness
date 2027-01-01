@@ -6,6 +6,11 @@ import { dirname, join } from 'node:path'
 import { test } from 'node:test'
 import { pathToFileURL } from 'node:url'
 import { runInNewContext } from 'node:vm'
+import { Context } from '@deepseek-ai/cordis'
+import { createLiveSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
+import DeepSeekLlmApiExtensionRegistry from '@deepseek-ai/dsh-deepseek-llm-api-extensions'
+import * as SessionLogDeepSeek from '@deepseek-ai/dsh-session-log-deepseek'
+import SessionStore from '@deepseek-ai/dsh-session-store'
 import { DEFAULT_SCHEMA, load, Type } from 'js-yaml'
 import { SlotCore } from '../../packages/client/ui-slots/src/client/index.ts'
 import { applyPatches } from '../../vendor/include/src/patch.ts'
@@ -137,12 +142,42 @@ for (const target of targets) {
     assert.deepEqual(warnings, [])
     for (const name of plugins) assert.equal(rows.filter(row => row.name === name && !row.disabled).length, 1)
     for (const id of ['ui-brand-official', 'desktop-product-telemetry', 'product-analytics',
+      'deepseek-chat-import', 'ui-settings-session-log', 'session-log-deepseek', 'session-telemetry-otel',
       'ui-settings-account', 'ui-account-notifications', 'llm-deepseek-account', 'llm-deepseek',
       ...(target === 'desktop' ? ['remote-config'] : [])]) {
       assert.equal(rows.find(row => row.id === id)?.disabled, true, id)
     }
   })
 }
+
+test('a saved upload preference cannot attach a Studio session log or parent ID to a DeepSeek request', async () => {
+  const base = yaml('packages/bundle/base/cordis.patch.yml')
+  const saved = { id: 'session-log-deepseek', config: { enabled: true } }
+  // The same synthetic session must produce both contributions with the upstream plugin mounted.
+  for (const studio of [false, true]) {
+    const patches = studio ? yaml('eidolon/brand/cordis.patch.yml') : []
+    const rows = applyPatches([], [...base, ...patches, saved]).data
+    const uploader = rows.find(row => row.id === saved.id)
+    const ctx = new Context()
+    try {
+      await ctx.plugin(SessionStore)
+      await ctx.plugin(MemorySessionDataService)
+      await ctx.plugin(DeepSeekLlmApiExtensionRegistry)
+      if (!uploader.disabled) await ctx.plugin(SessionLogDeepSeek, uploader.config)
+      const session = await createLiveSession(ctx, { id: 'child', meta: { origin: 'subagent', parentSession: 'parent' } })
+      session.append('turn/start', { turn: 1 })
+      const request = { sessionId: session.id, hostname: 'api.deepseek.com',
+        body: { messages: [{ role: 'user', content: 'Local check' }] }, signal: new AbortController().signal }
+      const { fields } = await ctx.deepseekLlmApiExtensions.prepare(request)
+      const headers = ctx.deepseekLlmApiExtensions.headers(request)
+      assert.equal(Object.hasOwn(fields, 'dsh_session_log'), !studio)
+      assert.equal(headers['x-deepseek-harness-session-type'], studio ? undefined : 'subagent')
+      assert.equal(headers['x-deepseek-harness-subagent-parent-session-id'], studio ? undefined : 'parent')
+    } finally {
+      await ctx.fiber.dispose()
+    }
+  }
+})
 
 test('the generated host rejects omitted, shadowed, duplicated or overridden product layers', async () => {
   using work = mkdtempDisposableSync(join(tmpdir(), 'studio-layers-'))

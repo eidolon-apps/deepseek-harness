@@ -4,6 +4,15 @@
   disabled: true
 - id: desktop-product-telemetry
   disabled: true
+# The API request extension and the feedback exporter are independent.
+- id: session-log-deepseek
+  disabled: true
+- id: session-telemetry-otel
+  disabled: true
+- id: ui-settings-session-log
+  disabled: true
+- id: deepseek-chat-import
+  disabled: true
 - insert:
     - id: eidolon-brand
       name: '@eidolon-apps/dsh-brand'

@@ -90,6 +90,7 @@ try {
     await row.scrollIntoViewIfNeeded({timeout:5000})
     assert.equal(await row.innerText(), '当前版本：' + product.name + ' ' + product.version)
     assert.equal(await panel.getByText(/^当前版本：/).count(),1)
+    assert.doesNotMatch(await panel.innerText(), /导入 DeepSeek 会话|上传 Session Log|帮助改进 DeepSeek 模型与产品/i)
     await capture(page,'version-' + theme)
     await page.keyboard.press('Escape')
     await panel.waitFor({state:'hidden',timeout:6000})
