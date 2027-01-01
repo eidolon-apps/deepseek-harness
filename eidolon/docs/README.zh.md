@@ -14,6 +14,8 @@
 
 产品评审可从[完整使用流程](playground/README.zh.md#journey)走到[跨会话复用](assets/README.zh.md)，对照[浏览器验收](roadmap/README.zh.md#full-run)。工程评审核对[存储与恢复](architecture/persistence/README.zh.md)。
 
+[Eidolon Studio 品牌与 macOS 发行方案](studio/distribution/README.zh.md)说明名称、标志、界面文案、DSH 改动范围与打包条件。
+
 ## 目录
 
 - [先评审的产品决定](#review)

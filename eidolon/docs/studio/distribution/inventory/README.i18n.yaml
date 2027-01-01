@@ -1,0 +1,31 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write eidolon/docs/studio/distribution/inventory/README.md
+/studio-brand-inventory:
+  en: a2c32a70e61fa6ac
+  zh: 2ccc650735966c93
+/studio-brand-inventory/summary:
+  en: 0950a8857f701146
+  zh: a79bbee1218c1f47
+/studio-brand-inventory/table-of-contents:
+  en: 3e430f826240ca04
+  zh: 8fe999b2a19e144b
+/studio-brand-inventory/search-method:
+  en: 8f39333907f5b663
+  zh: a8bbebee95e31dd8
+/studio-brand-inventory/shared-client:
+  en: 27ab7157b2f00da1
+  zh: 5c64821f58f3a265
+/studio-brand-inventory/other-features:
+  en: d722beaa69eb82c0
+  zh: a1c5a56806157e02
+/studio-brand-inventory/desktop-dictionary:
+  en: 7b4d2489cf4bcadf
+  zh: 1649f4181850ce24
+/studio-brand-inventory/desktop-and-distribution-code:
+  en: 6cb8d7e4f404010b
+  zh: 583787d9ae77aabc
+/studio-brand-inventory/plugin-metadata:
+  en: 1b78eb688a6daf9b
+  zh: 13a940fb6901e107

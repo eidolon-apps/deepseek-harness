@@ -2,7 +2,7 @@
 
 [English](README.md) | 中文
 
-[架构总览](../README.zh.md) · [DSH 需求与改造分析](../dsh/README.zh.md) · [执行与交付](../../infra/README.zh.md)
+[架构总览](../README.zh.md) · [DSH 需求与改造分析](../dsh/README.zh.md) · [执行与交付](../../infra/README.zh.md) · [桌面 Connect 协作清单](desktop/README.zh.md)
 
 ## 概要
 

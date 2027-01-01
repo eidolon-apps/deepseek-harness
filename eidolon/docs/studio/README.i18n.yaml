@@ -3,8 +3,8 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write eidolon/docs/studio/README.md
 /eidolon-studio-architecture-review:
-  en: 42dfbb7366cd33cb
-  zh: e06ece26ed33a32a
+  en: 72c7dca268fd48de
+  zh: e08335174c1860fb
 /eidolon-studio-architecture-review/summary:
   en: fa6a059849255954
   zh: c4e80765820a7b1b

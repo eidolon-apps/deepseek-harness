@@ -5,7 +5,7 @@ import { Remote, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import z from 'zod'
 import type { InfraConnection } from './connection.ts'
 import { INFRA_PACKAGE } from './presentation.ts'
-import type { InfraSettings, SettingsResult } from './shared/settings.ts'
+import type { InfraSettings, SettingsResult, StudioAction, StudioConnections } from './shared/settings.ts'
 import { parseServerUrl } from './site.ts'
 
 declare module '@deepseek-ai/cordis' {
@@ -46,6 +46,19 @@ export class EidolonSettings extends TypertRemoteService {
   async *watch(signal: AbortSignal): AsyncIterable<InfraSettings> {
     const lifetime = this.request(signal)
     if (lifetime) yield* this.connection.watch(lifetime)
+  }
+
+  /** @param input - desktop grant action. @param signal - request lifetime.
+   * @returns the owner's current resources and any pending browser challenge.
+   */
+  @Remote
+  async studio(input: StudioAction, signal: AbortSignal): Promise<StudioConnections> {
+    const lifetime = this.request(signal)
+    const service = (globalThis as typeof globalThis & {
+      studioModels?: { action(request: StudioAction, signal: AbortSignal): Promise<StudioConnections> }
+    }).studioModels
+    if (!lifetime || !service) return { reason: 'unavailable' }
+    return service.action(input, lifetime)
   }
 
   /** @param input - candidate origin. @param signal - request lifetime.

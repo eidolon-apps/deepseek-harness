@@ -1,0 +1,10 @@
+- id: ui-brand-official
+  disabled: true
+- id: product-analytics
+  disabled: true
+- id: desktop-product-telemetry
+  disabled: true
+- insert:
+    - id: eidolon-brand
+      name: '@eidolon-apps/dsh-brand'
+# Studio desktop policy

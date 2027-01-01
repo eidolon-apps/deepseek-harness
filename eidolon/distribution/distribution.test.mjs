@@ -1,0 +1,157 @@
+/** Rehearse the current source overlays and the installed component checks without running Electron. */
+import assert from 'node:assert/strict'
+import { existsSync, mkdirSync, mkdtempDisposableSync, readFileSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
+import { test } from 'node:test'
+import { pathToFileURL } from 'node:url'
+import { DEFAULT_SCHEMA, load, Type } from 'js-yaml'
+import { applyPatches } from '../../vendor/include/src/patch.ts'
+import { desktop, once, overlay } from './overlay.mjs'
+import { product, readProduct } from './product.mjs'
+import { receipt, verifyReceipt } from './receipt.mjs'
+
+const root = join(import.meta.dirname, '../..')
+const read = path => readFileSync(join(root, path), 'utf8')
+const input = JSON.parse(read('eidolon/brand/product.json'))
+const preview = product({ ...input, channel: 'preview' })
+const plugins = ['@eidolon-apps/dsh-infra', '@eidolon-apps/dsh-brand']
+const schema = DEFAULT_SCHEMA.extend([new Type('tag:yaml.org,2002:js', { kind: 'scalar', construct: x => x })])
+const yaml = path => load(read(path), { schema })
+
+test('renaming the product preserves each channel’s existing profile', () => {
+  const stable = product({ ...input, channel: 'stable', name: 'Another Studio' })
+  assert.equal(stable.home, '.eidolon-studio')
+  assert.equal(stable.appId, 'live.eidolon.studio')
+  assert.equal(preview.home, stable.home + '-preview')
+  assert.equal(preview.appId, stable.appId + '.preview')
+  assert.equal(product({ ...input, name: 'New Studio' }).appId, readProduct(root).appId)
+  for (const change of [{ channel: 'beta' }, { version: '1' }, { updates: 'automatic' }, { feed: 'url' },
+    { name: '../Studio' }, { schema: 2 }, { slogan: { en: 'Only English' } }]) {
+    assert.throws(() => product({ ...input, ...change }))
+  }
+})
+
+test('the overlay refuses a checkout, a stale anchor or an ambiguous change', async () => {
+  using work = mkdtempDisposableSync(join(tmpdir(), 'studio-source-'))
+  writeFileSync(join(work.path, 'revision'), 'test')
+  mkdirSync(join(work.path, 'source/.git'), { recursive: true })
+  await assert.rejects(overlay(work.path), { code: 'ERR_ASSERTION' })
+  assert.throws(() => once('abc', 'old', 'new'), /one match/)
+  assert.throws(() => once('abc abc', 'abc', 'new'), /one match/)
+  assert.equal(once('abc', 'abc', '$&'), '$&')
+})
+
+function shellEdits() {
+  const result = new Map()
+  desktop((path, ...changes) => {
+    let text = read(path)
+    for (const [before, after] of changes) text = once(text, before, after)
+    result.set(path, { text, changes })
+  }, preview)
+  return result
+}
+
+test('manual Preview has no scheduled checks, DSH protocol registration or active remote configuration', () => {
+  const edits = shellEdits()
+  const main = edits.get('apps/desktop/src/main.ts').text
+  assert.doesNotMatch(main, /setAsDefaultProtocolClient\('dsh'\)|void updateSchedule.check\(\)/)
+  assert.match(main, /Studio requires manual updates/)
+  assert.match(edits.get('apps/desktop/src/preload-app.ts').text, /updates: undefined/)
+  assert.match(edits.get('apps/desktop/src/login-shell-environment.ts').text, /EIDOLON_HOME/)
+})
+
+const targets = ['desktop', 'dev', 'web']
+// The hosted runtime ships separately. If present, require its actual profile to compose too.
+if (existsSync(join(root, 'eidolon/studio/runtime'))) targets.push('studio')
+for (const target of targets) {
+  test(target + ' loads one Studio brand and preserves Infra without running YAML expressions', () => {
+    const web = 'packages/bundle/web-app/'
+    const base = yaml('packages/bundle/base/cordis.patch.yml')
+    const patches = JSON.parse(read(web + 'package.json')).dsh.bundle.patch.flatMap(path => yaml(web + path))
+    const infra = yaml('eidolon/packages/infra/cordis.patch.yml')
+    const platform = [...infra]
+    if (target === 'desktop') platform.unshift(...load(shellEdits().get('apps/desktop-host/cordis.patch.yml').text, { schema }))
+    if (target === 'dev') platform.push(...yaml('eidolon/dev/web.overlay.yml'))
+    if (target === 'studio') platform.push(...yaml('eidolon/studio/runtime/web.yml'))
+    const warnings = []
+    const rows = applyPatches([], [...base, ...patches, ...platform, ...yaml('eidolon/brand/cordis.patch.yml')],
+      (...args) => warnings.push(args)).data
+    assert.deepEqual(warnings, [])
+    for (const name of plugins) assert.equal(rows.filter(row => row.name === name && !row.disabled).length, 1)
+    for (const id of ['ui-brand-official', 'desktop-product-telemetry', 'product-analytics',
+      ...(target === 'desktop' ? ['remote-config'] : [])]) {
+      assert.equal(rows.find(row => row.id === id)?.disabled, true, id)
+    }
+  })
+}
+
+test('the generated host rejects omitted, shadowed, duplicated or overridden product layers', async () => {
+  using work = mkdtempDisposableSync(join(tmpdir(), 'studio-layers-'))
+  const host = shellEdits().get('apps/desktop-host/src/index.ts')
+  const [anchor, replacement] = host.changes.find(([before]) => before.startsWith('reportSkippedBundles'))
+  const file = join(work.path, 'guard.mts')
+  writeFileSync(file, [
+    "import { realpathSync } from 'node:fs'",
+    "import { join } from 'node:path'",
+    'export function guard(runtimeDir, profile, studioRuntime = runtimeDir) {',
+    replacement.slice(anchor.length),
+    '}',
+  ].join('\n'))
+  const { guard } = await import(pathToFileURL(file))
+  const layers = plugins.map(packageName => {
+    const packageDir = join(work.path, 'node_modules', packageName)
+    mkdirSync(packageDir, { recursive: true })
+    return { packageName, packageDir, patches: [] }
+  })
+  const check = (entries, patches = []) => guard(work.path, { layers: entries, patches })
+  check(layers, [{ id: 'web-runtime' }])
+  check(layers, [{ id: 'eidolon-infra', config: { serverUrl: 'https://example.test' } }])
+  assert.throws(() => check(layers, [{ id: 'eidolon-infra', disabled: true }]), /plugin conflict/)
+  assert.throws(() => check(layers.slice(1)), /missing or replaced/)
+  assert.throws(() => check([...layers, layers[0]]), /missing or replaced/)
+  assert.throws(() => check([layers[0], { ...layers[1], packageDir: work.path }]), /missing or replaced/)
+  assert.throws(() => check(layers, [{ id: 'ui-brand-official' }]), /plugin conflict/)
+  assert.throws(() => check([...layers, { packageName: 'other', patches: [{ insert: [{ name: plugins[0] }] }] }]), /plugin conflict/)
+})
+
+test('a partial plugin upgrade, edited entry, missing file or external link cannot satisfy the receipt', () => {
+  using work = mkdtempDisposableSync(join(tmpdir(), 'studio-receipt-'))
+  const place = (id, path, value) => {
+    const file = join(work.path, 'node_modules', id, path)
+    mkdirSync(dirname(file), { recursive: true })
+    writeFileSync(file, value)
+    return file
+  }
+  const dependencies = {}
+  for (const [i, dir] of ['eidolon/packages/infra', 'eidolon/brand'].entries()) {
+    const pkg = read(dir + '/package.json')
+    dependencies[plugins[i]] = JSON.parse(pkg).version
+    place(plugins[i], 'package.json', pkg)
+    place(plugins[i], 'cordis.patch.yml', read(dir + '/cordis.patch.yml'))
+  }
+  const engine = '@deepseek-ai/dsh'
+  const save = () => place(engine, 'package.json', JSON.stringify({ version: '0.4.0-alpha.1', dependencies }))
+  save()
+  for (const file of ['lib/index.js', 'lib/client.js', 'lib/train/index.js', 'lib/train/playgrounds/index.js',
+    'python/studio/bin/eidolon', 'python/studio/run.py', 'python/studio/installed', 'python/requirements.lock']) {
+    place(plugins[0], file, file)
+  }
+  place(plugins[1], 'connect.js', 'connect')
+  const entry = place(plugins[1], 'index.js', 'index')
+  assert.throws(() => receipt(work.path), { code: 'ENOENT' })
+  const link = join(dirname(entry), 'client.js')
+  const original = join(dirname(entry), 'client-original.js')
+  writeFileSync(original, 'client')
+  symlinkSync(original, link)
+  assert.throws(() => receipt(work.path), { code: 'ERR_ASSERTION' })
+  unlinkSync(link)
+  writeFileSync(link, 'client')
+  const expected = receipt(work.path)
+  verifyReceipt(work.path, expected)
+  writeFileSync(entry, 'modified')
+  assert.throws(() => verifyReceipt(work.path, expected), /component check failed/)
+  dependencies[plugins[0]] = '0.0.0'
+  save()
+  assert.throws(() => receipt(work.path), { code: 'ERR_ASSERTION' })
+})

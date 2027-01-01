@@ -3,8 +3,8 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write eidolon/docs/studio/infra/README.md
 /infra-requirements-and-changes-for-eidolon-studio:
-  en: 5527c19285fc1a54
-  zh: 807bdcb520ac6dcb
+  en: bc66e92b1011eca9
+  zh: 173ff933425f4352
 /infra-requirements-and-changes-for-eidolon-studio/summary:
   en: 832ceb6bb2e12044
   zh: 475b43f8564daa0a

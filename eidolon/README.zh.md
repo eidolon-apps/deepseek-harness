@@ -13,6 +13,7 @@
 | 路径 | 说明 |
 | --- | --- |
 | [`packages/infra`](packages/infra/README.zh.md) | 连接 Eidolon Infra 账号、为 agent 提供 `eidolon` 命令，并通过对话训练模型的 DSH 插件 |
+| [Studio 的 Apple Silicon 版本](docs/studio/distribution/implementation/README.zh.md) | 运行 `pnpm -C eidolon run package:studio:mac` 构建并验证本地签名预览版，随包提供 Infra 与 Python CLI |
 | [`evals/dialogue`](evals/dialogue/README.zh.md) | 由真实模型与模拟用户进行的对话，用来检查 agent 如何引导一次训练 |
 | [Vibe Training 离线案例库](evals/vibe/README.zh.md) | 用自然语言案例、已知材料、分支修改和拒批记录核对下一步。`pnpm -C eidolon run test:vibe` 无需模型或站点 |
 | [离线回放](evals/replay/run.mjs) | 构建 DSH，将插件安装在独立的 SDK 目录，将 `EIDOLON_LIVE_SDK` 指向该目录。运行 `node eidolon/evals/replay/run.mjs`，再加 `--iteration` 运行一次。运行 `node eidolon/evals/replay/sessions.mjs`，再加 `--teacher` 运行一次。无需账号凭据。 |

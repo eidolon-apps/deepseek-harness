@@ -4,6 +4,8 @@ English | [中文](README.zh.md)
 
 [Design overview](../README.md) · [DSH requirements and changes](dsh/README.md) · [Infra requirements and changes](infra/README.md)
 
+[Studio branding and macOS distribution](distribution/README.md) covers the shared interface and local installation.
+
 ## Summary
 
 Users open Studio from the Eidolon Infra console and work in our build of Eidolon DSH in a browser. Stopping it releases CPU and memory. Users can return to their conversations, plans, tasks, approvals and artifacts on another node, version or compute size. Independently submitted remote jobs can keep running and incurring charges.

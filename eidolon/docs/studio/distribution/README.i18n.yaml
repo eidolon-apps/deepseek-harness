@@ -1,0 +1,28 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write eidolon/docs/studio/distribution/README.md
+/eidolon-studio-branding-and-macos-distribution:
+  en: 8ac9c5786946380a
+  zh: d67ebc10583b6007
+/eidolon-studio-branding-and-macos-distribution/summary:
+  en: a9aa8d06f7b32ccf
+  zh: 6da912f659b913ca
+/eidolon-studio-branding-and-macos-distribution/table-of-contents:
+  en: 7ef7bc0d09009f27
+  zh: 81f8950c5aa28155
+/eidolon-studio-branding-and-macos-distribution/names-and-artwork:
+  en: 9d3b0adaa3435262
+  zh: e7db865fb0ed18ff
+/eidolon-studio-branding-and-macos-distribution/copy-by-surface:
+  en: 5e6066b0b20c9aa0
+  zh: 135a8b65d900fc17
+/eidolon-studio-branding-and-macos-distribution/changes-by-entry-point:
+  en: 82d2d109ac66c312
+  zh: 665008b82c66e06a
+/eidolon-studio-branding-and-macos-distribution/dsh-source-impact:
+  en: 391bd704a3a7da3c
+  zh: fe456c2c1d35139d
+/eidolon-studio-branding-and-macos-distribution/effort-and-delivery-order:
+  en: 1825a73d0f06548c
+  zh: 66f19af98ee0ab37

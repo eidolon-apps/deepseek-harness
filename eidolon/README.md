@@ -13,6 +13,7 @@ To get started, [sign in to Eidolon Infra and check your workspace](docs/infra/c
 | Path | What it is |
 | --- | --- |
 | [`packages/infra`](packages/infra/README.md) | DSH plugins that connect an Eidolon Infra account, give the agent the `eidolon` command, and train models by conversation |
+| [Studio for Apple silicon](docs/studio/distribution/implementation/README.md) | Build and verify a locally signed Preview with `pnpm -C eidolon run package:studio:mac`. Includes Infra and the Python CLI |
 | [`evals/dialogue`](evals/dialogue/README.md) | Conversations that a real model plays with a simulated user, to check how the agent leads a training |
 | [Offline Vibe Training cases](evals/vibe/README.md) | Check decisions against user requests, materials, branches and denials. `pnpm -C eidolon run test:vibe` needs no model or site |
 | [Offline replay](evals/replay/run.mjs) | Build DSH, install the plugin in an isolated SDK home and set `EIDOLON_LIVE_SDK` to it. Run `node eidolon/evals/replay/run.mjs` with and without `--iteration`, then `node eidolon/evals/replay/sessions.mjs` with and without `--teacher`. These checks need no credentials. |

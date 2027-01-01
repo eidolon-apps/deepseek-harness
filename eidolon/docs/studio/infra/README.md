@@ -2,7 +2,7 @@
 
 English | [中文](README.zh.md)
 
-[Architecture](../README.md) · [DSH requirements and changes](../dsh/README.md) · [Execution and delivery](../../infra/README.md)
+[Architecture](../README.md) · [DSH requirements and changes](../dsh/README.md) · [Execution and delivery](../../infra/README.md) · [Desktop Connect checklist](desktop/README.md)
 
 ## Summary
 

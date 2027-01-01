@@ -1,0 +1,25 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write eidolon/docs/studio/distribution/implementation/README.md
+/local-eidolon-studio-preview:
+  en: 274b96dd8f34f8cd
+  zh: cfe2d4665d1147bb
+/local-eidolon-studio-preview/summary:
+  en: cbdf9fd2b0e13a3d
+  zh: dc3d499622f47e7f
+/local-eidolon-studio-preview/table-of-contents:
+  en: 9b6f2141bd0abe35
+  zh: a300e395b75a8a36
+/local-eidolon-studio-preview/build-on-a-mac:
+  en: 13507f8bcd34064e
+  zh: b1b85639237266dc
+/local-eidolon-studio-preview/three-runtime-decisions:
+  en: ab76bd5d609ea072
+  zh: 1455584d626c8f9e
+/local-eidolon-studio-preview/independent-infra-upgrades:
+  en: 64707ff040150d3d
+  zh: df82ab5fb5950c97
+/local-eidolon-studio-preview/overlay-and-verification-scope:
+  en: 212fe0516a0a2359
+  zh: b09b5f9354d124ea

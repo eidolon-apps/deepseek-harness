@@ -1,0 +1,31 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write eidolon/docs/studio/distribution/architecture/README.md
+/studio-overlays-and-desktop-runtime:
+  en: 54060fb2541ca6fa
+  zh: 306338d36f5ff402
+/studio-overlays-and-desktop-runtime/summary:
+  en: 624d3c97ebd4d450
+  zh: 3a8af32b32c77648
+/studio-overlays-and-desktop-runtime/table-of-contents:
+  en: ea7315c9a4217c1a
+  zh: dabb8236c2d5bff5
+/studio-overlays-and-desktop-runtime/three-overlay-layers:
+  en: b713f59d2a3e3f7a
+  zh: 7918aa5a3f4c04b1
+/studio-overlays-and-desktop-runtime/nine-desktop-integration-points:
+  en: 21bae07543bbede8
+  zh: 0aa18b88fede287b
+/studio-overlays-and-desktop-runtime/1-update-ownership:
+  en: 0b1a87d1748efe1d
+  zh: 88ea10678edc4dfc
+/studio-overlays-and-desktop-runtime/2-data-ownership:
+  en: cf062fcd229e2694
+  zh: e37514fc43fd4fbb
+/studio-overlays-and-desktop-runtime/3-plugin-availability:
+  en: f50c40eaaaee92d7
+  zh: 714addaa0b5f770a
+/studio-overlays-and-desktop-runtime/upstream-sync-and-acceptance:
+  en: 7bcc8af27765e525
+  zh: 68db46b8b1992726

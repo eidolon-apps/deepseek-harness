@@ -14,6 +14,8 @@ In the [offline prototype](prototype/index.html), request one evaluation of exis
 
 Review the [user journey](playground/README.md#journey), [reuse across sessions](assets/README.md) and [browser evidence](roadmap/README.md#full-run). For engineering review, see [storage and recovery](architecture/persistence/README.md).
 
+[Eidolon Studio branding and macOS distribution](studio/distribution/README.md) covers naming, artwork, UI copy, DSH changes and packaging requirements.
+
 ## Contents
 
 - [Decisions for review](#review)

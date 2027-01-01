@@ -1,0 +1,28 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write eidolon/docs/studio/distribution/macos/README.md
+/packaging-and-signing-eidolon-studio-for-macos:
+  en: 330e43eae3e26192
+  zh: f304797b7c8790be
+/packaging-and-signing-eidolon-studio-for-macos/summary:
+  en: e7286c6342db5f97
+  zh: 9e4d25f69db63ed1
+/packaging-and-signing-eidolon-studio-for-macos/table-of-contents:
+  en: a45583479a67654d
+  zh: 379c580ecc04a767
+/packaging-and-signing-eidolon-studio-for-macos/apple-requirements:
+  en: 655609272a653fd6
+  zh: 500296a3e3cc070b
+/packaging-and-signing-eidolon-studio-for-macos/local-preflight:
+  en: e561d13949ea05f0
+  zh: b1574c8066159a6a
+/packaging-and-signing-eidolon-studio-for-macos/reuse-from-eidolon-ops:
+  en: 6dec9fafc1e09c08
+  zh: 935ae885ee221a03
+/packaging-and-signing-eidolon-studio-for-macos/dsh-integration:
+  en: 005ba90b3eef96aa
+  zh: cbd1d9821bbf4fef
+/packaging-and-signing-eidolon-studio-for-macos/signing-through-installation:
+  en: 50b3538aee26fce7
+  zh: 5d336ae309eb2aad

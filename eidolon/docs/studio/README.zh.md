@@ -4,6 +4,8 @@
 
 [设计首页](../README.zh.md) · [DSH 需求与改造分析](dsh/README.zh.md) · [Infra 需求与改造分析](infra/README.zh.md)
 
+[Studio 品牌与 macOS 发行方案](distribution/README.zh.md)另述共享界面和本地安装。
+
 ## 概要
 
 用户从 Eidolon Infra 控制台打开 Studio，在浏览器里使用我们构建的 Eidolon DSH。关停时释放 CPU 和内存。下次打开可以更换节点、版本或规格，继续原来的对话和训练记录，查看任务、审批与成果。已独立提交的远端作业可以继续运行和计费。

@@ -1,0 +1,12 @@
+{
+  "schema": 1,
+  "name": "Eidolon Studio",
+  "shortName": "Studio",
+  "version": "0.2.0",
+  "channel": "preview",
+  "updates": "manual",
+  "slogan": {
+    "en": "Train through conversation. Measure what improves.",
+    "zh": "用对话训练模型，用结果验证改进。"
+  }
+}

@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 64 64" role="img" aria-label="Eidolon Studio">
+  <rect width="64" height="64" rx="15" fill="#6746df"/>
+  <g fill="#fff" transform="translate(4 4) scale(.875)">
+    <path d="M6 13H18L23.5 23H11.5Z"/>
+    <path d="M13.7 27H25.7L30.1 35H18.1Z"/>
+    <path d="M20.3 39H31.7L46 13H58L37 51H27Z"/>
+  </g>
+</svg>

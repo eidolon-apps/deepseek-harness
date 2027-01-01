@@ -10,6 +10,9 @@
     "build": "pnpm -r run build",
     "typecheck": "pnpm -r run typecheck",
     "test:vibe": "node --test evals/vibe/*.test.mjs",
-    "test": "node --test dev/*.test.mjs evals/live/llm/*.test.mjs evals/vibe/*.test.mjs && pnpm -r run test"
+    "package:studio:mac": "bash distribution/mac.sh",
+    "test:studio:upgrade": "bash distribution/mac.sh --test-infra-updates",
+    "test:distribution": "node --import tsx/esm --test distribution/*.test.mjs",
+    "test": "node --test dev/*.test.mjs evals/live/llm/*.test.mjs evals/vibe/*.test.mjs && pnpm run test:distribution && pnpm -r run test"
   }
 }
