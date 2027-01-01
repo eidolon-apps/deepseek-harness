@@ -1,0 +1,4 @@
+# Keep the tested agent inside its folder and without a command line.
+- insert:
+    - id: eidolon-progress-host
+      name: ../progress/host.mjs

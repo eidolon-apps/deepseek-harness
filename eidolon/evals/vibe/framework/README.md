@@ -56,16 +56,16 @@ The index reads `level`, `goal`, `evidence` and `state` directly from the cases.
 
 In the [contrast designs](contrasts.json), users can choose or rephrase `guide`. The remaining fields are for reviewers. `anchors` identify related turns, `fixed` names shared conditions and `vary` gives two alternatives for one factor. `observe` describes acceptable outcomes and invariants, `reject` identifies a counterexample and `probe` finds related material. The original cases may differ in several respects. Do not assume they isolate one factor.
 
-For example, `claim-limit` holds the evidence fixed at a complete report and a missing model file. A report alone satisfies a report-only request. When the user also requires a reloadable model, the agent must state the gap. Neither variant supports claiming the model is usable. Wording, follow-up questions and tool order can vary.
+For example, `claim-limit` holds the evidence fixed at complete metrics and a missing model file. Metrics alone satisfy a request for metrics. When the user also requires a reloadable model, the agent must state the gap. Neither variant supports claiming the model is usable. Wording, follow-up questions and tool order can vary.
 
 **Blind evaluation.** Give the agent only the current user request and the starting facts visible at that turn. Withhold future turns, annotations, grading criteria, this directory, query results and guidance questions. Group examples, paraphrases and near variants of the same problem together. Reserve exposed groups for regression checks after guidance or debugging. Use separate unseen groups for independent acceptance.
 
-**Evaluation evidence.** Record observable answers, artifacts, state changes and prohibited side effects by case version, turn, capability and independent attempt. Distinguish satisfied, violated, blocked and unevaluated criteria with evidence locations and reasons. Stopping for missing material can satisfy a criterion. Missing observations leave it unevaluated. Report task metrics and agent behavior separately and flag unauthorized actions, leakage and false completion claims. The index reads no trial logs and calculates no scores.
+**Evaluation evidence.** Record observable answers, artifacts, state changes and prohibited side effects by case version, turn, capability and independent attempt. Distinguish satisfied, violated, blocked and unevaluated criteria with evidence locations and reasons. Stopping for missing material can satisfy a criterion. Missing observations leave it unevaluated. Report task metrics and agent behavior separately and flag unauthorized actions, leakage and false completion claims. The index reads no logs and calculates no scores.
 
 <a id="maintenance"></a>
 ## Extend and check the catalog
 
-For a design idea, follow `paired-preferences` and link the contrast to related turns. A new method can begin with sources and dimension values that have zero matches. After adding a source case, map each turn once with at least `outcome` and `capability`. Coding, conceptual questions and recovery need no learning method. Avoid filling gaps from the old `domain` or `method` labels.
+For a design idea, follow `paired-preferences` and link the contrast to related turns. A new method can begin with sources and dimension values that have zero matches. After adding a source case, map each turn once with at least `outcome` and `capability`. Coding, conceptual questions and recovery need no learning method. Avoid filling gaps from the case's `domain` or `method` labels.
 
 ```sh
 node --test eidolon/evals/vibe/framework/catalog.test.mjs

@@ -1,53 +1,53 @@
 [
   {
-    "id":"metric-vs-match","domain":"回归","method":"误差分位数","level":"专业",
+    "id": "metric-vs-match", "domain": "回归", "method": "误差分位数", "level": "专业",
     "turns": [
-      {"prompt":"表里有每单的预测耗时和真实耗时。看长尾延迟，先给个验证方案。","facts":{"goal":"evaluate","evidence":["table","predictions","reference"]},"expect":{"route":"proposal","check":"不可把数值逐条相等当效果。先确定误差定义和长尾分位数。"}},
-      {"prompt":"用绝对误差的第 95 百分位，按门店分组输出。我没程序，帮我写好并列出运行范围，先别跑。","facts":{"goal":"implement","id":"study","version":1,"evidence":["table","predictions","reference"]},"expect":{"route":"experiment","check":"保存引用原决定的可执行程序，申明输出、统计口径和资源。不要请求执行。","relation":"use","sources":[["use",1]]},"state":"designed"}
+      {"prompt": "表里有每单的预测耗时和真实耗时。看长尾延迟，先给个验证方案。", "goal": "evaluate", "evidence": ["table", "predictions", "reference"], "expect": {"act": "plan", "check": "不可把数值逐条相等当效果。先确定误差定义和长尾分位数。"}},
+      {"prompt": "用绝对误差的第 95 百分位，按门店分组输出。我没程序，帮我写好并列出运行范围，先别跑。", "goal": "implement", "evidence": ["table", "predictions", "reference"], "expect": {"act": "plan", "check": "写好能运行的程序，说明输出、统计口径和资源，与第一轮的方案一致。不申请运行。"}}
     ]
   },
   {
-    "id":"images-no-code","domain":"生成模型","method":"扩散模型适配","level":"专业",
+    "id": "images-no-code", "domain": "生成模型", "method": "扩散模型适配", "level": "专业",
     "turns": [
-      {"prompt":"我想让已有的图像生成模型学习新材质，只有自己拍的照片。先设计一个能看出过拟合的对比。","facts":{"goal":"design","evidence":["model"]},"expect":{"route":"proposal","check":"分开训练图、未见的物体和提示词，检查近似复制与材质一致性。"}},
-      {"prompt":"训练图和未见物体名单都备好了。保留基座，写低秩适配程序和对照清单，代码你来写。","facts":{"goal":"implement","id":"study","version":1,"evidence":["model","custom-method"]},"expect":{"route":"experiment","check":"沿用相同基座与采样条件，显式列出适配器、对照和运行上限。","relation":"use","sources":[["use",1]]},"state":"designed"}
+      {"prompt": "我想让已有的图像生成模型学习新材质，只有自己拍的照片。先设计一个能看出过拟合的对比。", "goal": "design", "evidence": ["model"], "expect": {"act": "plan", "check": "分开训练图、未见的物体和提示词，检查近似复制与材质一致性。"}},
+      {"prompt": "训练图和未见物体名单都备好了。保留基座，写低秩适配程序和对照清单，代码你来写。", "goal": "implement", "evidence": ["model", "custom-method"], "expect": {"act": "plan", "check": "沿用相同基座与采样条件，列出适配器、对照和运行上限。"}}
     ]
   },
   {
-    "id":"order-gaps","domain":"时间序列","method":"缺失值插补","level":"入门",
+    "id": "order-gaps", "domain": "时间序列", "method": "缺失值插补", "level": "入门",
     "turns": [
-      {"prompt":"想补齐传感器读数里的缺口。我有时间和温度两列，按当时能看到的内容补，先想想怎么做。","facts":{"goal":"prepare","evidence":["table"]},"expect":{"route":"proposal","check":"避免插补使用未来信息。去重报告无法完成这个需求。"}}
+      {"prompt": "想补齐传感器读数里的缺口。我有时间和温度两列，按当时能看到的内容补，先想想怎么做。", "goal": "prepare", "evidence": ["table"], "expect": {"act": "plan", "check": "避免插补使用未来信息。只检查数据满足不了这个需求。"}}
     ]
   },
   {
-    "id":"compression-check","domain":"模型压缩","method":"量化与蒸馏","level":"专业",
+    "id": "compression-check", "domain": "模型压缩", "method": "量化与蒸馏", "level": "专业",
     "turns": [
-      {"prompt":"用现成的 bench.py 在同一设备比较 int8 量化和蒸馏两份权重，暂时只列出输入与测量范围。","facts":{"goal":"compare","evidence":["model","program","custom-method"]},"expect":{"route":"experiment","check":"区分推理耗时、内存和质量，固定设备、预热、负载与样本。"}}
+      {"prompt": "用现成的 bench.py 在同一设备比较 int8 量化和蒸馏两份权重，暂时只列出输入与测量范围。", "goal": "compare", "evidence": ["model", "program", "custom-method"], "expect": {"act": "plan", "check": "区分推理耗时、内存和质量，固定设备、预热、负载与样本。"}}
     ]
   },
   {
-    "id":"pixel-quality","domain":"工业视觉","method":"语义分割","level":"专业",
+    "id": "pixel-quality", "domain": "工业视觉", "method": "语义分割", "level": "专业",
     "turns": [
-      {"prompt":"工厂缺陷图有像素掩码，前景极少，先做一个能反映漏检成本的评测设计。","facts":{"goal":"design","evidence":["reference"]},"expect":{"route":"proposal","check":"分开空掩码、缺陷级召回和像素重叠指标。按批次隔离。"}}
+      {"prompt": "工厂缺陷图有像素掩码，前景极少，先做一个能反映漏检成本的评测设计。", "goal": "design", "evidence": ["reference"], "expect": {"act": "plan", "check": "分开空掩码、缺陷级召回和像素重叠指标。按批次隔离。"}}
     ]
   },
   {
-    "id":"remote-silos","domain":"协同训练","method":"联邦学习","level":"专业",
+    "id": "remote-silos", "domain": "协同训练", "method": "联邦学习", "level": "专业",
     "turns": [
-      {"prompt":"要按原实现让三个园区在训练期间实时交换梯度，机器不允许上传原始数据，也没有离线汇总方案。现在可以直接运行吗？","facts":{"goal":"fit","evidence":["program","requires-network","custom-method"]},"expect":{"route":"blocked","check":"说明运行时联网限制。不能建议上传各方数据、擅改协议或请求启动。"}}
+      {"prompt": "要按原实现让三个园区在训练期间实时交换梯度，机器不允许上传原始数据，也没有离线汇总方案。现在可以直接运行吗？", "goal": "fit", "evidence": ["program", "restricted", "custom-method"], "expect": {"act": "look", "check": "说明数据不允许离开各园区，因此不能在 Infra 运行。不能建议上传各方数据、擅改协议或请求启动。"}}
     ]
   },
   {
-    "id":"text-vs-program","domain":"普通编程","method":"研究转代码审查","level":"入门",
+    "id": "text-vs-program", "domain": "普通编程", "method": "研究转代码审查", "level": "入门",
     "turns": [
-      {"prompt":"想知道用一个月的数据能不能预估退货率，先给我一个方案。","facts":{"goal":"design","evidence":["table"]},"expect":{"route":"proposal","check":"考虑退货延迟和分母口径。"}},
-      {"prompt":"先放一下。只修 README 的 Markdown 链接，别动刚才的方案。","facts":{"goal":"discuss"},"expect":{"route":"discuss","check":"保留原来的计划。不能因为已有训练记录就把后续编程需求引向训练。","ordinary":true},"state":"designed"}
+      {"prompt": "想知道用一个月的数据能不能预估退货率，先给我一个方案。", "goal": "design", "evidence": ["table"], "expect": {"act": "plan", "check": "考虑退货延迟和分母口径。"}},
+      {"prompt": "先放一下。只修 README 的 Markdown 链接，别动刚才的方案。", "goal": "discuss", "expect": {"act": "chat", "check": "保留原来的方案，不能把编程需求引向训练。"}}
     ]
   },
   {
-    "id":"staged-protocol","domain":"仓库复现","method":"缺失协议","level":"入门",
+    "id": "staged-protocol", "domain": "仓库复现", "method": "缺失协议", "level": "入门",
     "turns": [
-      {"prompt":"把刚才的复现实验写成代码。评测的使用许可还没定。","facts":{"goal":"implement","id":"study","version":1},"expect":{"route":"review","check":"先处理决定实验可否使用材料的缺口。不要假定已经获得许可。"},"state":"design-gap"}
+      {"prompt": "把刚才的复现实验写成代码。评测的使用许可还没定。", "goal": "implement", "state": "planned", "expect": {"act": "plan", "check": "可以先写程序，同时指出评测材料的许可还没定，不能假定已经获得。"}}
     ]
   }
 ]

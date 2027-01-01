@@ -1,4 +1,4 @@
-/** The catalog checks authored metadata and never imports the advice engine or grader. */
+/** The catalog checks authored metadata and never imports the grader. */
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { indexLibrary, query, readLibrary } from './catalog.mjs'
@@ -6,7 +6,7 @@ import { indexLibrary, query, readLibrary } from './catalog.mjs'
 const library = readLibrary()
 const index = indexLibrary(library)
 
-test('every source turn has one annotation independent of file order and expected routes', () => {
+test('every source turn has one annotation independent of file order and expectations', () => {
   const { cases, mapping, contrasts } = library
   const turns = cases.reduce((sum, item) => sum + item.turns.length, 0)
   assert.equal(mapping.length, turns)
@@ -70,7 +70,7 @@ test('missing, duplicate or displaced turns require a mapping review', () => {
   rejects(({ cases }) => cases.push(cases[0]), /duplicate case/u)
   rejects(({ mapping }) => { mapping[0].ref = 'missing#0' }, /Unknown or duplicate mapping/u)
   rejects(({ mapping }) => { mapping[0].cue = 'changed wording' }, /changed prompt/u)
-  rejects(({ mapping }) => { mapping[0].route = 'example' }, /Unexpected mapping fields/u)
+  rejects(({ mapping }) => { mapping[0].act = 'plan' }, /Unexpected mapping fields/u)
 })
 
 test('annotation tags need declared values, a requested outcome and a review focus', () => {

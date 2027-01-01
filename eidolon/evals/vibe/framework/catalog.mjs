@@ -57,12 +57,12 @@ function sourceTurns(cases) {
     assert(/^[a-z][a-z0-9-]+$/u.test(id) && !turns.has(id + '#1'), 'Invalid or duplicate case ' + id)
     assert(Array.isArray(rows) && rows.length, 'No turns in ' + id)
     label(level, id)
-    for (const [index, { prompt, facts, state }] of rows.entries()) {
+    for (const [index, { prompt, goal, evidence = [], state }] of rows.entries()) {
       const ref = id + '#' + (index + 1)
       label(prompt, ref)
-      label(facts.goal, ref)
-      const tags = ['level=' + level, 'goal=' + facts.goal]
-      for (const item of facts.evidence ?? []) tags.push('evidence=' + item)
+      label(goal, ref)
+      const tags = ['level=' + level, 'goal=' + goal]
+      for (const item of evidence) tags.push('evidence=' + item)
       if (state) tags.push('state=' + state)
       turns.set(ref, { id, prompt, tags })
     }
@@ -77,7 +77,7 @@ function known(values, allowed, context) {
 
 /**
  * @param library - Case and catalog documents from readLibrary.
- * @returns Reviewer metadata and a turn index that omits the suite's prompts and expected routes.
+ * @returns Reviewer metadata and a turn index that omits the suite's prompts and expectations.
  * @throws On incomplete coverage, stale prompt excerpts or invalid references.
  */
 export function indexLibrary({ cases, mapping, taxonomy, sources, contrasts }) {

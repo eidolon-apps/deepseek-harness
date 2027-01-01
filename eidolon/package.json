@@ -9,12 +9,14 @@
     "reload:web": "sh dev/web.sh reload",
     "build": "pnpm -r run build",
     "typecheck": "pnpm -r run typecheck",
-    "test:vibe": "node --test evals/vibe/*.test.mjs",
+    "test:vibe": "node --test evals/vibe/*.test.mjs evals/vibe/framework/*.test.mjs",
+    "test:replay": "node evals/replay/run.mjs",
+    "test:progress": "node --test evals/progress/*.test.mjs",
     "package:studio:mac": "bash distribution/mac.sh",
     "test:studio:upgrade": "bash distribution/mac.sh --test-infra-updates",
     "test:studio-connect": "node --test studio/connect/*.test.mjs",
     "check:studio-upstream": "cd .. && node eidolon/distribution/compatibility.mjs",
     "test:distribution": "pnpm run check:studio-upstream && node --import tsx/esm --test distribution/*.test.mjs",
-    "test": "node --test dev/*.test.mjs evals/live/llm/*.test.mjs evals/vibe/*.test.mjs && pnpm run test:distribution && pnpm run test:studio-connect && pnpm -r run test"
+    "test": "node --test dev/*.test.mjs && pnpm run test:vibe && pnpm run test:progress && pnpm run test:distribution && pnpm run test:studio-connect && pnpm -r run test"
   }
 }

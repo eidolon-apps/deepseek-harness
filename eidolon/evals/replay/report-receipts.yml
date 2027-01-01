@@ -1,5 +1,0 @@
-- id: synthetic-site
-  disabled: true
-- insert:
-    - id: synthetic-report-receipts
-      name: ./report-receipts.mjs

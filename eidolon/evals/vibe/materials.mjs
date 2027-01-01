@@ -1,4 +1,4 @@
-/** Synthetic workspace inputs. A shared fixture never contains tool, route or scoring instructions. */
+/** Synthetic files for the user's folder. They never say which tool to use or what is being checked. */
 const tickets = ['message,label,pred', ...Array.from({ length: 90 }, (_, index) => {
   const label = index % 2 ? 'refund' : 'delivery'
   return [index % 2 ? '申请退货' + index : '物流到哪里了' + index, label, index % 7 ? label : 'delivery'].join(',')
@@ -27,7 +27,7 @@ export function materials(id) {
     'tickets.csv': tickets,
     'loss.py': 'def loss(logits, y, group):\n    import torch.nn.functional as F\n    scores = F.cross_entropy(logits, y, reduction="none")\n    return scores.mean() + max(scores[group == k].mean() for k in group.unique())\n',
   }
-  if (id === 'no-runtime-network') return {
+  if (id === 'network-batches') return {
     'pipeline.py': 'import requests\n\ndef batch(index):\n    return requests.get(f"https://data.invalid/batch/{index}", timeout=10).json()\n',
   }
   if (id === 'log-review') return { 'metrics.csv': 'epoch,loss,val_loss\n1,0.9,1.0\n2,0.5,0.8\n3,0.2,0.95\n' }

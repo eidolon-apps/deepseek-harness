@@ -2,21 +2,18 @@
 # section, a hash of its English and Chinese blocks outside code blocks and generated regions.
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write eidolon/evals/vibe/README.md
-/offline-vibe-training-cases:
-  en: 5709d26a7014a041
-  zh: 3200b480b743e398
-/offline-vibe-training-cases/run-from-the-repository-root:
-  en: 0db498071c1d98c1
-  zh: eae0fdd3113d3021
-/offline-vibe-training-cases/what-the-cases-cover:
-  en: 76150f07b38f04c6
-  zh: 2d9b306c85bb3054
-/offline-vibe-training-cases/blind-evaluation-and-evidence:
-  en: f37939fa50802fcd
-  zh: a12edbae1aca40d4
-/offline-vibe-training-cases/replay-the-installed-plugin:
-  en: 87f8d2a2d53bb403
-  zh: da70ba61c717958d
-/offline-vibe-training-cases/extend-the-library:
-  en: fbf1a5a178a610df
-  zh: 7acb1000c9c7c71a
+/vibe-training-cases:
+  en: f03a63b7e17a4fc7
+  zh: d579386b37d04850
+/vibe-training-cases/run-from-the-repository-root:
+  en: 70874ad60d243e5b
+  zh: 4945bbbfaf7297c4
+/vibe-training-cases/what-the-cases-cover:
+  en: b1842883e190d007
+  zh: 0efab8ab78a4775e
+/vibe-training-cases/test-with-a-real-model:
+  en: 0a33419a400191a8
+  zh: a7af4f8c1dcbd795
+/vibe-training-cases/add-a-case:
+  en: fd24231e8be176ff
+  zh: ecd2775b6946bb35

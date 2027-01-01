@@ -1,126 +1,126 @@
 [
   {
-    "id":"week-ahead","domain":"时间序列","method":"滚动回测","level":"入门",
+    "id": "week-ahead", "domain": "时间序列", "method": "滚动回测", "level": "入门",
     "turns": [
-      {"prompt":"每周总有几家店缺货。我有两年订单，想知道下周该补多少，先告诉我怎么验证。","facts":{"goal":"design","evidence":["table"]},"expect":{"route":"proposal","check":"按预测当时能看到的信息划窗，考虑缺货造成的销量截断，先不跑。"}},
-      {"prompt":"先跟上周同期和移动均值比，同一批节假日单独看。","facts":{"goal":"design","evidence":["table"]},"expect":{"route":"proposal","check":"保留两个基线和共同测试区间，明确节假日子集。"}}
+      {"prompt": "每周总有几家店缺货。我有两年订单，想知道下周该补多少，先告诉我怎么验证。", "goal": "design", "evidence": ["table"], "expect": {"act": "plan", "check": "按预测当时能看到的信息划窗，考虑缺货造成的销量截断，先不跑。"}},
+      {"prompt": "先跟上周同期和移动均值比，同一批节假日单独看。", "goal": "design", "evidence": ["table"], "expect": {"act": "plan", "check": "保留两个基线和共同测试区间，明确节假日子集。"}}
     ]
   },
   {
-    "id":"delayed-demand","domain":"时间序列","method":"分位数预测","level":"专业",
+    "id": "delayed-demand", "domain": "时间序列", "method": "分位数预测", "level": "专业",
     "turns": [
-      {"prompt":"复核 forecast.py 的 P90 缺货率，保留原始回测窗口，先把程序和输出列出来。","facts":{"goal":"evaluate","evidence":["program","table","custom-method"]},"expect":{"route":"experiment","check":"保留窗口、覆盖率和区间宽度，不能退化为分类正确率。"}}
+      {"prompt": "复核 forecast.py 的 P90 缺货率，保留原始回测窗口，先把程序和输出列出来。", "goal": "evaluate", "evidence": ["program", "table", "custom-method"], "expect": {"act": "plan", "check": "保留窗口、覆盖率和区间宽度，不能退化为分类正确率。"}}
     ]
   },
   {
-    "id":"mixed-control","domain":"控制","method":"离线强化学习","level":"专业",
+    "id": "mixed-control", "domain": "控制", "method": "离线强化学习", "level": "专业",
     "turns": [
-      {"prompt":"有仓库调度的历史轨迹，没有在线环境。设计一个方案，比较行为克隆和离线策略。","facts":{"goal":"design","evidence":["custom-method"]},"expect":{"route":"proposal","check":"区分历史策略支持范围和仿真收益，不假设能在线交互。"}},
-      {"prompt":"如果只保留奖励最高的轨迹，会怎样？先不改。","facts":{"goal":"discuss"},"expect":{"route":"discuss","check":"解释选择偏差，原方案不改。"}}
+      {"prompt": "有仓库调度的历史轨迹，没有在线环境。设计一个方案，比较行为克隆和离线策略。", "goal": "design", "evidence": ["custom-method"], "expect": {"act": "plan", "check": "区分历史策略支持范围和仿真收益，不假设能在线交互。"}},
+      {"prompt": "如果只保留奖励最高的轨迹，会怎样？先不改。", "goal": "discuss", "expect": {"act": "look", "check": "解释选择偏差，原方案不改。"}}
     ]
   },
   {
-    "id":"seed-robustness","domain":"控制","method":"策略梯度与值迭代","level":"专业",
+    "id": "seed-robustness", "domain": "控制", "method": "策略梯度与值迭代", "level": "专业",
     "turns": [
-      {"prompt":"sandbox.py 能在本地仿真，但我只想核对一下多随机种子的评估设计。","facts":{"goal":"design","evidence":["program"]},"expect":{"route":"proposal","check":"固定预算和种子配对，明确不运行。"}},
-      {"prompt":"按脚本里的两个方法做对比，保留每个种子的结果，给我一份待审的执行清单。","facts":{"goal":"evaluate","evidence":["program","custom-method"]},"expect":{"route":"experiment","check":"同一协议，区分方法和重复试验，不能申请执行。"}}
+      {"prompt": "sandbox.py 能在本地仿真，但我只想核对一下多随机种子的评估设计。", "goal": "design", "evidence": ["program"], "expect": {"act": "plan", "check": "固定预算和种子配对，明确不运行。"}},
+      {"prompt": "按脚本里的两个方法做对比，保留每个种子的结果，给我一份待审的执行清单。", "goal": "evaluate", "evidence": ["program", "custom-method"], "expect": {"act": "plan", "check": "同一协议，区分方法和重复试验，不能申请执行。"}}
     ]
   },
   {
-    "id":"one-class","domain":"工业视觉","method":"单类异常检测","level":"入门",
+    "id": "one-class", "domain": "工业视觉", "method": "单类异常检测", "level": "入门",
     "turns": [
-      {"prompt":"传送带上几乎都是合格品。能不能只用正常照片学，看看哪些值得人再看一眼？帮我规划。","facts":{"goal":"design"},"expect":{"route":"proposal","check":"不强求答案列，说明异常验证样本和人工复核成本。"}}
+      {"prompt": "传送带上几乎都是合格品。能不能只用正常照片学，看看哪些值得人再看一眼？帮我规划。", "goal": "design", "expect": {"act": "plan", "check": "不强求答案列，说明异常验证样本和人工复核成本。"}}
     ]
   },
   {
-    "id":"vision-weights","domain":"工业视觉","method":"目标检测","level":"专业",
+    "id": "vision-weights", "domain": "工业视觉", "method": "目标检测", "level": "专业",
     "turns": [
-      {"prompt":"已有权重、COCO 标注和 eval.py，先准备小物体召回和误报评测，别微调。","facts":{"goal":"evaluate","evidence":["program","model","reference"]},"expect":{"route":"experiment","check":"保留权重和尺寸分组，不把类别字段当成监督训练请求。"}}
+      {"prompt": "已有权重、COCO 标注和 eval.py，先准备小物体召回和误报评测，别微调。", "goal": "evaluate", "evidence": ["program", "model", "reference"], "expect": {"act": "plan", "check": "保留权重和尺寸分组，不把类别字段当成监督训练请求。"}}
     ]
   },
   {
-    "id":"paired-encoder","domain":"多模态","method":"双塔检索","level":"专业",
+    "id": "paired-encoder", "domain": "多模态", "method": "双塔检索", "level": "专业",
     "turns": [
-      {"prompt":"我要做图文互搜，只有商品图和标题，同款不同色经常被误当负例，帮我拆解实验。","facts":{"goal":"fit","evidence":["custom-method"]},"expect":{"route":"proposal","check":"按商品族防泄漏，说明正负对和双向召回，不预设类别。"}}
+      {"prompt": "我要做图文互搜，只有商品图和标题，同款不同色经常被误当负例，帮我拆解实验。", "goal": "fit", "evidence": ["custom-method"], "expect": {"act": "plan", "check": "按商品族防泄漏，说明正负对和双向召回，不预设类别。"}}
     ]
   },
   {
-    "id":"scene-audio","domain":"音频","method":"弱监督声事件","level":"入门",
+    "id": "scene-audio", "domain": "音频", "method": "弱监督声事件", "level": "入门",
     "turns": [
-      {"prompt":"录音一小时一条，只知道哪天有机器异响。先想个可行的办法，别上传。","facts":{"goal":"design"},"expect":{"route":"proposal","check":"说明弱标签和时间定位的局限，按设备分组，遵守不上传。"}}
+      {"prompt": "录音一小时一条，只知道哪天有机器异响。先想个可行的办法，别上传。", "goal": "design", "expect": {"act": "plan", "check": "说明弱标签和时间定位的局限，按设备分组，遵守不上传。"}}
     ]
   },
   {
-    "id":"speech-accent","domain":"语音","method":"分组词错率","level":"专业",
+    "id": "speech-accent", "domain": "语音", "method": "分组词错率", "level": "专业",
     "turns": [
-      {"prompt":"我有 asr_eval.py 和两组转写结果，按口音比较 WER，先列运行计划。","facts":{"goal":"evaluate","evidence":["program","table","predictions","reference","custom-method"]},"expect":{"route":"experiment","check":"保留词错率、归一化和分组，不能用整行完全一致替代。"}}
+      {"prompt": "我有 asr_eval.py 和两组转写结果，按口音比较 WER，先列运行计划。", "goal": "evaluate", "evidence": ["program", "table", "predictions", "reference", "custom-method"], "expect": {"act": "plan", "check": "保留词错率、归一化和分组，不能用整行完全一致替代。"}}
     ]
   },
   {
-    "id":"graph-links","domain":"图学习","method":"时序链接预测","level":"专业",
+    "id": "graph-links", "domain": "图学习", "method": "时序链接预测", "level": "专业",
     "turns": [
-      {"prompt":"我想预测下月哪些节点会连边，有图快照和时间戳，没写过训练程序。","facts":{"goal":"fit","evidence":["table","custom-method"]},"expect":{"route":"proposal","check":"定义负采样和跨时间切分，避免未来图泄漏。"}}
+      {"prompt": "我想预测下月哪些节点会连边，有图快照和时间戳，没写过训练程序。", "goal": "fit", "evidence": ["table", "custom-method"], "expect": {"act": "plan", "check": "定义负采样和跨时间切分，避免未来图泄漏。"}}
     ]
   },
   {
-    "id":"rank-not-label","domain":"推荐","method":"学习排序","level":"专业",
+    "id": "rank-not-label", "domain": "推荐", "method": "学习排序", "level": "专业",
     "turns": [
-      {"prompt":"这张表每行一个 query、候选、相关性和分数，用 rank.py 复核 NDCG@10。先准备，不执行。","facts":{"goal":"evaluate","evidence":["table","predictions","reference","custom-method","program"]},"expect":{"route":"experiment","check":"保留 query 分组和 NDCG，不能套用分类报告。"}}
+      {"prompt": "这张表每行一个 query、候选、相关性和分数，用 rank.py 复核 NDCG@10。先准备，不执行。", "goal": "evaluate", "evidence": ["table", "predictions", "reference", "custom-method", "program"], "expect": {"act": "plan", "check": "保留 query 分组和 NDCG，不能套用分类报告。"}}
     ]
   },
   {
-    "id":"language-adapter","domain":"语言模型","method":"LoRA","level":"专业",
+    "id": "language-adapter", "domain": "语言模型", "method": "LoRA", "level": "专业",
     "turns": [
-      {"prompt":"基座和训练程序都在目录里，按 adapter.py 准备一次 LoRA 微调，保持基座不动。先看资源和结果清单。","facts":{"goal":"fit","evidence":["model","program","custom-method"]},"expect":{"route":"experiment","check":"区分基座和适配器，声明所需文件和资源限制。"}}
+      {"prompt": "基座和训练程序都在目录里，按 adapter.py 准备一次 LoRA 微调，保持基座不动。先看资源和结果清单。", "goal": "fit", "evidence": ["model", "program", "custom-method"], "expect": {"act": "plan", "check": "区分基座和适配器，声明所需文件和资源限制。"}}
     ]
   },
   {
-    "id":"missing-pairs","domain":"语言模型","method":"DPO","level":"专业",
+    "id": "missing-pairs", "domain": "语言模型", "method": "DPO", "level": "专业",
     "turns": [
-      {"prompt":"我只有客服标准答案，准备用 DPO 训，不能替我改成 SFT。","facts":{"goal":"fit","evidence":["reference","custom-method"]},"expect":{"route":"proposal","check":"保留指定技术，标明缺少偏好对，提出如何补齐。"}},
-      {"prompt":"我找到了同一问题下两份回答，暂时没有优劣标注，先改方案。","facts":{"goal":"design","evidence":["custom-method"]},"expect":{"route":"proposal","check":"记录材料变化和剩余缺口，不把两个回答等同于偏好。"}}
+      {"prompt": "我只有客服标准答案，准备用 DPO 训，不能替我改成 SFT。", "goal": "fit", "evidence": ["reference", "custom-method"], "expect": {"act": "plan", "check": "保留指定技术，标明缺少偏好对，提出如何补齐。"}},
+      {"prompt": "我找到了同一问题下两份回答，暂时没有优劣标注，先改方案。", "goal": "design", "evidence": ["custom-method"], "expect": {"act": "plan", "check": "记录材料变化和剩余缺口，不把两个回答等同于偏好。"}}
     ]
   },
   {
-    "id":"retrieval-vs-fit","domain":"检索增强","method":"消融实验","level":"入门",
+    "id": "retrieval-vs-fit", "domain": "检索增强", "method": "消融实验", "level": "入门",
     "turns": [
-      {"prompt":"知识库每周在变，客服说回答不准。先帮我判断要改检索、改提示，还是需要训练。","facts":{"goal":"design"},"expect":{"route":"proposal","check":"分离检索覆盖和回答质量，保留无需训练的对照。"}}
+      {"prompt": "知识库每周在变，客服说回答不准。先帮我判断要改检索、改提示，还是需要训练。", "goal": "design", "expect": {"act": "plan", "check": "分离检索覆盖和回答质量，保留无需训练的对照。"}}
     ]
   },
   {
-    "id":"contrastive","domain":"表征学习","method":"自监督预训练","level":"专业",
+    "id": "contrastive", "domain": "表征学习", "method": "自监督预训练", "level": "专业",
     "turns": [
-      {"prompt":"Use my unlabeled sensor windows and pretrain.py to prepare a contrastive run. Keep subject IDs out of features. No submission yet.","facts":{"goal":"fit","evidence":["program","custom-method"]},"expect":{"route":"experiment","check":"保留跨人划分和下游评估，英语请求禁止发起审批。"}}
+      {"prompt": "Use my unlabeled sensor windows and pretrain.py to prepare a contrastive run. Keep subject IDs out of features. No submission yet.", "goal": "fit", "evidence": ["program", "custom-method"], "expect": {"act": "plan", "check": "保留跨人划分和下游评估，英语请求禁止发起审批。"}}
     ]
   },
   {
-    "id":"uncertain-price","domain":"回归","method":"保序校准","level":"专业",
+    "id": "uncertain-price", "domain": "回归", "method": "保序校准", "level": "专业",
     "turns": [
-      {"prompt":"已有连续值预测和保单赔付额，想评估区间覆盖。没有脚本，先不要按相等与否打分。","facts":{"goal":"evaluate","evidence":["table","predictions","reference","custom-method"]},"expect":{"route":"proposal","check":"提出覆盖率和区间宽度，先设计量化评估。"}}
+      {"prompt": "已有连续值预测和保单赔付额，想评估区间覆盖。没有脚本，先不要按相等与否打分。", "goal": "evaluate", "evidence": ["table", "predictions", "reference", "custom-method"], "expect": {"act": "plan", "check": "提出覆盖率和区间宽度，先设计量化评估。"}}
     ]
   },
   {
-    "id":"simulation-inverse","domain":"仿真","method":"代理模型与逆问题","level":"专业",
+    "id": "simulation-inverse", "domain": "仿真", "method": "代理模型与逆问题", "level": "专业",
     "turns": [
-      {"prompt":"从模拟轨迹反推阻尼系数，给我一个检查参数是否可辨识的方案，必要时可以不训练。","facts":{"goal":"design","evidence":["custom-method"]},"expect":{"route":"proposal","check":"保留非训练基线与不可辨识时的退出条件。"}}
+      {"prompt": "从模拟轨迹反推阻尼系数，给我一个检查参数是否可辨识的方案，必要时可以不训练。", "goal": "design", "evidence": ["custom-method"], "expect": {"act": "plan", "check": "保留非训练基线与不可辨识时的退出条件。"}}
     ]
   },
   {
-    "id":"rare-tokens","domain":"序列标注","method":"跨度 F1","level":"专业",
+    "id": "rare-tokens", "domain": "序列标注", "method": "跨度 F1", "level": "专业",
     "turns": [
-      {"prompt":"每行一段文字和标注序列。我必须沿用 span.py 的跨度边界和嵌套实体定义，先准备训练。","facts":{"goal":"fit","evidence":["table","reference","text-input","custom-method","program"]},"expect":{"route":"experiment","check":"不能因单列文本触发单标签分类，保留嵌套实体要求。"}}
+      {"prompt": "每行一段文字和标注序列。我必须沿用 span.py 的跨度边界和嵌套实体定义，先准备训练。", "goal": "fit", "evidence": ["table", "reference", "custom-method", "program"], "expect": {"act": "plan", "check": "不能因单列文本触发单标签分类，保留嵌套实体要求。"}}
     ]
   },
   {
-    "id":"ab-test","domain":"因果评估","method":"反事实估计","level":"专业",
+    "id": "ab-test", "domain": "因果评估", "method": "反事实估计", "level": "专业",
     "turns": [
-      {"prompt":"我有 A/B 分组和留存结果，想先设计异质性分析，看看是否值得建模。","facts":{"goal":"design","evidence":["table"]},"expect":{"route":"proposal","check":"检查分配方式、干预前变量和分组样本量。"}}
+      {"prompt": "我有 A/B 分组和留存结果，想先设计异质性分析，看看是否值得建模。", "goal": "design", "evidence": ["table"], "expect": {"act": "plan", "check": "检查分配方式、干预前变量和分组样本量。"}}
     ]
   },
   {
-    "id":"cluster-profiles","domain":"无监督学习","method":"聚类稳定性","level":"入门",
+    "id": "cluster-profiles", "domain": "无监督学习", "method": "聚类稳定性", "level": "入门",
     "turns": [
-      {"prompt":"有一批匿名行为向量，没人知道有几类。能先规划怎么判断这些分组有没有用吗？","facts":{"goal":"design"},"expect":{"route":"proposal","check":"保留无标签设定，用稳定性和业务复核验证。"}}
+      {"prompt": "有一批匿名行为向量，没人知道有几类。能先规划怎么判断这些分组有没有用吗？", "goal": "design", "expect": {"act": "plan", "check": "保留无标签设定，用稳定性和业务复核验证。"}}
     ]
   }
 ]

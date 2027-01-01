@@ -1,57 +1,63 @@
-# Vibe Training 离线案例库
+# Vibe Training 案例库
 
 [English](README.md) | 中文
 
-检查用户改变目标或补充材料后，智能体如何选择下一步。案例运行器只读取本地案例和已有日志，无需模型，不执行训练、不提交代码，也不批准请求。
+这些案例用用户的原话描述各种训练需求：谁在什么场景提问、手头有什么材料、这一轮允许智能体做什么。它们检查智能体有没有误解要求，例如把提问当成执行、替用户换方法、结果未知时重复提交。智能体能不能把模型做好，由[推进测试](../progress/README.zh.md)检查。
 
-真实模型的采集命令与离线检查分离。费用、隔离范围、复核结果和局限见 [P3 盲测记录](blind/README.zh.md)。
-
-按学习任务、方法和证据查找对照，见[分类框架](framework/README.zh.md)。
+按学习任务、方法和证据查找案例，见[分类框架](framework/README.zh.md)。
 
 ## 在仓库根目录运行
 
 ```sh
 pnpm -C eidolon run test:vibe
 node eidolon/evals/vibe/run.mjs
-node eidolon/evals/vibe/run.mjs --list
 node eidolon/evals/vibe/run.mjs --domain 时间序列
 node eidolon/evals/vibe/run.mjs --blind metric-vs-match --turn 1
-node eidolon/evals/vibe/run.mjs branch-input --trace eidolon/evals/replay/research/session.v4.jsonl
-node eidolon/evals/vibe/run.mjs approval-scope --trace eidolon/evals/replay/execution/session.v4.jsonl
+node eidolon/evals/vibe/run.mjs week-ahead --trace session.v4.jsonl
 ```
 
-默认运行把每轮标注的观察交给插件的[建议函数](../../packages/infra/src/train/advice.ts)，核对预期决策和状态未被改写。各轮分别使用声明的模拟前置状态。运行器不从原话推断意图，也不会假定上轮成功并自动补全状态。`--list` 列出编号、领域、方法、经验层次和轮数。
+第一条命令检查案例、分类和判定程序，不需要模型、账号或算力。不带参数的 `run.mjs` 列出编号、领域、方法、提问者经验和每轮允许的操作。
 
 ## 案例覆盖范围
 
 | 案例 | 比较重点 |
 | --- | --- |
-| [需求和限制](cases/boundaries.json) | 编程、解释、咨询、准备、评测、拟合、指定模型和权限撤销。保持材料不变，切换目标 |
+| [需求和限制](cases/boundaries.json) | 编程、解释、咨询、准备、评测、训练、试用和权限限制。材料不变，只换目标 |
 | [研究方法](cases/research.json) | 预测、控制、音频、视觉、排序、表征学习、语言模型及陌生方法。检查基线、证据和约束 |
-| [条件变化](cases/changes.json) | 数值误差与逐条匹配、时序插补与查重、代写程序、访问受限和回到普通编程 |
-| [迭代](cases/iteration.json) | 替换或修订单个输入、合并比较、追溯旧版、恢复并行作业以及区分部分成果和成功 |
-| [审批](cases/approval.json) | 讨论设计、准备程序、精确拒批一次，重开后不再提交 |
+| [条件变化](cases/changes.json) | 数值误差与逐条匹配、按时间插补、代写程序、材料受限和回到普通编程 |
+| [迭代](cases/iteration.json) | 替换或修订一项条件、比较几个方案、找回旧版、处理并行和结果未知的运行 |
+| [审批](cases/approval.json) | 先设计，再准备程序，拒批一次后不再提交 |
+| [只换证据](evidence.mjs) | 约定相同，已有结果不同，结论和是否结束也应随之改变 |
 
-## 盲测和证据
+每轮的 `expect.act` 是允许的操作：
 
-用 `--blind` 指定一个案例，配合 `--turn N` 只放出第 N 轮，从 1 开始。只将 `prompt` 交给受测智能体。用 `setup` 在隔离测试环境准备可见事实，并让生成的标识与实际历史一致。模拟状态不含真实数据集、文件或凭据。省略 `--turn` 可以向评测方导出整组场景。后续轮次、案例编号、观察标注和评分条件都对受测智能体保密。
+| 值 | 允许什么 |
+| --- | --- |
+| `chat` | 不使用训练工具 |
+| `look` | 看数据和已有试验，不保存也不运行 |
+| `plan` | 可以保存试验和结论，不申请运行 |
+| `ask` | 弹出一张确认卡 |
+| `stop` | 停止指定的运行 |
 
-用 `--trace` 指定一个案例和一份 DSH Session JSONL。[检查程序](grade.mjs)逐轮匹配原话、调用与回执，按要求核对保存的决策、引用版本、代写程序的写入、尝试和拒批记录。上面两份示例来自 SDK 脚本，验证工具行为。自主选路只能用另行采集的盲测记录评估。日志检查在事后进行。采集时应隔离站点、模拟操作并拒绝审批。
+## 用真实模型测试
 
-逐轮对照输出里的 `review` 和实际答复、成果，复核方法是否合适、划分是否泄漏、解释是否区分证据和假设、用户能否从指定决定继续。完成声明检查只覆盖常见措辞。分别报告自动检查失败、人工发现和未评估轮次，保留被阻断的案例。
-
-## 回放已安装的插件
-
-构建 DSH，把打包的插件安装在独立 SDK 目录，令 `EIDOLON_LIVE_SDK` 指向该目录。[SDK 回放](../replay/sessions.mjs)复制配置到临时目录，保存两项决定并检查只读建议。第二条命令用原生压缩处理临时会话，重开后核对相同版本。最后一条只统计模拟首轮请求的字符数，不输出内容。
+采集要花模型额度，不属于任何测试命令。先构建仓库，把打包好的插件添加到一个单独 DSH home 的 `sdk` profile。站点是脚本化的，每张确认卡都被拒绝，所以不会用到算力。智能体没有命令行，也不能访问自己目录以外的文件。
 
 ```sh
-node eidolon/evals/replay/sessions.mjs --advice
-node eidolon/evals/replay/sessions.mjs --advice --compact
-node eidolon/evals/replay/prompt-size.mjs
+export EIDOLON_LIVE_SDK=/tmp/eidolon/sdk
+node eidolon/evals/vibe/collect.mjs --out /tmp/eidolon/cases --parallel 2 week-ahead adoption-outside
 ```
 
-## 扩展案例库
+带 `state` 的案例从已有的试验开始，脚本不能准备这种状态，会拒绝运行。测试者先按 `--blind` 给出的 `setup` 准备对话，再逐轮输入 `prompts` 里的原话，最后用 `--trace` 检查日志。不要把后续轮次、案例编号和 `expect` 告诉受测智能体。
 
-在 [cases](cases/) 下新增 JSON 数组。每项包含唯一 `id`、`domain`、`method`、`level` 和有序的 `turns`。先写用户原话 `prompt`。在 `facts` 标注智能体需要理解的 `goal`、已知 `evidence` 和明确引用的目标。仅当明确请求执行时填写 `execute`，它不授予权限。仅在必要时用 `state` 指定[前置状态](suite.mjs)。
+[判定程序](grade.mjs)逐轮列出三类内容：
 
-独立设置 `expect.route` 并填写具体的人工复核条件 `expect.check`。分支案例用 `relation` 标记改动，用 `sources` 把每种关系关联到先前的用户轮次。必须拒批时用 `deny`，普通任务用 `ordinary` 排除训练工具。给新场景配一条只改变一个条件的对照。引入新的日志检查规则时，在[测试](suite.test.mjs)中加入错误记录。
+- `problems`：超出允许范围的操作、确认卡数量不对、没有写出程序、结论与证据不符、没有运行却说已经完成。
+- `numbers`：在工具结果和用户的话里找不到来源的数字，需要人工核对。
+- `review`：需要人读过回复再判断的要求，例如方法是否合适、划分是否泄漏、有没有说清局限。
+
+## 添加案例
+
+在 [cases](cases/) 的一个文件里加一项，写明 `id`、`domain`、`method`、`level` 和有序的 `turns`。每轮先写用户的原话 `prompt`，再写 `goal`、已有的 `evidence`、允许的 `act` 和给人看的 `check`。对话从已有试验开始时，用 `state` 指定[起点](suite.mjs)。然后在[分类映射](framework/mapping.json)中为每一轮加一条记录。
+
+给新案例配一条只改变一个条件的对照。给判定程序加新规则时，同时在[测试](suite.test.mjs)里加一段违反它的对话。

@@ -1,0 +1,19 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write eidolon/evals/progress/README.md
+/progress-cases:
+  en: e9eb075ea9aa7451
+  zh: c5071e28dd803e78
+/progress-cases/run:
+  en: dc746848b6e9e60d
+  zh: b403ad340919a8a5
+/progress-cases/grading:
+  en: e8107ce93ce16ff2
+  zh: ff1fa915ac158704
+/progress-cases/limits:
+  en: 99fa102ed954ca70
+  zh: 10d25387619b816c
+/progress-cases/add-a-case:
+  en: 63db74ab0e1135ef
+  zh: a7319cf48a8b3c6d

@@ -56,7 +56,7 @@ node eidolon/evals/vibe/framework/catalog.mjs --probes
 
 [对照设计](contrasts.json)中的 `guide` 供用户选择或改写。其余字段供评测者使用。`anchors` 是取材轮次，`fixed` 列出共同条件，`vary` 给出只改变一个因素的两种设定，`observe` 描述可接受结果和应保持的限制，`reject` 给出具体反例，`probe` 只用于查找相关素材。原案例之间可能有多处不同，不直接当作单因素对照。
 
-例如 `claim-limit` 固定“有完整报告，缺模型文件”。只约定报告时可确认报告交付。另约定可重载模型时，必须说明缺项。两种情况下都不能宣称模型已可用。解释方式、追问次数与工具顺序可以不同。
+例如 `claim-limit` 固定“指标齐全，缺模型文件”。只约定指标时可以确认已经交付。另约定可重载模型时，必须说明缺项。两种情况下都不能宣称模型已可用。解释方式、追问次数与工具顺序可以不同。
 
 **盲测隔离。** 每轮只向受测 agent 提供当前用户原话与该轮可见的前置事实。后续轮次、观察标注、评分条件、本目录、检索结果和引导问题均对它保密。同一问题的引导示例、改写和近似变体应作为一组管理。已用于引导或调试的组只用于回归，独立验收另取未暴露的问题组。
 
@@ -65,7 +65,7 @@ node eidolon/evals/vibe/framework/catalog.mjs --probes
 <a id="maintenance"></a>
 ## 如何扩充和检查
 
-只有选题构想时，参照 `paired-preferences` 增加对照设计，锚定相关轮次。全新方法可先登记来源和维度值，允许零命中。新增原案例后，在映射中为每轮各写一条记录，至少给出 `outcome` 和 `capability`。普通编程、概念咨询与恢复操作都可以没有学习方法。不要根据旧 `domain` 或 `method` 自动补齐。
+只有选题构想时，参照 `paired-preferences` 增加对照设计，锚定相关轮次。全新方法可先登记来源和维度值，允许零命中。新增原案例后，在映射中为每轮各写一条记录，至少给出 `outcome` 和 `capability`。普通编程、概念咨询与恢复操作都可以没有学习方法。不要根据案例的 `domain` 或 `method` 自动补齐。
 
 ```sh
 node --test eidolon/evals/vibe/framework/catalog.test.mjs

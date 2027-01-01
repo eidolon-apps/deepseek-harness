@@ -1,0 +1,4 @@
+{"user":"接着做。现在有哪些试验？"}
+{"call":"train_trial","args":{"action":"read"}}
+{"result":{"spent":{"runs":0,"failed":0,"seconds":0,"gpuSeconds":0},"trials":[],"next":"No trials yet. Measure the current solution or a simple one first."}}
+{"reply":"好。"}

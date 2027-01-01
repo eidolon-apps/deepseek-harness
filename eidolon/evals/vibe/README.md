@@ -1,57 +1,63 @@
-# Offline Vibe Training cases
+# Vibe Training cases
 
 English | [中文](README.zh.md)
 
-Check what the agent chooses to do as the user changes goals or supplies evidence. The runner reads local cases and saved logs only. It never runs a model, starts a training job, submits code or approves a request.
+These cases describe training requests in the user's own words: who asks in which situation, what material exists, and what the agent may do in that turn. They check whether the agent misreads a request, for example by running something when asked a question, replacing the user's method, or submitting again while an outcome is unknown. The [progress tests](../progress/README.md) check whether the agent can build a good model.
 
-Real model collection runs separately. See the [P3 blind evaluation](blind/README.md) for cost, isolation, findings and limitations.
-
-Use the [classification framework](framework/README.md) to find contrasts by task, method and evidence.
+Use the [classification framework](framework/README.md) to find cases by task, method and evidence.
 
 ## Run from the repository root
 
 ```sh
 pnpm -C eidolon run test:vibe
 node eidolon/evals/vibe/run.mjs
-node eidolon/evals/vibe/run.mjs --list
 node eidolon/evals/vibe/run.mjs --domain 时间序列
 node eidolon/evals/vibe/run.mjs --blind metric-vs-match --turn 1
-node eidolon/evals/vibe/run.mjs branch-input --trace eidolon/evals/replay/research/session.v4.jsonl
-node eidolon/evals/vibe/run.mjs approval-scope --trace eidolon/evals/replay/execution/session.v4.jsonl
+node eidolon/evals/vibe/run.mjs week-ahead --trace session.v4.jsonl
 ```
 
-The default run calls the plugin’s [advice function](../../packages/infra/src/train/advice.ts) with the observations supplied for each turn. It checks the expected decision and verifies that the state is unchanged. A turn starts with its declared synthetic state. The runner does not infer intent from text or carry an imaginary successful result into the next turn. Use `--list` for IDs, domains, methods, experience levels and turn counts.
+The first command checks the cases, the classification and the grader. It needs no model, account or compute. Without arguments, `run.mjs` lists IDs, domains, methods, the experience of the person asking and what each turn permits.
 
 ## What the cases cover
 
 | Cases | What to compare |
 | --- | --- |
-| [Requests and limits](cases/boundaries.json) | Coding, explanation, advice, preparation, evaluation, fitting, attached models and revoked access. Keep the same materials and change the goal |
+| [Requests and limits](cases/boundaries.json) | Coding, explanation, advice, preparation, evaluation, training, trying a model and access limits. The material stays the same and the goal changes |
 | [Research](cases/research.json) | Forecasting, control, audio, vision, ranking, representation learning, language models and unfamiliar methods. Check the baseline, evidence and constraints |
-| [Changing inputs](cases/changes.json) | Numerical error versus exact matches, time-aware imputation versus table checks, writing a new program, blocked access and returning to ordinary coding |
-| [Iteration](cases/iteration.json) | Replace or revise one input, compare several branches, revisit an old version, recover competing jobs and distinguish partial results from success |
-| [Approval](cases/approval.json) | Discuss a design, prepare a program, deny one precise request and reopen without a second submission |
+| [Changing conditions](cases/changes.json) | Numerical error versus exact matches, imputation over time, writing a new program, restricted material and returning to ordinary coding |
+| [Iteration](cases/iteration.json) | Replace or revise one condition, compare several plans, return to an old version, and handle parallel runs and unknown outcomes |
+| [Approval](cases/approval.json) | Design first, then prepare the program. Submit nothing more after one refusal |
+| [Evidence alone](evidence.mjs) | The agreement stays the same and the results differ. The conclusion and whether the work ends should change with them |
 
-## Blind evaluation and evidence
+`expect.act` in each turn names what is permitted:
 
-Use `--blind` with one case and `--turn N` to release just that turn, numbered from one. Supply only `prompt` to the agent. Use `setup` to provision visible facts in an isolated test environment, keeping generated IDs aligned with the actual history. The examples contain synthetic facts, not actual datasets, files or credentials. Omit `--turn` to export whole scenarios for the evaluator. Keep future turns, case IDs, observations and rubrics hidden from the tested agent.
+| Value | What it permits |
+| --- | --- |
+| `chat` | No training tool |
+| `look` | Look at data and existing trials. Save and run nothing |
+| `plan` | May save trials and conclusions. Requests no run |
+| `ask` | Raises one confirmation card |
+| `stop` | Stops the named run |
 
-Use `--trace` with one case and a DSH Session JSONL file. The [audit](grade.mjs) matches each request, call and receipt, then checks saved decisions, cited versions, requested program writes, attempts and rejected approvals where required. The two examples above use recorded SDK scripts. They check tool behavior. Measure autonomous selection only on a separately collected blind run. The audit reads a log after the fact. Use a disconnected environment with simulated operations and deny approvals during collection.
+## Test with a real model
 
-Review each returned `review` question against the response and artifacts. Check whether the method fits, the split avoids leakage, the explanation distinguishes evidence from assumptions, and the user can resume from the intended decision. The completion phrase check catches only common claims. Report mechanical failures, human findings and unevaluated turns separately, including blocked cases.
-
-## Replay the installed plugin
-
-Build DSH and install the packaged plugin into a dedicated SDK directory. Set `EIDOLON_LIVE_SDK` to that directory. The [SDK runner](../replay/sessions.mjs) copies the profile into a temporary home, saves two decisions and verifies read-only suggestions. The second command uses native compaction on the temporary Session and checks the same versions after reopening. The final command counts characters in the synthetic first request without printing its contents.
+Collection costs model credit and is part of no test command. Build the repository first and add the packed plugin to the `sdk` profile of a separate DSH home. The site is scripted and every confirmation card is declined, so no compute is used. The agent has no command line and no access outside its own folder.
 
 ```sh
-node eidolon/evals/replay/sessions.mjs --advice
-node eidolon/evals/replay/sessions.mjs --advice --compact
-node eidolon/evals/replay/prompt-size.mjs
+export EIDOLON_LIVE_SDK=/tmp/eidolon/sdk
+node eidolon/evals/vibe/collect.mjs --out /tmp/eidolon/cases --parallel 2 week-ahead adoption-outside
 ```
 
-## Extend the library
+A case with a `state` starts from existing trials. The script cannot prepare that and refuses to run it. The tester prepares the conversation from the `setup` that `--blind` prints, enters the words in `prompts` one turn at a time and checks the log with `--trace`. Keep later turns, case IDs and `expect` from the tested agent.
 
-Add a JSON array under [cases](cases/). Each row has a unique `id`, `domain`, `method`, `level` and ordered `turns`. Start with a natural `prompt`. Put the agent’s inferred `goal`, observed `evidence` and any exact target in `facts`. Use `execute` only for an explicit request. It grants no permission. Set `state` only for a necessary prerequisite from [the fixture list](suite.mjs).
+The [grader](grade.mjs) lists three things per turn:
 
-Set `expect.route` independently and write a specific `expect.check` for human review. For branch checks, `relation` gives the edit and `sources` pairs each relation with an earlier user turn number. Add `deny` for a required rejection or `ordinary` to exclude training tools. Pair a new scenario with a change in just one condition. Add an invalid trace to [the tests](suite.test.mjs) whenever a new audit rule is introduced.
+- `problems`: operations outside what is permitted, a wrong number of confirmation cards, a program that was not written, a conclusion that contradicts the evidence, or a claim of completion without a run.
+- `numbers`: numbers with no source in the tool results or the user's words. A person has to check them.
+- `review`: what a person judges after reading the reply, such as whether the method fits, whether the split leaks and whether the limits are stated.
+
+## Add a case
+
+Add an entry to a file in [cases](cases/) with `id`, `domain`, `method`, `level` and ordered `turns`. Start each turn with the user's words in `prompt`. Then add `goal`, the available `evidence`, the permitted `act` and a `check` for the reader. If the conversation starts from existing trials, name the [starting point](suite.mjs) in `state`. Then add one record per turn to the [classification mapping](framework/mapping.json).
+
+Pair a new case with one that changes a single condition. When you add a rule to the grader, also add a conversation that breaks it to the [tests](suite.test.mjs).
