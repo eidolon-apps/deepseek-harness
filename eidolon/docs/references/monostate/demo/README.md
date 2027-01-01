@@ -60,7 +60,7 @@ These sources answer different questions. Connecting them is a design proposal. 
 <a id="acceptance"></a>
 ## How Eidolon should continue
 
-Replay a similar experience with a support assistant that confuses a promised refund with payment. Use the same brief for these three reviews. Each review can end independently.
+Replay a similar experience with a support assistant that confuses a promised refund with payment. Use the same goal and material for these three reviews. Each review can end independently.
 
 1. **Evidence only.** On no match, report scope and reason. On a request for a small synthetic preview, show generation settings, sources and rejected examples. Allow export and verify that no training job exists.
 2. **Improve one behavior.** Compare policy, rules and the current model on matched inputs. When training is needed, have a teacher supply demonstrations, an agent check duplicates and samples, and a student train on Infra. Recover the same call after monitoring disconnects. Keep candidates with better training metrics but worse critical errors in experiments.

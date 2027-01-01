@@ -1,19 +1,19 @@
-# Scenarios, methods and initial capabilities
+# Scenarios and methods
 
 English | [中文](README.zh.md)
 
-[Back to the charter](../README.md)
+[Product description](../README.md)
 
 ## Summary
 
-“Train a support model” could mean routing, policy search, extraction, rewriting or checking actions. Identify the decision to change before defining a valid example. This proposed catalog specifies what the first release should understand and test. Algorithms are candidates for comparison. See the [plugin guide](../../packages/infra/README.md) for current tools.
+“Train a support model” could mean routing, policy search, extraction, rewriting or checking actions. Identify the decision to change before defining a valid example. This page lists ways to understand and verify a task. Algorithms are candidates for comparison. An entry here is no claim that it was tested. The [roadmap](../roadmap/README.md#state) says what was.
 
 ## Contents
 
-- [Explore by scenario or training method](#discovery)
+- [Where to start](#discovery)
 - [What one set of returns can tell us](#decisions)
 - [Independent choices](#dimensions)
-- [Initial scenarios and checks](#scenarios)
+- [Scenarios and checks](#scenarios)
 - [Choosing a method](#methods)
 - [Scale and data conditions](#scale)
 - [Unlisted tasks](#extension)
@@ -21,32 +21,19 @@ English | [中文](README.zh.md)
 -----
 
 <a id="discovery"></a>
-## Explore by scenario or training method
+## Where to start
 
-[Monostate’s training page](https://monostate.ai/training) groups 13 examples of specialized models under language models, text, vision, tabular data and semantic matching. It marks five more as coming soon. See the [training page review](../references/monostate/training/README.md) for individual examples. These groups help people find familiar terms. For a request like “reduce disputes over returns,” choosing a single data type up front hides other approaches.
+State the problem in the main conversation, or look at the example requests in [Playground](../playground/README.md#entry) first. A user can start from a business problem or from a chosen method. Both starts should lead to the same judgment.
 
-Describe the goal in the [main composer](../playground/README.md#entry) or add data, models or evaluations from another chat. Choose **Ideas** on Home to find [contrasting examples](../playground/guidance/README.md#contrast) by problem, material or method. Leave either scenario or method open or combine them.
-
-| Entry | What appears first | What to decide next |
+| Start | What to find out first | What to decide next |
 | --- | --- | --- |
-| Chat directly | One example and two plausible interpretations. When someone asks to check refunds, ask whether to find promises or verify payments | Show an extraction example for promises. Request transactions only for payment checks. Stop at export for a one-time list |
-| Explore by scenario | Browse [scenarios](#scenarios) by finding evidence and extracting fields, deciding and predicting, generating and rewriting, or taking action. Search by business terms, materials, inputs and desired outputs | Choose refund promise extraction and inspect when fields stay blank and which mistakes matter. Compare rules, retrieval and learning options against demonstrations, feedback and baselines |
-| Explore by training method | Search [method families](#methods) and aliases. Show the intended change, learning signal, minimal example and constraints. Offer baselines that need no training separately | Start with DPO and find tasks with ranked answers to the same input. Keep just the method until data clarifies the goal. Lock LoRA independently as an update strategy |
-| Continue from an artifact | Preview origin, permitted use and version. Choose “Rethink this plan” on a version or discuss which errors to reduce from an evaluation | Decide whether the candidate is a baseline or a starting checkpoint. Reuse allowed inputs, preserve old results and redefine outputs and acceptance for a different scenario |
+| A problem | It may have several readings. When someone asks to check refunds, ask whether to find promises or verify payments | Show an extraction example for promises. Request transactions only for payment checks. Stop at an export for a one-time list |
+| A chosen method | Which learning signal it needs, and whether the material has it | Keep the user's choice and list the gaps. Without preference pairs, prepare data first or let the user choose another method |
+| An existing model or experiment results | Under which conditions they were measured, and whether the model loads | Use it as the comparison or as the starting point for training. Old results stay |
 
-**Keeping choices.** Switching views within one explorer preserves choices and each direction has its own search. Clearing a filter changes the list only. Reuse applied preferences under the [explorer rules](../architecture/exploration/README.md#sources). With the same materials, goals, locks and site evidence, choosing method or scenario first should yield the same missing requirements.
+**When a chosen method does not fit, give the reason and never swap it silently.** A user may want direct preference optimization (DPO) while the material has no ranked answers to the same input. Two demonstrations of different inputs make no pair. The agent names what is missing and offers three choices: prepare preference data, use supervised fine-tuning, or only evaluate.
 
-**How candidates appear.** Search terms and aliases rank results. Explicit constraints apply together. Prioritize inexpensive baselines that can be verified with existing material and explain their relevance. Show each candidate once. Keep blocked choices available for inspection, revision or later completion. When no options match, keep the input and offer a [custom task or code](#extension). Identify connection and access failures separately from empty results.
-
-**Three outcomes for the same case.** In the [prototype](../prototype/index.html), T1 is a simulated set of authorized training demonstrations with one acceptable answer per input. D7 is a development set. Its four false confirmations can guide collection of independent training examples. Never move the cases into T1.
-
-| Selection | What can be concluded | Next action |
-| --- | --- | --- |
-| Refund promise extraction, evaluation only | Existing predictions allow a check for false confirmations. A training choice can wait | Keep the model and criteria fixed. Deliver a report. Without ground truth, limit conclusions to examples or distributions |
-| Refund promise extraction, DPO locked | T1 lacks preferred and rejected answers for the same input. Demonstrations for different inputs cannot form a pair | Keep DPO and prepare pairs first, explicitly switch to supervised fine-tuning (SFT), or evaluate only. Preview the effects before switching |
-| Refund promise extraction, SFT with LoRA | T1 allows a demonstration format check. Trainer, base, target layers, resources and usage still need verification | Show what data the teacher, student and reviewer can each see. Save an unverified proposal for later. Require both readiness and execution authorization before submission |
-
-**Test another question.** For retrieving similar returns from photos and descriptions, verify the historical corpus and relevance labels. If a locked text encoder cannot read images, keep the choice and surface the conflict. The user can select a multimodal model or evaluate text alone. Text results cannot establish image retrieval quality.
+**The same holds for another problem.** To find similar cases from return photos and descriptions, first check the library that was searchable at the time and its relevance labels. If the chosen text encoder cannot read images, name the conflict and keep the choice. The user can switch to an image and text model or verify only the text. A text result does not show that image search works.
 
 -----
 
@@ -80,7 +67,7 @@ For “Make replies more considerate,” try tone tags in prompts, then compare 
 <a id="dimensions"></a>
 ## Independent choices
 
-Any dimension may remain unknown. The agent asks only about decisions that affect the next step. Users may lock any subset. Mark each value as specified, verified, suggested or pending. The proposal distinguishes [user choices, input readiness, site verification and action approval](../architecture/README.md#exploration). Keep intent and recheck readiness when the site changes or evidence expires.
+Any dimension may remain unknown. The agent asks only about decisions that affect the next step. Users may lock any subset. The agent says what the user specified, what was verified and what it suggests.
 
 | Dimension | Basis | Refund support example |
 | --- | --- | --- |
@@ -98,24 +85,24 @@ Any dimension may remain unknown. The agent asks only about decisions that affec
 -----
 
 <a id="scenarios"></a>
-## Initial scenarios and checks
+## Scenarios and checks
 
-Compose scenarios. “Look up policy and issue a refund” entails retrieval, generation and a constrained action. Score each and check the overall outcome. Each row illustrates an acceptance case. Industry, data format and trainer remain open. Batches follow the [validation sequence](../README.md#delivery).
+Compose scenarios. “Look up policy and issue a refund” entails retrieval, generation and a constrained action. Score each and check the overall outcome. Each row illustrates an acceptance case. Industry, data format and trainer remain open.
 
-| Scenario and batch | Evidence | Baseline and next experiment | Workspace check and deliverable |
+| Scenario | Evidence | Baseline and next trial | How to judge and what to deliver |
 | --- | --- | --- | --- |
-| Preparation and review · C1 | Origin, permissions, inputs, changes, near duplicates and reviews | Raw versus cleaned distributions, rule checks versus teacher labels | Inspect diffs, exclusions, rare groups and conflicts. Export a manifest, reusable process or dataset |
-| Classification, routing and risk · C1 | Groups, labels, multilabel relations and error costs | Rules and a light classifier, then encoder tuning if needed | Per-class errors, thresholds and abstention. Deliver labels, model with threshold or routed batch |
-| Extraction, conversion and tool arguments · C2 | Source spans, null rules, schema and values | Rules and constrained decoding, then distillation or supervised tuning | Schema validity, omitted or invented fields and record pass rate. Deliver schema, validator and model |
-| Search, matching and ranking · C3 | Queries, available corpus, relevance grades and hard negatives | Lexical and pretrained vectors, then dual encoder and reranker | Recall@K for coverage, NDCG@K for order and latency separately. Deliver encoder, index or reranker |
-| Audio, speech and live events · C3 | Timed clips, playback, device and independent speaker groups | Replay existing triggers, then acoustic features plus a head or context fusion | Timeline with triggers and misses, false stops per hour, recall and latency. Deliver trigger, preprocessing and device report |
-| Dialogue, writing, translation and domain behavior · C4 | Context, available facts, demonstrations, prohibited behaviors and valid alternatives | Prompting and retrieval, then supervised tuning or distillation | Compare facts, format, preference and latency separately. Deliver prompts, retrieval setup, adapter or model |
-| Preferences and reward models · C4 | Candidates in the same context, raters, wins, ties and both bad | Check rater agreement before comparing preference optimization with scoring | Blind win, loss and tie rates, length bias and regressions. Deliver a generator or scorer |
-| Tabular regression, probability and anomalies · C4 | Entity, time, available features, outcomes and review capacity | Mean or rules, then trees, calibration or anomaly ranking | Residuals, calibration and precision at review capacity. Deliver estimates with uncertainty or a review queue |
-| Time series and demand · C4 | Entity, history, horizon, cutoff, closures and missing periods | Last value or seasonal baseline, then statistical or sequence models | Rolling backtests, absolute error, underestimation cost and interval coverage. Deliver forecasts and backtest report |
-| Images, documents and multimodal tasks · C4 | Originals, pages, boxes or regions, capture source and text evidence | Existing recognizer or vision-language model, then detection or tuning | Overlay boxes, misses and evidence. Score detection or extraction by source. Deliver model and preprocessing |
-| Agents, sequential decisions and tools · C4 | Initial state, permitted actions, resettable environment, traces and verifier | Replay and imitation, then consider learning from rewards | First divergence, success, unauthorized actions, steps and cost. Deliver policy, environment and regression set |
-| Reproduction and custom research · C4 | Target, revision, data snapshot, seeds and environmental differences | Reproduce one number before a controlled ablation | Differences by seed and effects of scaling down. Deliver configuration, code changes, runs and report |
+| Preparation and review | Origin, permissions, inputs, changes, near duplicates and reviews | Raw versus cleaned distributions, rule checks versus teacher labels | Inspect diffs, exclusions, rare groups and conflicts. Export a manifest, reusable process or dataset |
+| Classification, routing and risk | Groups, labels, multilabel relations and error costs | Rules and a light classifier, then encoder tuning if needed | Per-class errors, thresholds and abstention. Deliver labels, model with threshold or routed batch |
+| Extraction, conversion and tool arguments | Source spans, null rules, schema and values | Rules and constrained decoding, then distillation or supervised tuning | Schema validity, omitted or invented fields and record pass rate. Deliver schema, validator and model |
+| Search, matching and ranking | Queries, available corpus, relevance grades and hard negatives | Lexical and pretrained vectors, then dual encoder and reranker | Recall@K for coverage, NDCG@K for order and latency separately. Deliver encoder, index or reranker |
+| Audio, speech and live events | Timed clips, playback, device and independent speaker groups | Replay existing triggers, then acoustic features plus a head or context fusion | Timeline with triggers and misses, false stops per hour, recall and latency. Deliver trigger, preprocessing and device report |
+| Dialogue, writing, translation and domain behavior | Context, available facts, demonstrations, prohibited behaviors and valid alternatives | Prompting and retrieval, then supervised tuning or distillation | Compare facts, format, preference and latency separately. Deliver prompts, retrieval setup, adapter or model |
+| Preferences and reward models | Candidates in the same context, raters, wins, ties and both bad | Check rater agreement before comparing preference optimization with scoring | Blind win, loss and tie rates, length bias and regressions. Deliver a generator or scorer |
+| Tabular regression, probability and anomalies | Entity, time, available features, outcomes and review capacity | Mean or rules, then trees, calibration or anomaly ranking | Residuals, calibration and precision at review capacity. Deliver estimates with uncertainty or a review queue |
+| Time series and demand | Entity, history, horizon, cutoff, closures and missing periods | Last value or seasonal baseline, then statistical or sequence models | Rolling backtests, absolute error, underestimation cost and interval coverage. Deliver forecasts and backtest report |
+| Images, documents and multimodal tasks | Originals, pages, boxes or regions, capture source and text evidence | Existing recognizer or vision-language model, then detection or tuning | Overlay boxes, misses and evidence. Score detection or extraction by source. Deliver model and preprocessing |
+| Agents, sequential decisions and tools | Initial state, permitted actions, resettable environment, traces and verifier | Replay and imitation, then consider learning from rewards | First divergence, success, unauthorized actions, steps and cost. Deliver policy, environment and regression set |
+| Reproduction and custom research | Target, revision, data snapshot, seeds and environmental differences | Reproduce one number before a controlled ablation | Differences by seed and effects of scaling down. Deliver configuration, code changes, runs and report |
 
 See [retrieval metrics](https://sbert.net/docs/package_reference/sentence_transformer/evaluation.html), [time series backtests](https://auto.gluon.ai/stable/tutorials/timeseries/forecasting-indepth.html) and [audio classification](https://huggingface.co/docs/transformers/v4.26.0/tasks/audio_classification). The task defines event scoring and business criteria.
 
@@ -137,6 +124,20 @@ Identify learnable feedback, then choose which parameters can change. Validate t
 | Policy optimization with feedback | Verifiable answers or a resettable environment, rewards and action limits. Consider GRPO or PPO | Test intentional failures and shortcuts. Stop for invalid rewards, rewarded violations or irreproducible environments. Repair the verifier first |
 
 **Three additional choices matter.** Full tuning, freezing and LoRA determine trainable parameters. QLoRA combines a quantized base with adapters. CPU, single GPU, multiple GPUs and multiple hosts describe execution. Check inference precision, dependencies and device limits at export. Revalidate after a change to quantization, templates, tool protocols or inference code. See [TRL data formats](https://huggingface.co/docs/trl/dataset_formats), [GRPO trainer](https://huggingface.co/docs/trl/en/grpo_trainer) and [PEFT quantization](https://huggingface.co/docs/peft/en/developer_guides/quantization).
+
+**State the running conditions of an approach separately.** The tools do not limit the algorithm, and a program can use any Python library. A [custom trial](../../packages/infra/README.md) states each condition as below, and the approval card lists them.
+
+| What the approach needs | Example | How a trial states it |
+| --- | --- | --- |
+| A certain Python version | A simulator that only supports 3.12 | `python` |
+| System software | Video decoding, rendering without a display, speech features | `system`, with Debian package names |
+| Training code that is not published as a package | The public repository of a paper or a team | `packages`, with the repository address and the full commit |
+| Your own code in several files | Model, data loading and training kept apart | A folder named in `files` |
+| More CPU or memory | Many parallel simulations, large tables, data decoding | `cpus` and `memoryGiB` |
+| A GPU and long training | Fine-tuning, policy optimization | `gpus`, `seconds` and resuming from a checkpoint |
+| Results to watch or hear | Video of a walking robot, generated pictures, synthetic speech | A file name in `samples.jsonl`, which Playground shows directly |
+
+Training on several machines, private repositories that need a login and a GPU during installation are not supported yet. Data sent from this computer has a size limit. The program downloads larger public data itself.
 
 -----
 

@@ -1,156 +1,91 @@
-# Eidolon product charter · AI for AI
+# Eidolon product description · AI for AI
 
 English | [中文](README.zh.md)
 
 ## Summary
 
-**Vibe Training.** Describe a question or a change you want. The agent works from the evidence available, proposes a way to test it and adapts the work as results arrive. You can start with a model, code, a dataset or a goal and stop at a proposal, a report or a reusable artifact. This charter describes product goals. See [plugin capabilities](../packages/infra/README.md) for implemented paths.
+**Vibe Training.** A user says what they want to solve. The agent turns it into a reliable model, or explains why no training is needed. The work can start from a model, code, data or one sentence, and can end with a design, a report, data or a model.
 
-**One conversation, one Playground.** Keep ordinary coding and research in the same DSH session. Describe goals, change requirements and approve execution in chat. Playground shows what each decision used and produced. Open a card from a message or bring an exact result back to the composer. No project switch or training mode is required.
+**One main conversation, one Playground.** Everyday programming and research share the DSH main conversation. The user describes goals, changes requests and confirms execution there. Playground (训练场) lists every trial by itself: what it should find out, what changed, what came out and whether to adopt it. There is no project or training mode to switch.
 
-**The first useful artifact can be a proposal.** An agent can publish a proposal before connecting to compute. Later choices can replace an input, revise it, try another method or compare several results. Progress updates the current card. A new decision preserves its source. Discussion, browsing and ordinary coding create no spurious work.
+**Flexibility comes first.** The product prescribes no workflow and limits no algorithm. The system only insists that spending, sending data out, starting a service and deleting need agreement first, that records are truthful, that results can be taken away and that failures can be recovered. Everything else is a reminder.
 
-In the [offline prototype](prototype/index.html), request one evaluation of existing models or try a different method with the same code. All actions are simulated.
-
-Review the [user journey](playground/README.md#journey), [reuse across sessions](assets/README.md) and [browser evidence](roadmap/README.md#full-run). For engineering review, see [storage and recovery](architecture/persistence/README.md).
-
-[Eidolon Studio branding and macOS distribution](studio/distribution/README.md) covers naming, artwork, UI copy, DSH changes and packaging requirements.
+This document states the goals and the criteria. The [architecture](architecture/README.md) explains how it is built, the [roadmap](roadmap/README.md) what works today, and the [plugin description](../packages/infra/README.md) how to use it.
 
 ## Contents
 
-- [Decisions for review](#review)
-- [Three Monostate benchmark cases](#benchmark)
-- [How models collaborate](#loop)
-- [Twelve requirements and acceptance checks](#requirements)
-- [Initial scope and validation sequence](#delivery)
-- [Existing capabilities and verification limits](#implementation)
-- [Next tasks and acceptance criteria](#next)
-- [What counts as delivery](#outcomes)
+- [Who it is for](#users)
+- [Product decisions](#decisions)
+- [How models work together](#loop)
+- [What counts as finished](#outcomes)
+- [Other documents](#documents)
 
 -----
 
-<a id="review"></a>
-## Decisions for review
+<a id="users"></a>
+## Who it is for
 
-**The conversation determines the structure.** Show named decisions, evidence and results as nodes when they are published. Several methods can use one input. A comparison can cite both outcomes. Never ask someone to choose a global revision or build a workflow. A click to branch or redo prepares a draft with the selected evidence. Only a subsequent published decision adds work.
-
-**Ask when a decision matters.** If two readings would change the source, cost or evaluation, offer concise alternatives and consequences through [DSH questions](../../packages/interaction/tool-ask-user/README.md) in chat. Accept free text. Preserve the current work if unanswered. Ask for authorization separately before execution.
-Start with “I already have two models. Plan a comparison on new data. Do not run it yet.” The proposal identifies the inputs, protocol and unresolved choices. No labels, split, training run or site login is mandatory to discuss it.
-
-For a different question, “How can support avoid promising refunds it cannot deliver?”, someone can start with a reply or choose a method such as direct preference optimization (DPO). Both lead to the same [discussion in chat](playground/README.md#start).
-
-1. **Ask which error costs more.** If policies change often, compare against current policies on historical cases. If stale information caused the errors, the user can finish with updated retrieval. Consider training if the model still makes invalid promises given the right policy.
-2. **Support several outcomes for the same goal.** An operator can take a set of disputed cases with explanations. An engineer can pin a base model for fine-tuning. A reviewer can reuse both outputs for a blind comparison. Each person can check which materials their branch uses, how examples are grouped and what evidence is missing.
-3. **Place artifacts in the turn that produced them.** One request can yield a proposal, samples, training progress and a comparison. Give each artifact a name and a source. Update progress in place and preserve earlier findings. Zooming, arranging, hiding and returning leave experiments intact and send no content to the model.
-4. **One Playground per main session.** The Playground follows the active conversation. Multiple tasks can share one conversation. Users choose specific datasets, models or evaluations to bring into another session.
-5. **Verify on connected Eidolon Infra.** Even with a local development control service, submit cleaning, generation, training, evaluation and serving to the connected workspace. A verified result identifies where it ran, what it used and how to reproduce it. The host handles interaction, authorization and tracking.
-
------
-
-<a id="benchmark"></a>
-## Three Monostate benchmark cases
-
-Choose any of the [six entry points](playground/README.md#entry) and check one business question against three public sources. The [screen and video comparison](roadmap/README.md#evidence) separates observable interactions from Eidolon decisions.
-
-| Reference | Decision | Required counterexample |
+| User | What they bring | How the product responds |
 | --- | --- | --- |
-| [Business demos](references/monostate/training/README.md#scenarios) | Split one goal into selectable deliverables. Locate the failure and train only where learning is justified | Selecting policy and escalation yields two reports. One can finish if the other lacks data. No training or release |
-| [Six stages of the 70-second video](references/monostate/demo/README.md#timeline) | Suggestions become drafts. Conversation leads to artifacts and verifiable execution. Preserve the goal and scope across transitions | Empty searches permit import or a synthetic preview. Synthesis does not mean training has started. Reconnecting cannot create a job |
-| [Playground artifact history](references/monostate/README.md#comparisons) | Retain sources, changes, models, evaluations and trials. Return to the original business question before delivery | Keep the current version when false refund claims exceed limits despite better curves. Verify model identity with a fresh input before claiming usability |
+| Knows the business, not training | A problem, a table, a few wrong answers | Asks which mistake costs more, makes the technical choices, and explains them by results and examples |
+| Builds an application | An interface, response time, cost and where it will run | Delivers files, how to call them and what they need to run |
+| Works on algorithms or research | A chosen method, split, metric or paper | Follows it, reports settings, seeds and spread, and never swaps the method silently |
 
-The [roadmap](roadmap/README.md#stages) orders engineering work. C1–C4 group the evidence we need across scenarios. A specialized trainer or private deployment cannot stand in for a new task reaching Playground.
+-----
+
+<a id="decisions"></a>
+## Product decisions
+
+1. **Cards grow from the conversation.** The user types only in the main conversation. Work worth keeping enters Playground by itself, without creating a project, naming a version or drawing connections. Changing data or methods branches from that trial and leaves its result unchanged.
+2. **Playground and the conversation link to each other.** A result message opens its trial. A trial puts “improve this” or “explain this” into the composer. The user decides whether to send it.
+3. **Look at the data before deciding to train.** Outdated material, unclear criteria or a poor prompt cost less to fix than a training run. Find the cause, then choose the method.
+4. **Replace only what is beaten.** Old and new are compared on the same new questions. When a limit is crossed, the current solution stays, whatever the score.
+5. **People trust what they have checked.** Any finished trial can be tried on the user's own examples, also one that missed the target. The user says which answer is wrong, and the next change starts there.
+6. **Ask only when the answer changes the choice.** When two readings would change the source, the cost or the measure, use the [native DSH question](../../packages/interaction/tool-ask-user/README.md) with short options and their consequences. Permission to execute is confirmed separately.
+7. **Deliver something that opens on this computer by default:** a program, a file or a page, with what it needs installed. When a lasting service is needed, first say who it is for, who can reach it, whether it keeps costing money and how to stop it. Then the user decides.
+8. **All work runs on Eidolon Infra.** When the user asks to run something on this computer, the agent does so and records it in Playground too.
 
 -----
 
 <a id="loop"></a>
-## How models collaborate
+## How models work together
 
-Different models, programs or people can fill each role. Specify who may see each input and what evidence would overturn a decision. A model's explanation is a hypothesis to test.
+Different models, programs or people can take a role. An explanation by a model is a hypothesis to test.
 
-| Role | Work in one iteration | Evidence and limits |
+| Role | What it may do | Evidence to keep |
 | --- | --- | --- |
-| Task agent | Infer the task, use tools to check gaps and propose the least expensive experiment that distinguishes causes | Record user constraints, competing explanations, selection criteria, open questions and stop conditions. A suggestion grants no permission |
-| Teacher and data assistant | Label, create counterexamples, rewrite or distill within scope. Prioritize disagreement and scarce cases | Record source, model and instruction versions, derivation, sample review and rejection reasons. Reviewed synthetic examples retain their origin. Withhold sealed answers |
-| Student and baseline | Teach a behavior. Compare with the current system, rules, prompting, retrieval or a prior student | Pin visible inputs and comparison conditions. Save a reloadable candidate with inference dependencies. Size, architecture and deployment target may differ |
-| Verifier, judge and human | Check deterministic requirements first. Blind subjective comparisons, randomize order and calibrate a sample against human judgments | Report ties, disagreements and indeterminate cases. Flag a shared teacher and judge. Withhold a win without independent evidence |
-| Diagnostic agent | Use development failures to distinguish source, label, threshold, model and runtime issues. Propose one controlled change | Apply accepted feedback to a new data version. Keep development cases in their split and obtain training demonstrations independently. Retire exposed or repeatedly tuned cases from final evaluation. Preserve past score definitions |
+| Agent | Infers the task from the goal and the material, and proposes the cheapest trial that tells causes apart | Why a result was kept or dropped, what is uncertain, when to stop. A suggestion is no approval |
+| Teacher model | Labels, writes counterexamples or demonstrations within its permission, disagreements and rare cases first | Versions of the model and the instruction, and spot checks. Machine answers are marked as such, and test answers come from people |
+| Trained model and comparison | Learns the requested behavior. The comparison can be the current system, rules, a prompt, retrieval or an earlier model | The same inputs and conditions, and files that load again |
+| Checking programs, judges and people | Programs check what they can decide. Subjective quality is judged blind in random order and calibrated by people | Ties, disagreements and undecidable cases listed apart |
 
-**Stopping is an agent decision.** Stop affected work when the baseline passes, the requested artifact is ready, key evidence is missing, attempts yield no meaningful gain, authorized resources run out or the user pauses. Deliver findings and open issues. Recommend another iteration only if new evidence could change the decision.
-
------
-
-<a id="requirements"></a>
-## Twelve requirements and acceptance checks
-
-Review each decision separately. Linked chapters cover evidence, limits and validation.
-
-| Requirement | Decision | Acceptance evidence |
-| --- | --- | --- |
-| 01 Preserve research | The [research report](research/README.md) records sources, findings, limitations and rationale | Trace decisions to public sources or project code. Separate observations from inferences |
-| 02 Benchmark Monostate | Use the [gallery](references/monostate/README.md) to design side-by-side inspection, live updates and history | Reach two distinct artifacts in one turn. Reload an old version. Return from an authorized development case to its source card or cite it in a draft |
-| 03 Serve different skill levels | Offer both paths from one entry in new and existing sessions. Chat directly, find scenarios for a method, combine filters or enter a custom choice | Newcomers can stop at a report. Expert method and base choices survive to confirmation. Missing preference pairs surface a gap without silent substitution |
-| 04 Learn from other products | Adopt editable starts from ML Intern, constrained comparisons from AWS, sample review and reusable versions from data and evaluation tools | Entry actions only edit drafts. Preview before expanding. Reuse an evaluation across prompts, rules, retrieval and training |
-| 05 Start or finish anywhere | Each stage accepts existing inputs and delivers a reusable result | Evaluate an imported model alone. Finish with a cleaned export. Resume from the chosen result |
-| 06 Generalize training | The [capability catalog](capabilities/README.md) separates scenarios, evidence, methods, resources and delivery. The agent adapts to evidence | Routing, extraction and forecasting on the same table use different units, splits and scores. Novel tasks allow custom validation |
-| 07 Define scope and validate in batches | Review the full initial scope and gather evidence incrementally | Distinguish discoverable options from runnable combinations on this site. Each addition includes a failure case |
-| 08 Use Infra throughout | The [execution design](infra/README.md) spans Sandbox, volumes, training, Model APIs, evaluation, batches and endpoints | Check data versions, calls, hardware, artifacts and release under the connected identity. Keep offline tasks pending. Never train on the developer machine |
-| 09 Reuse Modal | Use compatible SDK, CLI and skills through the plugin. Resolve address, identity and available capabilities through Connect and the site | Verify minimal calls, failures and cleanup in the same workspace. Prevent ambient profiles or fallback to another site |
-| 10 Use available compute | Authorized development checks can target real GPUs without artificial small-scale caps. Group operations within the granted scope and account for usage | Report resources, attempts, time and stop results. Compute authorization does not expand data transfer, deletion or publication rights |
-| 11 Prioritize visual clarity | [Interaction designs](playground/README.md#views) show overview and focus, evidence and next action. Preserve user arrangements | Verify both themes, narrow panels, keyboard, long content and error states. Background updates preserve focus. Text and charts agree |
-| 12 Keep DSH architecture | [Architecture](architecture/README.md) uses native navigation, sessions, storage, tools, approvals, Jobs and layout | Reopening restores the same history without resubmission. Disabling removes registrations |
-
------
-
-<a id="delivery"></a>
-## Initial scope and validation sequence
-
-**Cover each starting and stopping point and several distinct learning problems.** Existing records, briefs, approvals, run history and development feedback provide the starting point. These proposed batches describe dependencies. Users choose their own path.
-
-| Batch | User outcome | Evidence needed |
-| --- | --- | --- |
-| C1 · Task and remote execution | Start with language, files or a model. Finish with criteria, a dataset or a baseline report | Check six starting points, the sources of the original and alternative proposals, cleaning differences and real classification in parallel. Rejoin a remote CPU call, reload artifacts and verify release on cancellation |
-| C2 · Models train models | Check conversation and evidence with review classification, then extend to field extraction. Have a teacher suggest demonstrations, sample and check them, then train a student. Keep failed experiments | Compare with rules or constrained decoding. Check a single-GPU supervised LoRA step, saving, isolated reload, field diffs and regression blocking. Separate engineering trials from business training |
-| C3 · Evaluation and delivery across tasks | Use audio events to test timing and device limits. Use retrieval to test ranking. Try, compare or batch a reloadable result | Replay comparable conditions and locate regressions without writing to real devices. Separately authorize and verify a private endpoint, live request, rollback and shutdown |
-| C4 · Complete initial coverage | Exercise generation, preference, forecasting, vision, sequential decisions and research reproduction with user code or evaluators | Verify a baseline, sufficient input, missing evidence, recovery and a reusable artifact for each family. Track combinations per site and keep unverified ones as research options |
-
-<a id="implementation"></a>
-## Existing capabilities and verification limits
-
-Session A follows [A1–A10](roadmap/README.md#stages). Chat, proposals and results share one research view. Users select work by name and return to chat with precise references. C1–C4 describe application coverage. The evidence below predates this interaction.
-
-**Stop at the requested outcome.** An inspection can end with verifiable findings. A request to prepare a task needs a record of inputs, criteria and gaps. Keep agreed terms on the design. Deliver a standalone standard only when the user asks for one. Check the [effects of each action](playground/README.md#collaboration) to see which decisions restrict data use, when execution needs approval and whether the site accepted a job.
-
-| Scope | What can be checked | Limits and remaining checks |
-| --- | --- | --- |
-| Research proposals | [Offline replay](../evals/replay/sessions.mjs) records five plan locations across six turns, checks sources after reopening and makes no site calls | A script supplies tool calls. Autonomous tool choice, remote receipts for custom code and comparisons of verified outputs need separate checks |
-| Earlier product checks | [Browser evidence](roadmap/README.md#observed) covers proposals, results, correction, trial and delivery | Repeat with branches, shared sources and native chat choices |
-| Persistence | SQLite keeps versions and run receipts per session | No cross-host synchronization |
-| Reuse across chats | Add data, models or evaluations from the same workspace. Try eligible models in a new chat | A trial needs its own approval. Deploy and stop in the original chat |
-| C1 · Data and evaluation | Stop after cleaning, criteria or separate reports. Reconnect to site execution | The six entries express intentions. Check inputs, executable code and criteria for each new task |
-| C2 · Models train models | Inspect teacher proposals, usage decisions, separate training approvals, independent reloads and critical false positives | Distinguish scripted confirmations from human judgments. Check each source and method separately and keep failed experiments |
-| C3 and C4 · Delivery and expansion | [Trials and private functions](../packages/infra/README.md#iteration) support verified CPU text models passing internal acceptance and single-GPU students passing independent evaluation. Try across chats in a workspace. Approve deployment, invocation and stopping in the original chat | The signed-in trial page relies on the DSH host. Validate batches, managed endpoints, production traffic and rollback separately |
-
------
-
-<a id="next"></a>
-## Next tasks and acceptance criteria
-
-First check whether the same session can hold an evaluation proposal without execution, a revision from an earlier input and a comparison across two independent results. A user can stop after any one of those outcomes.
-
-Building on [Session A checks](roadmap/session-a/README.md#acceptance), [Session G](roadmap/session-g/README.md) covers discovery, expressing intent and usability. [Session B](p3/README.md#work) owns P3 autonomous research.
+**Stopping is a decision too.** When the current solution is good enough, the user wanted only an intermediate result, key evidence is missing, attempts bring no progress or the agreed number is used up, stop and hand over what is known and what is open.
 
 -----
 
 <a id="outcomes"></a>
-## What counts as delivery
+## What counts as finished
 
-Execution, artifact usability, business acceptance and deployment each need evidence. If a student improves field accuracy but mislabels pending refunds as paid more often than allowed, keep the current version. The user can finish with a regression report and review cases.
+A finished run, a usable result, a met business goal and a live service each need their own evidence.
 
-| Claim | Required evidence | When missing |
+| Statement | Required evidence | What to say without it |
 | --- | --- | --- |
-| Run succeeded | Terminal site state, successful program and complete outputs | Report failure or unresolved status and retain partial results |
-| Artifact usable | Verify files or reload and run the identical model in a fresh environment | Keep an experiment record and name missing dependencies |
-| Goal met | Comparable baseline, sufficient independent evidence and all hard constraints met | Separate failure from insufficient evidence and keep the baseline |
-| Service live | Authorized endpoint version, routing and a real request receipt | Identify the version still serving and use authorized rollback if needed |
+| The run succeeded | Final state on the site, normal program end, every declared file present | Failed or to be checked. What is complete can be viewed |
+| The result is usable | It loads and answers in a fresh environment, or was opened on the user's computer | Name the missing dependency |
+| The business goal is met | The same measure for old and new, independently collected questions, every limit kept | Separate “did not achieve it” from “not enough evidence”, and keep the current solution |
+| The service is live | An approved deployment and one real call | Name the version still in use |
 
-**Suggested measures.** By entry point, track time to first useful artifact, goal completion at chosen exit, reuse across sessions, detected regressions, reconciliation time and resources per accepted artifact. Separate success without training, failed experiments and abandonment. Duplicate submissions, unauthorized transfer, evaluation leakage and unapproved releases block acceptance.
+For example, a model may fill more fields correctly and still mark several pending refunds as paid. The current version should stay. The user can leave with the report or go on improving.
+
+-----
+
+<a id="documents"></a>
+## Other documents
+
+| Document | Content |
+| --- | --- |
+| [Playground](playground/README.md) | What each action in the interface means |
+| [Scenarios and methods](capabilities/README.md) | Which tasks are possible, how to choose a method and what it needs to run |
+| [Running on Eidolon Infra](infra/README.md) | What the site offers and how it is used. [Connect an account](infra/connect/README.md) |
+| [Research](research/README.md) | How similar products work and what was adopted. [Monostate screenshots](references/monostate/README.md) |
+| [Studio](studio/README.md) | Architecture proposal for the hosted form, and the [brand and macOS distribution plan](studio/distribution/README.md) |

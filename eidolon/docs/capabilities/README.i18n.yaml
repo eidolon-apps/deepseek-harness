@@ -2,45 +2,45 @@
 # section, a hash of its English and Chinese blocks outside code blocks and generated regions.
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write eidolon/docs/capabilities/README.md
-/scenarios-methods-and-initial-capabilities:
-  en: 68008af3a7f6e821
-  zh: 1a1a4548b6522c55
-/scenarios-methods-and-initial-capabilities/summary:
-  en: e57bdd3179005902
-  zh: def8b3451f04d930
-/scenarios-methods-and-initial-capabilities/contents:
-  en: 9d16e295e445fb88
-  zh: 067206a6ecb7baac
-/scenarios-methods-and-initial-capabilities/explore-by-scenario-or-training-method:
-  en: e8a96b94554a156a
-  zh: bd3e6497cc7a4719
-/scenarios-methods-and-initial-capabilities/what-one-set-of-returns-can-tell-us:
+/scenarios-and-methods:
+  en: 18aad8988d66cbb9
+  zh: ec4b71ddb017344c
+/scenarios-and-methods/summary:
+  en: 74f1d119342e554d
+  zh: 9a9b7a93cf6e5e9f
+/scenarios-and-methods/contents:
+  en: 9ce108125fc36858
+  zh: 16a07798c52b4bd7
+/scenarios-and-methods/where-to-start:
+  en: 57639d40b41afdb9
+  zh: dfdd0019915ac696
+/scenarios-and-methods/what-one-set-of-returns-can-tell-us:
   en: a525c16154598b8a
   zh: 5e5eab7d70cd829d
-/scenarios-methods-and-initial-capabilities/what-one-set-of-returns-can-tell-us/find-evidence-and-extract-fields:
+/scenarios-and-methods/what-one-set-of-returns-can-tell-us/find-evidence-and-extract-fields:
   en: 41bea9de97a92992
   zh: f411877782e66f0e
-/scenarios-methods-and-initial-capabilities/what-one-set-of-returns-can-tell-us/decide-and-predict:
+/scenarios-and-methods/what-one-set-of-returns-can-tell-us/decide-and-predict:
   en: 06e4b6192fbc7846
   zh: 54987a4ec1a63df7
-/scenarios-methods-and-initial-capabilities/what-one-set-of-returns-can-tell-us/generate-and-rewrite:
+/scenarios-and-methods/what-one-set-of-returns-can-tell-us/generate-and-rewrite:
   en: 31a69adfb506ea70
   zh: 2eaa093704f4eb68
-/scenarios-methods-and-initial-capabilities/what-one-set-of-returns-can-tell-us/take-action:
+/scenarios-and-methods/what-one-set-of-returns-can-tell-us/take-action:
   en: 172202eebc18c1ee
   zh: 46417a8de3725a55
-/scenarios-methods-and-initial-capabilities/independent-choices:
-  en: 98ed55a9d861f215
-  zh: 9d155c78f6fd3f43
-/scenarios-methods-and-initial-capabilities/initial-scenarios-and-checks:
-  en: dd4a68a8063913ac
-  zh: 4caf2f45a5300d1e
-/scenarios-methods-and-initial-capabilities/choosing-a-method:
-  en: be5bb12f2300f30f
-  zh: 25672bc5362c6820
-/scenarios-methods-and-initial-capabilities/scale-and-data-conditions:
+/scenarios-and-methods/independent-choices:
+  en: fa86d118a811ad45
+  zh: 6c2decf49f8893c1
+/scenarios-and-methods/scenarios-and-checks:
+  en: c45f794722dd87c0
+  zh: 499d9daa77c18b50
+/scenarios-and-methods/choosing-a-method:
+  en: 3fc6102db1523969
+  zh: 9948a5d7972bce65
+/scenarios-and-methods/scale-and-data-conditions:
   en: deaac614b8a6b727
   zh: cfa76741c9dd319d
-/scenarios-methods-and-initial-capabilities/unlisted-tasks:
+/scenarios-and-methods/unlisted-tasks:
   en: 955764ab44456af8
   zh: d425b781b190fff0

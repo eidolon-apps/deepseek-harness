@@ -102,7 +102,7 @@ The [file demo](table-choice.png) discusses synthesizing examples from a descrip
 
 1. **Start with work the user can confirm.** For a request to reduce false refund promises, split the task into policy lookup, eligibility, replies and escalation in the existing conversation. Replay disputed tickets against the current policy. If stale information caused the errors, refresh the index and retest.
 2. **Explain each recommendation.** Show the sample unit, permitted inputs, current approach, candidate method and missing evidence. Routing needs actual destinations, generation needs acceptable demonstrations and preference evaluation needs comparable replies in the same context. Let the user choose one task.
-3. **Record changes in the brief.** A switch from conversion to churn calls for a new task after confirming the population, labels and time window. When document counts change, account for additions, synthetic examples and exclusions. Reserve independent samples for acceptance.
+3. **Record changes in the goal.** A switch from conversion to churn calls for a new measure after confirming the population, labels and time window. When document counts change, account for additions, synthetic examples and exclusions. Reserve independent samples for acceptance.
 4. **Deliver the useful artifact.** Distinguish proposed, approved, running and verified work. Require matching run and evaluation evidence for verification. Pin the version during trials, retain failing examples and let users return corrections to the original conversation. A report, rule or index can be the final deliverable.
 
 See [scenarios and evidence](../../../capabilities/README.md#scenarios) and [workspace comparisons](../../../playground/README.md#compare).

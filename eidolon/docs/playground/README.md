@@ -1,112 +1,108 @@
-# Eidolon Playground in DSH
+# Playground
 
 English | [中文](README.zh.md)
 
-[Back to the charter](../README.md)
+[Product description](../README.md) · [Architecture](../architecture/README.md)
 
 ## Summary
 
-This page describes the intended effects of user actions. The [offline walkthrough](../prototype/index.html) demonstrates drafts, branches and simulated approval. The [Web observations](../roadmap/session-a/README.md#baseline) identify gaps.
+Playground shows every trial of one conversation: the goal, the best result so far, what each trial changed and what was concluded. It only displays. Nothing runs or changes here. Every button puts a message into the main composer, and the user edits and sends it.
 
 ## Contents
 
-- [A task from start to reuse](#journey)
-- [From a request to an informed decision](#collaboration)
-- [Locate an artifact from chat](#views)
-- [Revisit one step or rethink the plan](#iteration)
-- [Reuse across sessions](#reuse)
-- [Explore by scenario or training method](#entry)
-- [From conversation to an editable plan](#start)
-- [One request can lead to several tasks](#scope)
-- [Card layout and live progress](#workspace)
-- [Compare, correct and deliver](#compare)
-- [Visual and interaction checks](#quality)
+- [How to open it](#entry)
+- [What the page shows](#workspace)
+- [Comparing two trials](#compare)
+- [Checking a result yourself](#check)
+- [Between Playground and the conversation](#journey)
+- [Design rules](#rules)
+
+-----
+
+<a id="entry"></a>
+## How to open it
+
+- The icon button on the home page and at the top right of a conversation, labelled **Open Playground**.
+- The **＋** menu of the right sidebar, under **Playground**.
+- The button below each trial result in the conversation, which leads to that trial.
+
+Playground opens by itself once, when a conversation gets its first training record, such as a look at a data file. After that it never opens or switches views on its own.
+
+Above the composer of a new conversation, and in a Playground with no content yet, there are two ways to begin. Playground shows them in full. Above the composer they are smaller, and a small window keeps only the names. While Playground is showing them, the ones above the composer are hidden. They return when Playground is closed or another tab is in front.
+
+| Start from | Choices |
+| --- | --- |
+| A problem | Support and chat, sorting and triage, review and extraction, forecasts and plans, images and equipment, on-device control. Each names a common difficulty |
+| A training method | Supervised fine-tuning, distillation, preference optimization, reinforcement learning, continued pretraining, tree and time-series models, controlled experiment. Each first says what it needs, such as example answers or good and bad answers |
+
+One choice is enough. After a choice on one side, what is often used with it is highlighted on the other. The rest fades but can still be selected. With a choice on both sides, the request names the problem and the method. Selecting a choice again takes it back.
+
+A selection only writes a request into the composer and sends nothing. The request states the difficulty, the wanted result, what to compare with and what must not get worse. It invents no figure, policy or data, and ends with “What I have:” for the user to go on. Another selection replaces only a request that stands unchanged and keeps everything the user wrote around it. When the request was edited, or the composer holds a file reference, the new one is added at the end.
+
+-----
+
+<a id="workspace"></a>
+## What the page shows
+
+**The top** names the goal, the best result so far, the start and the target, and the limits that must hold. Of equal results it names the one with which the agent ended the work, otherwise the first. The line below says whose turn it is: what the AI is doing, what waits for approval, or which next step is suggested.
+
+**The chart** draws the result of each trial in order. A result that crosses a limit is marked and never counts as the best.
+
+**The list of trials** starts with the newest. An opened trial shows:
+
+| Content | Note |
+| --- | --- |
+| Conclusion | Kept, discarded or unclear, with the reason. Earlier conclusions stay after a correction |
+| Question and change | Which trial it builds on and which earlier results it reads |
+| Answers side by side | Each model answers the same question once, in text, pictures, sound or video |
+| Training progress | Curves that the program reports and the current progress |
+| All measures | Beside those of the trial it builds on, with the limits |
+| Program output and files | After a failure the output is open, with the cause and how to fix it |
+
+Test runs, tries and final checks are in the list too, each with its purpose, and are not ranked. Results supplied by the user are marked as not checked, and runs on this computer are named as such.
+
+**The map** shows which trial builds on which, and whose results it reads. The switch appears only when there are such relations. Selecting a node returns to that trial in the list.
+
+**Data already read** lists the files the agent looked at, with rows, empty cells and conflicting answers.
+
+-----
+
+<a id="compare"></a>
+## Comparing two trials
+
+The measures of each trial stand beside those of the trial it builds on. To compare two others, ask in the conversation. The agent reads both records before it answers.
+
+Results from different places may have been measured under different conditions. The page points this out, and so does the agent in its conclusion.
+
+-----
+
+<a id="check"></a>
+## Checking a result yourself
+
+A trial that answered single questions or saved a model offers **Check it myself**, also when it missed the target. It puts a request into the composer. The user adds examples or real outcomes and sends it.
+
+The agent answers them with what the trial made, beside the current solution. **Give feedback** next to an answer quotes it in the composer. The user says what is wrong and what would be right, and the next change starts there. A few examples give no score and are not ranked.
 
 -----
 
 <a id="journey"></a>
-## A task from start to reuse
+## Between Playground and the conversation
 
-Start in the main chat. When the Playground is empty, suggest a next action based on selected materials, attachments, the draft or the conversation so far. Show the first published proposal, observation or result as a node beside that chat. A useful answer can end the task.
+| From | Action | Result |
+| --- | --- | --- |
+| A trial result in the conversation | Select its button | Playground shows that trial |
+| The details of a trial | Build on it, ask why, ask for the cause of a failure, or stop it | The composer holds a link to the trial and an editable message |
+| A sent message | Select the link in it | Back to the trial it names |
 
-- **Evaluate existing models only.** Select the models and describe the evaluation inputs and criteria. Stop at a proposal or request an evaluation. Edit or cancel the draft in chat. The proposal remains available after refusal. Approving one evaluation grants no permission to train or deploy.
-- **Try another method with existing code.** Branch from the original proposal. State which code to keep and what to change in the draft. Cancelling adds no branch. After publishing the alternative, return to the original proposal or the shared code separately. Earlier results remain available.
+When the composer holds an unsent message, the new words are added at the end, and nothing is overwritten. Running and spending remain subject to approval in the main conversation.
 
-<a id="collaboration"></a>
-## From a request to an informed decision
+-----
 
-When “change the data” has two plausible meanings, offer “Use a separate input” and “Correct these examples” in a native DSH question. Explain what each preserves and recommend an option only when supported. Allow free text. If unanswered, defer this change. Do not ask again about settled facts. Site execution still requires its own authorization.
+<a id="rules"></a>
+## Design rules
 
-| Action | What the user can verify |
-| --- | --- |
-| Browse, locate or return | Only the view changes. No work is added and no viewed content goes to the model |
-| Branch, redo, compare or request a run | Review the sources in an editable draft. Keep existing text and attachments. Cancel before sending |
-| Save findings, a proposal or a program | Keep the content and its sources. Earlier records remain accessible. Discussing or selecting data triggers no split. Saving code submits no job |
-| Specify data uses and split the data | Protect reserved evaluation rows before showing authorized samples. Changing methods preserves existing restrictions |
-| Send a run request | Create an approval card only after checks pass. If the table includes evaluation rows excluded from this experiment, show the reason and permitted scope without creating a card or counting a run attempt |
-| Review approval | Only a live approval card in chat awaits a decision. While it is open, Playground does not add another experiment request. Refusal leaves the work unsubmitted. Recheck and request fresh approval after changes to materials, uses, work, resources or destination |
-| Submit and check the outcome | Submit only after approval and revalidation. Site receipts distinguish acceptance from completion. If acceptance is uncertain, check the original request without resubmitting |
-
-<a id="views"></a>
-## Locate an artifact from chat
-
-Follow an exact message link to inspect the result. Return to that occurrence. Selecting and zooming are local. To continue, redo or compare, bring readable text and pinned references back to the main composer. Keep existing drafts and attachments. Only the user sends.
-
-**Start with a question.** Describe the desired improvement and any limits in chat. Without data or code, discuss how to test the idea and what is missing. An explanation can end in chat. For results already described in the conversation, use “Review earlier results” to preview a request. The default keeps discussion in chat. Even when requesting a Playground record, review the draft and send it yourself. This request covers the conversation alone and grants no permission to read files or run experiments.
-
-**Revisit research.** Switch between “Relationships” and “Study review” in the progress panel. A local check alone shows its scope and results. Use the numbered controls to switch between saved judgments, including those for earlier goals. Only an unambiguous latest judgment for the current goal gets a latest label. Expand a record for its question, gaps, recommendation and evidence. Open a version or attempt to continue from it.
-
-**Check the evidence.** Distinguish the user message before a save, the message cited for a field and a related tool message. A user report establishes what was said. Check measurements against the corresponding receipt. A supported hypothesis can still violate a constraint. A recommendation to stop does not establish that a change was reverted.
-
-A selected experiment shows its scope and state. Reopening a blocked request shows the affected file and what to review. Chat reports refusal next to the request. If an approved operation fails without evidence of whether it was submitted, check the original record before requesting another run.
-
-**Continue or correct.** Distinguish equal titles by source, conditions and outcome. Ask in chat when the choice matters and accept cancellation or a free reply. A correction preserves the original judgment and its evidence. Compare attempts of the same work by their own status and missing outputs. A reference prepares a draft. Execution needs separate approval even after scope confirmation.
-
-<a id="iteration"></a>
-## Revisit one step or rethink the plan
-
-“Keep checking this sample” and “try another sampling method from here” can use identical material. Show the named starting point and distinguish continuing from exploring an alternative. When the intent is unknown, show only established relationships. A shared input alone cannot answer that question. A link to a user-supplied figure leads to the original statement, even when the user requested saving it later.
-
-| Request | Visible change after publication |
-| --- | --- |
-| Try another method with the same data | Two branches share the input. Cite the original proposal as the branch point. List it as a dependency only if its output is required |
-| Use B instead of A | Keep A. Place B beside it under the retained sources |
-| Correct A | Add a child of A. Existing results still point to A |
-| Compare two results | One new decision points back to both results |
-| Retry an unchanged execution | Keep attempts together, with separate receipts |
-| Explain an earlier result | Inspect that source. Discussion alone adds nothing |
-
-<a id="reuse"></a>
-## Reuse across sessions
-
-Explicitly select a permitted source in the receiving chat. Recheck access before sending. No inherited approval.
-
-<a id="entry"></a>
-## Explore by scenario or training method
-
-Start from a conversation, file, model or open question. Unlisted methods are welcome. **Ideas** on Home and **Explore examples and methods** in an empty Playground share the composer’s [guidance](guidance/README.md). In a new chat, open a question directly, change a condition and review its effect before adapting the wording. Selecting an example creates no research record.
-
-<a id="start"></a>
-## From conversation to an editable plan
-
-Keep the main composer as the only instruction surface. Point to named inputs. If multiple records match, ask which one to use. Changing the input invalidates a pending authorization.
-
-<a id="scope"></a>
-## One request can lead to several tasks
-
-Several decisions can proceed independently or join later. A failed branch only blocks work that requires it.
-
-<a id="workspace"></a>
-## Card layout and live progress
-
-Use [existing nodes and automatic layout](../architecture/artifacts/README.md#canvas). Choose work by name from chat or **Find a node**. Inspect the evidence, missing inputs and individual attempts. **View receipts** lists individual records. Use **Find node** to return. Progress follows actual receipts. Unconfirmed states stay visible.
-
-<a id="compare"></a>
-## Compare, correct and deliver
-
-Check that inputs and evaluation criteria agree before ranking results. Expose differences and missing evidence. Preserve original findings and access restrictions.
-
-<a id="quality"></a>
-## Visual and interaction checks
-
-Check named nodes, branching and joins by keyboard, in narrow panes and both themes. Keep data and model versions visible for verification without requiring a global revision selector, a second prompt field or manual wiring. Reopen a cited failure after a successful retry. Verify cancellation, stale references and unsent drafts.
+1. The user types only in the main conversation. Playground has no forms, no projects and no modes.
+2. Show only what the record holds. Without a measurement it says so and guesses nothing.
+3. A reminder never stands in the way. When a target is missed, samples are few or data may be mixed, the page says so, and trying and copying stay available.
+4. Internal ids and version numbers stay out of the interface. It only speaks of the number of a trial.
+5. On a narrow screen the parts follow one below the other, and no action disappears. Charts work with the keyboard, and no state depends on color alone.

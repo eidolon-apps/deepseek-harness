@@ -2,51 +2,24 @@
 # section, a hash of its English and Chinese blocks outside code blocks and generated regions.
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write eidolon/docs/roadmap/README.md
-/delivery-plan-for-vibe-training:
-  en: c9511047e8fb5f65
-  zh: b4a6328b0212c3bf
-/delivery-plan-for-vibe-training/summary:
-  en: 7db99a8df0d9dff7
-  zh: 767d78b64c12b880
-/delivery-plan-for-vibe-training/contents:
-  en: d761d1f34cc170fa
-  zh: dadde9f0c396d254
-/delivery-plan-for-vibe-training/monostate-screens-and-video:
-  en: add3a419272e7c13
-  zh: 9c3241c2c5238adc
-/delivery-plan-for-vibe-training/owners-and-dependencies:
-  en: cf97f0e3c8bd1ac2
-  zh: 2132544d1471824c
-/delivery-plan-for-vibe-training/owners-and-dependencies/p3-research-evaluation:
-  en: 29d20cdff231e784
-  zh: 85fb93aa1bd66dda
-/delivery-plan-for-vibe-training/archive-of-previous-releases:
-  en: 641d76f99526953d
-  zh: 3dfe14a206f37716
-/delivery-plan-for-vibe-training/archive-of-previous-releases/historical-example-from-a-comment-table-to-private-publication:
-  en: fd9d7438319e9c71
-  zh: 6683cf43257e358a
-/delivery-plan-for-vibe-training/archive-of-previous-releases/one-change-from-version-two:
-  en: db4f57259ccdce28
-  zh: 95e31f9694063846
-/delivery-plan-for-vibe-training/archive-of-previous-releases/training-and-trial-across-chats:
-  en: 23a366783b88c6e9
-  zh: a67a5de0f57988e3
-/delivery-plan-for-vibe-training/archive-of-previous-releases/preliminary-browser-walkthrough-without-training:
-  en: 9e89f678ec12864c
-  zh: a92942ed1733a9e4
-/delivery-plan-for-vibe-training/archive-of-previous-releases/historical-a0-through-a5-observations:
-  en: 8d5c79be77f5e469
-  zh: 678108933394f151
-/delivery-plan-for-vibe-training/archive-of-previous-releases/archived-checks-for-the-former-a2-and-a3:
-  en: 0d598fdf99e1cc91
-  zh: 865d87b657ccd92c
-/delivery-plan-for-vibe-training/acceptance-for-both-entry-points:
-  en: fe850e4abc8f0b8e
-  zh: e7683c5f45bad822
-/delivery-plan-for-vibe-training/one-conversation-from-start-to-finish:
-  en: a5b9a6c83fc4c65d
-  zh: 0da26adbba7edc1e
-/delivery-plan-for-vibe-training/release-and-rollback:
-  en: b21e3c66913d46a4
-  zh: c474c04a8611c16b
+/vibe-training-roadmap:
+  en: 9c6f52a0d3a32a75
+  zh: 7b3248aa372fddda
+/vibe-training-roadmap/summary:
+  en: f8adf005ebdd2437
+  zh: b96702e105abf4a1
+/vibe-training-roadmap/contents:
+  en: 3478f544ae70f548
+  zh: 4078ce509b0c3119
+/vibe-training-roadmap/what-the-product-must-do:
+  en: e8182a2c81c3b614
+  zh: 68c5dd338c69201a
+/vibe-training-roadmap/two-kinds-of-acceptance:
+  en: 85b97fac45a8727b
+  zh: 2d259b16117046ce
+/vibe-training-roadmap/what-works-now:
+  en: 25975d38d0c5b321
+  zh: f9ef4c61242f3f45
+/vibe-training-roadmap/known-limits:
+  en: 619ac71a631404ef
+  zh: 30207229cc4c1acc

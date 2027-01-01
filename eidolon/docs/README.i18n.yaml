@@ -2,36 +2,27 @@
 # section, a hash of its English and Chinese blocks outside code blocks and generated regions.
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write eidolon/docs/README.md
-/eidolon-product-charter-ai-for-ai:
-  en: 179724372c3a07fc
-  zh: d1e68ebda55ee82d
-/eidolon-product-charter-ai-for-ai/summary:
-  en: a261fdd317c66862
-  zh: fc541c8a8942da25
-/eidolon-product-charter-ai-for-ai/contents:
-  en: a19bcf161e16d914
-  zh: d0632862e8b5ccaa
-/eidolon-product-charter-ai-for-ai/decisions-for-review:
-  en: 14d8d61e10bfefaa
-  zh: a4aca08aea68b770
-/eidolon-product-charter-ai-for-ai/three-monostate-benchmark-cases:
-  en: 056ffe128e68c0d2
-  zh: aee82b723731e8bf
-/eidolon-product-charter-ai-for-ai/how-models-collaborate:
-  en: 2a828cda3fa45f6b
-  zh: e8dd02605683eef3
-/eidolon-product-charter-ai-for-ai/twelve-requirements-and-acceptance-checks:
-  en: 7ff948910b55552c
-  zh: 67f8cf23921c3825
-/eidolon-product-charter-ai-for-ai/initial-scope-and-validation-sequence:
-  en: 1b6609b4f87efe1b
-  zh: f13f8a155ff920c4
-/eidolon-product-charter-ai-for-ai/existing-capabilities-and-verification-limits:
-  en: 5108a34e6cdbde65
-  zh: 2520186cadb8badb
-/eidolon-product-charter-ai-for-ai/next-tasks-and-acceptance-criteria:
-  en: b152d377aa8155b0
-  zh: d2071a04eab12689
-/eidolon-product-charter-ai-for-ai/what-counts-as-delivery:
-  en: d2e6a8414bb7136a
-  zh: 8a949fd41906c5be
+/eidolon-product-description-ai-for-ai:
+  en: 18f76a12a5b7a532
+  zh: 3ba83afe4cb2513f
+/eidolon-product-description-ai-for-ai/summary:
+  en: 33b73cfd9c379f9f
+  zh: 2d32c3a86b197612
+/eidolon-product-description-ai-for-ai/contents:
+  en: 16e692e815439230
+  zh: 305bdd3bbfc575f4
+/eidolon-product-description-ai-for-ai/who-it-is-for:
+  en: 0ea15bdd70e96827
+  zh: dbe242373981b2fe
+/eidolon-product-description-ai-for-ai/product-decisions:
+  en: 188d5bb1454a6996
+  zh: a2bdfa23932445cf
+/eidolon-product-description-ai-for-ai/how-models-work-together:
+  en: a4076a0f2d4df5b0
+  zh: af951c0bfa205983
+/eidolon-product-description-ai-for-ai/what-counts-as-finished:
+  en: 81e866c1f6e207ba
+  zh: 586bfc4712693c97
+/eidolon-product-description-ai-for-ai/other-documents:
+  en: 0a31a174b7cf39c8
+  zh: 0971810dc73d7d05

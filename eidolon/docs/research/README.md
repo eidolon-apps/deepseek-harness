@@ -22,14 +22,13 @@ English | [中文](README.zh.md)
 <a id="baseline"></a>
 ## What the plugin can demonstrate
 
-The [training workspace](../../packages/infra/README.md) links tool results in the conversation to the relevant brief and run. Users can review self-test errors and add selected row numbers and comments to an editable draft. Drafting feedback, sending it to the chat model and approving training are separate decisions. Each piece of evidence answers a different question.
+[Playground](../playground/README.md) links tool results in the conversation to the relevant trial. Users can review wrong answers and add a selected one with a comment to an editable draft. Drafting feedback, sending it to the chat model and approving a run are separate decisions. Each piece of evidence answers a different question.
 
 | Evidence | What it establishes | What remains to check |
 | --- | --- | --- |
-| [Training templates](../../packages/infra/src/train/operations.ts) and [scoring](../../packages/infra/src/train/score.ts) | The bundled template classifies short texts. The plugin can measure missed cases, false alarms and the share sent for manual review. | Extraction, ranking and speech events each need a suitable unit of evaluation and scoring rule. |
-| [Dialogue evaluations](../../evals/dialogue/README.md) and the [simulated service](../../packages/infra/tests/support/scripted-infra.ts) | A test can check whether the chat model asks questions and waits for approval. The simulator writes a call ID and a result too. | Local completion records alone cannot establish remote compute usage. Check the matching execution and usage at the site. |
-| [Launcher](../../packages/infra/train/launch.py) and [container program](../../packages/infra/train/job.py) | A local process submits a function to the site. The container trains and predicts. A function can return a training error as its result. | Check the remote call, program result and artifacts. An earlier run or a different client cannot establish that this plugin can reload this model. |
-| [Error review](../../packages/infra/src/train/view.ts) and [file limits](../../packages/infra/src/train/record.ts) | The summary and individual errors depend on different files. The order can exceed the limit even when the table fits. | Page latency and file limits describe browsing. Measuring training throughput requires a specified model, hardware and workload. |
+| [Trial record](../../packages/infra/src/train/history.ts) | The measures a program reports, whether limits held, each change and its conclusion. | The program calculates its own measures. Another kind of task needs its unit and scoring rule checked again. |
+| [Progress tests](../../evals/progress/README.md) and [offline replay](../../evals/replay/README.md) | Progress tests use a real site and questions the agent cannot see. A replay uses a scripted site and checks what the model sees and whether it waits for approval. | A completion record in a replay cannot establish remote compute usage. Check the execution and usage at the site. |
+| [Launcher](../../packages/infra/train/launch.py) and [worker](../../packages/infra/train/worker.py) | A local process submits a function to the site, and the user's program runs in an isolated container. A failure also returns as a result. | Check the remote call, program result and artifacts. Success of another run cannot establish that this model loads again. |
 
 **Synthetic example.** Suppose 40 of the same 1,000 tickets are urgent. A candidate cuts total routing errors from 90 to 60 but misses four urgent tickets instead of one. With an agreed limit of 5% missed urgent tickets, the candidate fails at 10%. Keep the current version and investigate the missed cases. The total already counts those misses, so adding the two counts would double-count them.
 
@@ -44,7 +43,7 @@ The [Monostate home page](https://monostate.ai/) presents custom training, Playg
 
 The [training page](https://monostate.ai/training) groups work by uses such as classification, extraction and prediction. The [data page](https://monostate.ai/data) covers sources, gaps and synthesis. The [workflow page](https://monostate.ai/workflows) combines models, programmatic checks and fallbacks. The [Vibe Training essay](https://monostate.ai/blog/vibe-training) discusses control over a model. The [fine-tuning article](https://monostate.ai/blog/training) connects search, synthesis, training, testing and export. These are product claims. Cost, speed and accuracy need measurement on the intended task.
 
-For Eidolon, a useful opening question is “Which ticket needs a person, and which similar ticket can we handle automatically?” The contrast can reveal which details change the decision. They can support a draft brief. Estimating the miss rate in production requires independent data.
+For Eidolon, a useful opening question is “Which ticket needs a person, and which similar ticket can we handle automatically?” The contrast can reveal which details change the decision. They can support a first description of the task. Estimating the miss rate in production requires independent data.
 
 ### What the training page and prototype add
 
@@ -62,7 +61,7 @@ This review did not rerun the example in a signed-in Playground. Screenshots can
 
 The [task definitions](https://github.com/monostate/aitraining/blob/e516142dd944006823e4883dd054cf4cff4316f1/src/autotrain/tasks.py) cover text, tables, vision and sentence embeddings. The [language model dispatcher](https://github.com/monostate/aitraining/blob/e516142dd944006823e4883dd054cf4cff4316f1/src/autotrain/trainers/clm/__main__.py) distinguishes supervised fine-tuning (SFT), preference optimization (DPO and ORPO), reward modeling, reinforcement learning (PPO and GRPO) and prompt distillation. The [GRPO validator](https://github.com/monostate/aitraining/blob/e516142dd944006823e4883dd054cf4cff4316f1/src/autotrain/trainers/clm/params.py) requires an environment module and class. The scoring logic still needs a test that exposes incorrect behavior.
 
-First evaluate one SFT trainer on Eidolon Infra. Check its dependencies, data format, saved state and recovery from a checkpoint. Keep the conversation and approval in DSH and execution in Infra. Users can then trace authorization back to the brief even after a change of trainer. A second web app, wizard and scheduler would split that record across systems.
+First evaluate one SFT trainer on Eidolon Infra. Check its dependencies, data format, saved state and recovery from a checkpoint. Keep the conversation and approval in DSH and execution in Infra. Users can then trace authorization back to the trial even after a change of trainer. A second web app, wizard and scheduler would split that record across systems.
 
 <a id="intern"></a>
 ## Six starting points in ML Intern

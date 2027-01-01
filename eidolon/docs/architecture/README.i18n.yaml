@@ -2,54 +2,36 @@
 # section, a hash of its English and Chinese blocks outside code blocks and generated regions.
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write eidolon/docs/architecture/README.md
-/eidolon-training-architecture-in-dsh:
-  en: ca719658462967e5
-  zh: c52bd353d92c9d6c
-/eidolon-training-architecture-in-dsh/summary:
-  en: ce4d89674f1c1580
-  zh: 88971b829b3c5216
-/eidolon-training-architecture-in-dsh/table-of-contents:
-  en: 4a0620d0af8aef0d
-  zh: 4af7fbdb46d0fc55
-/eidolon-training-architecture-in-dsh/tasks-and-runs:
-  en: a9680d3b7dd65887
-  zh: 29081bdbc18e2315
-/eidolon-training-architecture-in-dsh/tasks-and-runs/multiple-tasks-from-one-request:
-  en: d213d12d4924b110
-  zh: 11a76f123260f4b8
-/eidolon-training-architecture-in-dsh/explore-by-scenario-or-training-method:
-  en: b1f0f78417a83a12
-  zh: c7b5c71d0d826e19
-/eidolon-training-architecture-in-dsh/choosing-the-next-step:
-  en: b472e5ead4c21d5d
-  zh: 6066533a69a5610a
-/eidolon-training-architecture-in-dsh/models-training-models:
-  en: b3974ede464bd887
-  zh: f4d677594f692ffd
-/eidolon-training-architecture-in-dsh/reusing-dsh:
-  en: a073500b01691cad
-  zh: bf9950b044afb2f6
-/eidolon-training-architecture-in-dsh/chat-and-the-playground-side-pane:
-  en: f2027007379b758e
-  zh: 226b22d5376233ad
-/eidolon-training-architecture-in-dsh/chat-and-the-playground-side-pane/from-view-to-tool:
-  en: d38a6d554809356c
-  zh: 6388a8209f2e994f
-/eidolon-training-architecture-in-dsh/chat-and-the-playground-side-pane/existing-result-links-and-references:
-  en: 12e1ee3661af7149
-  zh: fe91ae79b7e9829b
-/eidolon-training-architecture-in-dsh/chat-and-the-playground-side-pane/side-pane-integration-and-checks:
-  en: abdb1db8e4358102
-  zh: d8b89bf740cc10b2
-/eidolon-training-architecture-in-dsh/data-and-acceptance:
-  en: a7fa52df90e832b3
-  zh: c70cb475f5a940b4
-/eidolon-training-architecture-in-dsh/data-and-acceptance/execution-and-delivery-for-labeled-text:
-  en: 25cb5a3a5649b9a0
-  zh: 41f30c3705042283
-/eidolon-training-architecture-in-dsh/disconnection-and-cancellation:
-  en: 3e636993fe5105df
-  zh: 5908cd4ad3a48e05
-/eidolon-training-architecture-in-dsh/acceptance-and-upstream-sync:
-  en: c757bfbb6531e7a4
-  zh: 6f1ed2d6fea87162
+/eidolon-training-architecture:
+  en: e65f6f7843243f4d
+  zh: a5661c314d9bbd60
+/eidolon-training-architecture/summary:
+  en: ffe72514d1206976
+  zh: dc3e2ee09c91f094
+/eidolon-training-architecture/contents:
+  en: d541ffd5ee985772
+  zh: 7cc455018e6574aa
+/eidolon-training-architecture/what-the-system-enforces:
+  en: ec6e267874ce6ec1
+  zh: 55fcee466d54b686
+/eidolon-training-architecture/what-belongs-to-dsh-and-what-to-eidolon:
+  en: 6cb1929358e8d2c8
+  zh: 05503385aa6089e9
+/eidolon-training-architecture/code-layers:
+  en: 3c07931a153029b3
+  zh: 7ffca6c19c115854
+/eidolon-training-architecture/the-life-of-a-trial:
+  en: 8634f04a8cc1ec4d
+  zh: 24f47ba58fa1cbf5
+/eidolon-training-architecture/where-data-is-kept:
+  en: 679f59e74270a66e
+  zh: 7ad076d1348b5433
+/eidolon-training-architecture/approval-and-trust:
+  en: e4b4af1b49eba9fa
+  zh: 3e55d8521c8ca02e
+/eidolon-training-architecture/failure-and-recovery:
+  en: d691d63ffde98c97
+  zh: b76bfa43db266b3f
+/eidolon-training-architecture/how-to-extend-it:
+  en: 1fc3e7a9cbef3517
+  zh: a7d0f945121fea11

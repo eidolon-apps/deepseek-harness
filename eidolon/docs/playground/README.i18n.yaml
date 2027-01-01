@@ -2,45 +2,30 @@
 # section, a hash of its English and Chinese blocks outside code blocks and generated regions.
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write eidolon/docs/playground/README.md
-/eidolon-playground-in-dsh:
-  en: 4841416c3bbca4ba
-  zh: 72de592d6a2b9028
-/eidolon-playground-in-dsh/summary:
-  en: 8fc7f9e0c32a82e1
-  zh: 27c77bf0a093cb39
-/eidolon-playground-in-dsh/contents:
-  en: 257a958c6e807449
-  zh: 55df074af7220291
-/eidolon-playground-in-dsh/a-task-from-start-to-reuse:
-  en: 16dd01c964bba4d6
-  zh: fae1360bcebbddf9
-/eidolon-playground-in-dsh/from-a-request-to-an-informed-decision:
-  en: 05bc4d95f3d3eb91
-  zh: b11cacc1dfdc5d60
-/eidolon-playground-in-dsh/locate-an-artifact-from-chat:
-  en: b54849b0dbd57870
-  zh: 446c8b6f1d26ba57
-/eidolon-playground-in-dsh/revisit-one-step-or-rethink-the-plan:
-  en: 3fd56eca8fec213b
-  zh: 01317a9dbeac3fa1
-/eidolon-playground-in-dsh/reuse-across-sessions:
-  en: 74c6998e55294b8e
-  zh: 4b9130289d0509d7
-/eidolon-playground-in-dsh/explore-by-scenario-or-training-method:
-  en: 68a557be9c510b3e
-  zh: 16d8226f88744769
-/eidolon-playground-in-dsh/from-conversation-to-an-editable-plan:
-  en: aaab1658caa719fb
-  zh: 5683d8df2153301a
-/eidolon-playground-in-dsh/one-request-can-lead-to-several-tasks:
-  en: f34c1b5287f91147
-  zh: d372567521fd78bf
-/eidolon-playground-in-dsh/card-layout-and-live-progress:
-  en: 2900c4a2be591205
-  zh: f931bac3e0080c55
-/eidolon-playground-in-dsh/compare-correct-and-deliver:
-  en: ab4c57dd823b7516
-  zh: 1edfe1b3e71de15e
-/eidolon-playground-in-dsh/visual-and-interaction-checks:
-  en: 6157cabdf9376935
-  zh: bba177b24ae8e08e
+/playground:
+  en: abe2ff2d17c8b557
+  zh: 01418019e0663717
+/playground/summary:
+  en: ccf9f416bd6178ea
+  zh: 59c7d12216120611
+/playground/contents:
+  en: e8b704b30f675024
+  zh: a0dd93c0699155cc
+/playground/how-to-open-it:
+  en: 516d5d4eda972e6b
+  zh: 972d526083e207a3
+/playground/what-the-page-shows:
+  en: 14bda1d513372d3c
+  zh: 503d3c8df25d070b
+/playground/comparing-two-trials:
+  en: 394359a3a029922a
+  zh: 63ed0cb9c1a1e46b
+/playground/checking-a-result-yourself:
+  en: 80b96ba9faeaead2
+  zh: fe246c53b1eec332
+/playground/between-playground-and-the-conversation:
+  en: 3514c7061cba9010
+  zh: ce25b68c33a628dc
+/playground/design-rules:
+  en: 6fc357af6ab5acf8
+  zh: 41e35cbaa26ed3af
