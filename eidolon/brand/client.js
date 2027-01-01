@@ -5,6 +5,7 @@ window.__ModuleLoader__.load({
     const { createElement: element, useState, useEffect, useRef } = require('react')
     const paths = ['__STUDIO_PATHS__']
     const name = '__STUDIO_NAME__'
+    const version = '__STUDIO_VERSION__'
     const ns = 'studio.welcome'
     const infra = '@eidolon-apps/dsh-infra'
     const slogans = '__STUDIO_SLOGANS__'
@@ -24,6 +25,11 @@ window.__ModuleLoader__.load({
     }
     function StudioName() {
       return element('span', { 'data-studio-name': '', style: { fontWeight: 600, whiteSpace: 'nowrap' } }, name)
+    }
+    function StudioVersion({ t }) {
+      return element('div', { 'data-studio-version': '', style: {
+        padding: '16px 0', color: 'var(--dsw-alias-label-primary)', fontSize: 14, lineHeight: '22px', overflowWrap: 'anywhere',
+      } }, t('general.currentVersion', { version: name + ' ' + version }))
     }
     function InfraAccount({ view, renderFactorySlot, t }) {
       if (view === 'summary') return t('account')
@@ -99,12 +105,16 @@ window.__ModuleLoader__.load({
             inject:()=>({compute:()=>ctx.get('pluginNavigation').openItem(infra)}),
           },Welcome)))
         }
-        for (const [slot, component] of [
-          ['sidebar.brand.mark', StudioMark],
-          ['sidebar.brand.name', StudioName],
-          ['conversation.hero.brand.mark', StudioMark],
+        ctx.effect(() => ctx.slots.inject('settings.general.group.updates.item', () => ctx.slots.register({
+          name: 'settings.general.group.updates.item', id: 'current-version', order: 101, priority: -1, locale: 'settings',
+        }, StudioVersion)))
+        // LiveShare owns the viewer name and link at -10. Only the mark follows Studio there.
+        for (const [slot, component, priority] of [
+          ['sidebar.brand.mark', StudioMark, -20],
+          ['sidebar.brand.name', StudioName, 0],
+          ['conversation.hero.brand.mark', StudioMark, 0],
         ]) {
-          ctx.effect(() => ctx.slots.inject(slot, () => ctx.slots.register({ name: slot }, component)))
+          ctx.effect(() => ctx.slots.inject(slot, () => ctx.slots.register({ name: slot, priority }, component)))
         }
       },
     }

@@ -9,7 +9,7 @@ import { createUpdates } from './updates/manager.mjs'
 const manifest = JSON.parse(readFileSync(join(app.getAppPath(), 'package.json'), 'utf8'))
 const identity = manifest.studio
 verifyReceipt(join(process.resourcesPath,'dsh'),JSON.parse(readFileSync(join(process.resourcesPath,'studio-components.json'),'utf8')))
-if (identity.updates !== 'manual' || manifest.dshMandatoryUpdatePolicy ||
+if (identity.updates !== 'manual' || manifest.dshMandatoryUpdatePolicy !== undefined ||
     existsSync(join(process.resourcesPath, 'app-update.yml'))) throw new Error('Unexpected Studio update configuration')
 const lab = manifest.studioLab
 // Only a new, non-selectable temporary directory is accepted for isolated Preview checks.
@@ -30,7 +30,9 @@ app.setPath('crashDumps', owned(userData, 'crashes'))
 app.setAppLogsPath(owned(userData, 'logs'))
 process.env.DSH_HOME = home
 process.env.DSH_AGENTS_HOME = owned(home, 'agents')
-process.env.EIDOLON_HOME = owned(home, 'eidolon-infra')
+/** Infra command directory pinned before the login shell contributes its environment. */
+export const infraHome = owned(home, 'eidolon-infra')
+process.env.EIDOLON_HOME = infraHome
 process.env.DSH_TELEMETRY_DISABLED = '1'
 for (const key of Object.keys(process.env)) {
   if (key.startsWith('DSH_DESKTOP_') || key === 'DSH_PRIMARY_RUNTIME') delete process.env[key]
@@ -51,6 +53,25 @@ export const updates = createUpdates({
   },
 })
 app.once('quit', () => updates.close())
+
+/** Let the Desktop controller own cancellation and cleanup across a failed Infra trial.
+ * @param backend - upstream Desktop backend controller.
+ * @param isQuitting - whether the shell is shutting down.
+ * @param prepare - upstream profile and environment preparation, shared by both attempts.
+ * @returns when the backend starts or startup is cancelled. Client confirmation runs separately.
+ */
+export async function startBackend(backend, isQuitting, prepare) {
+  try {
+    await backend.start(async () => {
+      await prepare()
+      updates.begin()
+    })
+  } catch (error) {
+    if (!updates.trial || isQuitting()) throw error
+    await backend.start(async () => { updates.rollback() })
+  }
+  if (backend.host !== undefined && !isQuitting()) updates.ready()
+}
 
 /** Keep the first-run decision in the existing application profile, across engine upgrades.
  * @param ipc - Electron main-process IPC.

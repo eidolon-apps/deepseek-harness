@@ -7,7 +7,6 @@
     "apps/desktop/resources/icon-macos.png": "28a14336e024c1bb4e94d6e74fd23810dac2b737dfd1b8da6b24482e0191abec",
     "apps/desktop/resources/icon-macos.svg": "6ea87fbbb2daeb6aba30ed07ed1e9059e0c2a39a3778d98a475b0ab05034f091",
     "apps/desktop/src/locale.ts": "ab4354a663b98be1fd9205dc3252da48ebdf078b36898f4e3d2d92b0555ffbfb",
-    "apps/desktop/src/login-shell-environment.ts": "d8a6730a92c057ad70fb7fa163df72aca13eff9cfe54edb7a823594e8680e348",
     "apps/desktop/src/main.ts": "6bed94ce154d782df0f4a53b324b466a41f1b6776a079f14af85e57a0375024a",
     "apps/desktop/src/preload-app.ts": "d93a1a8ce0c0afc067f1838d180102fdf27abc70afa03690ce6ba479a97f9778",
     "apps/desktop/src/project-manager.ts": "e7d426d1ae865f7a772d47f2696f59b927845410a7628ce76dfdeec845dee234",
@@ -32,8 +31,6 @@
     "packages/client/ui-chat/src/client/locale.ts": "ce5d01a641dfad6d4355cb6733a8e23420cbeee5bd0fe2e26aaa3f41dce59ef2",
     "packages/client/ui-conversation/src/client/locales.ts": "f9467d706b64537f5cf24aa5218523a607e07152db8db7ee5fb20b2ac4d1a30e",
     "packages/client/ui-plugin-manager/src/client/locales.ts": "8c178dfdc9adb6c23af4b8897e89b7e518d5f0bd33baa2dc26f101d5fa3a44df",
-    "packages/client/ui-primitives/src/client/FishLogo.tsx": "284e14941ee40ecb3473f424866a2f9370fb28ecdb8e5f1bbd8b1af295e5ddeb",
-    "packages/client/ui-settings-general/src/client/CurrentVersionRow.tsx": "0dda3fe1f78597eec03b56aafb2620e2894835e21e4b2c59eb5085b964ad116f",
     "packages/client/ui-settings-models/src/client/locales.ts": "190a2c5a6265c2c8774c7c438f354fd20c3eb545e37bbaa89299a32c7d746d4d",
     "packages/client/ui-sidebar-documentpreview/src/client/office/locales.ts": "3c9b8d45fb05b3daa028f32b1cf5a6798935095b1278b490ff2126462a532484",
     "packages/client/web/src/boot-page.ts": "6a25433fd9db125253a0c80973ec55962f2a890b1f8a551da118a41d0e275dec"

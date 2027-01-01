@@ -43,13 +43,12 @@ export async function overlay(work) {
   const account = pkg + 'ui-settings-account/src/client/'
   const shell = 'apps/desktop/src/'
   edit(pkg + 'web/src/boot-page.ts', ["div(css.wordmark, 'HARNESS')", 'div(css.wordmark, ' + JSON.stringify(p.name) + ')'])
-  edit(pkg + 'ui-settings-general/src/client/CurrentVersionRow.tsx',
-    ['const version = process.env.DSH_CLIENT_VERSION', 'const version = ' + JSON.stringify(p.name + ' ' + p.version)])
   const mark = read('eidolon/docs/studio/distribution/assets/studio-mark.svg')
   const tile = read('eidolon/docs/studio/distribution/assets/studio-tile.svg')
   const paths = [...mark.matchAll(/<path d="([^"]+)"/g)].map(m => m[1])
   assert.equal(paths.length, 3)
-  edit('eidolon/brand/client.js', ["['__STUDIO_PATHS__']", JSON.stringify(paths)], ["'__STUDIO_NAME__'", JSON.stringify(p.name)], ["'__STUDIO_SLOGANS__'", JSON.stringify(p.slogan)])
+  edit('eidolon/brand/client.js', ["['__STUDIO_PATHS__']", JSON.stringify(paths)], ["'__STUDIO_NAME__'", JSON.stringify(p.name)],
+    ["'__STUDIO_VERSION__'", JSON.stringify(p.version)], ["'__STUDIO_SLOGANS__'", JSON.stringify(p.slogan)])
   const sharp = (await import(pathToFileURL(join(root, 'node_modules/.pnpm/node_modules/sharp/dist/index.cjs')))).default
   const raster = (svg, size) => sharp(Buffer.from(svg), {density: 288}).resize(size, size).png().toBuffer()
   const web = 'apps/web/public/'
@@ -108,10 +107,6 @@ export async function overlay(work) {
   const tail = pkg + 'ui-chat/src/client/chat/RunningWhaleTail.tsx'
   assert.ok(read(tail).includes('export function RunningWhaleTail()'))
   write(tail, '/** Stationary Studio activity mark. */\nexport function RunningWhaleTail() {\n  return <svg aria-hidden="true" width="16" height="16" viewBox="0 0 64 64" fill="currentColor"><path d="' + paths.join(' ') + '"/></svg>\n}\n')
-  const logo = pkg + 'ui-primitives/src/client/FishLogo.tsx'
-  const oldPath = read(logo).match(/export const FISH_LOGO_PATH = '([^']+)'/)
-  assert.ok(oldPath)
-  edit(logo,['width: 23.16, height: 17.04','width: 64, height: 64'], [oldPath[1], paths.join(' ')])
   desktop(edit, p)
   const compatibility = verifyOverlay(changed)
   writeFileSync(join(work,'compatibility.json'), JSON.stringify(compatibility,null,2) + '\n')
@@ -132,49 +127,27 @@ export function desktop(edit, product) {
     finish: () => ipcRenderer.invoke('studio:continue'),
   })
   contextBridge.exposeInMainWorld('dshOnboarding', {`])
-  edit(shell + 'login-shell-environment.ts', ["['DSH_', 'ELECTRON_']", "['DSH_', 'ELECTRON_', 'EIDOLON_HOME']"])
   edit(shell + 'main.ts',
+    // The native account window is disabled for both first run and sign-out.
+    ["import { WELCOME_IPC, needsWelcome, type WelcomeNotice } from './welcome-api.ts'",
+      `import { WELCOME_IPC, type WelcomeNotice } from './welcome-api.ts'
+const needsWelcome: typeof import('./welcome-api.ts').needsWelcome = () => false`],
     ['const activeProject = paths.profile', `const activeProject = paths.profile
-  const { updates: studio, registerWelcome } = await import(new URL('../studio.mjs', import.meta.url).href)`],
-    ['  ipcMain.handle(DESKTOP_IPC.onboardingApiKey,', `  registerWelcome(ipcMain, assertProductSender,
+  const studio = await import(new URL('../studio.mjs', import.meta.url).href)`],
+    ['  ipcMain.handle(DESKTOP_IPC.onboardingApiKey,', `  studio.registerWelcome(ipcMain, assertProductSender,
     () => pendingWelcomeNotice === 'credentials-reset', () => { pendingWelcomeNotice = undefined })
   ipcMain.handle(DESKTOP_IPC.onboardingApiKey,`],
-    [`    if (!enteredWorkspace && needsWelcome({ loggedIn: state.loggedIn, hasApiKey: state.hasApiKey })) {
-      // A later login must retain its own activation policy instead of replaying startup focus.
-      raiseAfterUpdate = false
-      await showWelcome()
-    } else {
-      await enterWorkspace()
-    }`, '    await enterWorkspace()'],
-    ['if (needsWelcome(value) && !quitting)', 'if (!enteredWorkspace && needsWelcome(value) && !quitting)'],
-    ['if (!needsWelcome(value) || quitting) return', 'if (enteredWorkspace || !needsWelcome(value) || quitting) return'],
-    ['environment: { ...hostEnvironment, DSH_CLIENT_VERSION: desktopClientVersion() }',
-      'environment: { ...hostEnvironment, DSH_CLIENT_VERSION: desktopClientVersion(), DSH_DESKTOP_STUDIO_INFRA: studio.runtime }'],
-    ['const ready = await host.start()', 'const ready = await studio.wait(host.start())'],
-    ["if (state.phase === 'error') reportFatal(state.failure, 'host')",
-      "if (state.phase === 'error') { if (!studio.trial) reportFatal(state.failure, 'host') }"],
-    [`await backend.start(async () => {
-        await Promise.all([manager.applyRelease(), prepareHostEnvironment()])
-      })`, `const prepare = async (): Promise<void> => {
-        await Promise.all([manager.applyRelease(), prepareHostEnvironment()])
-        studio.begin()
-      }
-      try {
-        await backend.start(prepare)
-      } catch (error) {
-        if (!studio.trial || isQuitting()) throw error
-        studio.rollback()
-        await backend.start(prepareHostEnvironment)
-      }
-      if (backend.host !== undefined && !isQuitting()) studio.ready()`],
-    ['app.setAppLogsPath()', "app.setAppLogsPath(join(app.getPath('userData'), 'logs'))"],
+    ['environment: { ...hostEnvironment,', 'environment: { ...hostEnvironment, EIDOLON_HOME: studio.infraHome, DSH_DESKTOP_STUDIO_INFRA: studio.updates.runtime,'],
+    ['const ready = await host.start()', 'const ready = await studio.updates.wait(host.start())'],
+    ["if (state.phase === 'error') reportFatal(state.failure, 'host')", "if (state.phase === 'error' && !studio.updates.trial) reportFatal(state.failure, 'host')"],
+    ['await backend.start(async () => {', 'await studio.startBackend(backend, isQuitting, async () => {'],
+    ['app.setAppLogsPath()', ''],
     ["join(app.getAppPath(), 'dsh')", "join(process.resourcesPath, 'dsh')"],
     ["applicationName: 'DeepSeek Harness'", 'applicationName: ' + JSON.stringify(product.name)],
     ["copyright: '',", "copyright: 'Built on DeepSeek Harness · MIT',"],
     [" else if (app.isPackaged || process.env.DSH_DESKTOP_DEV_APP === '1') app.setAsDefaultProtocolClient('dsh')", ''],
     ["if (url === 'dsh://open' || url === 'dsh://open/') focusPrimaryWindow()", 'void url'],
     ["if (!quitting) void updateSchedule.check().catch((error: unknown) => { console.error(error) })", ''],
-    ['const policyConfig = resolveDesktopPolicyConfig(policyInput, !app.isPackaged)', "if (policyInput !== undefined) throw new Error('Studio requires manual updates')\n  const policyConfig = resolveDesktopPolicyConfig(undefined, false)"],
     ["{ label: currentDesktopLocale().messages.checkUpdatesMenu, click: () => { void openUpdatePrompt(true) } },", ''],
     ["...process.platform === 'darwin' || process.platform === 'win32'\n      || (process.platform === 'linux' && app.isPackaged && process.env.APPIMAGE && process.getuid?.() !== 0)", '...development'],
     ["await openUpdatePrompt()", "if (development) await openUpdatePrompt()\n    else app.showAboutPanel()"])

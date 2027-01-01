@@ -5,7 +5,9 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { test } from 'node:test'
 import { pathToFileURL } from 'node:url'
+import { runInNewContext } from 'node:vm'
 import { DEFAULT_SCHEMA, load, Type } from 'js-yaml'
+import { SlotCore } from '../../packages/client/ui-slots/src/client/index.ts'
 import { applyPatches } from '../../vendor/include/src/patch.ts'
 import { desktop, once, overlay } from './overlay.mjs'
 import { compareInputs, verifyOverlay } from './compatibility.mjs'
@@ -75,9 +77,45 @@ test('manual Preview has no scheduled checks, DSH protocol registration or activ
   const edits = shellEdits()
   const main = edits.get('apps/desktop/src/main.ts').text
   assert.doesNotMatch(main, /setAsDefaultProtocolClient\('dsh'\)|void updateSchedule.check\(\)/)
-  assert.match(main, /Studio requires manual updates/)
+  assert.match(read('eidolon/distribution/studio.mjs'), /manifest\.dshMandatoryUpdatePolicy !== undefined/)
   assert.match(edits.get('apps/desktop/src/preload-app.ts').text, /updates: undefined/)
-  assert.match(edits.get('apps/desktop/src/login-shell-environment.ts').text, /EIDOLON_HOME/)
+  assert.equal(edits.has('apps/desktop/src/login-shell-environment.ts'), false)
+  assert.match(main, /\.\.\.hostEnvironment, EIDOLON_HOME: studio\.infraHome/)
+})
+
+test('Studio owns the current version and viewer mark while LiveShare keeps its owner link', () => {
+  const core = new SlotCore()
+  const version = 'settings.general.group.updates.item'
+  const mark = 'sidebar.brand.mark'
+  const name = 'sidebar.brand.name'
+  const hero = 'conversation.hero.brand.mark'
+  const single = { kind: 'single', scope: 'root' }
+  core.register({ name: 'root', children: {
+    [version]: { kind: 'list', scope: 'root' }, [mark]: single, [name]: single, [hero]: single,
+  } }, () => null)
+  const original = () => null
+  core.register({ name: version, id: 'current-version', order: 101 }, original)
+  const dispose = []
+  const window = { __ModuleLoader__: { load(module) {
+    module.factory(() => ({})).apply({
+      slots: { inject: (_, register) => register(), register: core.register.bind(core) },
+      effect: activate => dispose.push(activate()),
+    })
+  } } }
+  runInNewContext(read('eidolon/brand/client.js'), { window })
+  const viewer = () => null
+  core.register({ name: mark, priority: -10 }, viewer)
+  core.register({ name, priority: -10 }, viewer)
+  const active = key => core.entriesOfSlot(key).map(entry => entry.component)
+  assert.equal(active(version).length, 1)
+  assert.notEqual(active(version)[0], original)
+  assert.equal(active(hero).length, 1)
+  assert.deepEqual(active(mark), active(hero))
+  assert.deepEqual(active(name), [viewer])
+  for (const remove of dispose) remove()
+  assert.deepEqual(active(version), [original])
+  assert.deepEqual(active(mark), [viewer])
+  assert.deepEqual(active(hero), [])
 })
 
 const targets = ['desktop', 'dev', 'web']

@@ -63,7 +63,7 @@ Introduce evaluation, data preparation and model improvement on first run. Prese
 <a id="cost"></a>
 ## DSH source impact
 
-**Preview 0.3.0 has no DSH source changes in the checkout.** The [integration inventory](compatibility/README.md) covers the 19 original files and 35 remaining overlays in the build copy. After merging, check desktop startup, profiles and bundled dependencies first.
+**Preview 0.3.0 has no DSH source changes in the checkout.** The [integration inventory](compatibility/README.md) covers the 19 original files and 32 remaining overlays in the build copy. After merging, check desktop startup, profiles and bundled dependencies first.
 
 The [inventory](inventory/README.md) finds 450 lines across 26 shared dictionary files, 271 across 13 other package dictionaries and 98 in one desktop dictionary. Languages, provider references and compatibility notices all count. Another 15 desktop files and 46 plugin metadata files matched. These are search candidates. Track persistent edits, build-time logic patches, copy keys and binary assets separately.
 

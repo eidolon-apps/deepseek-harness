@@ -59,6 +59,6 @@ pnpm -C eidolon run package:studio:mac
 
 将 `STUDIO_WORK` 设为打包打印的临时目录。安装工作区匹配的 Playwright Chromium 后，运行 `node eidolon/distribution/replay.mjs "$STUDIO_WORK"`，用[录制会话](../../../../distribution/replay.mjs)核对英文标题、输入框和运行状态。命令临时替换隔离副本中的预期输出，保留原始会话。
 
-运行 `node eidolon/distribution/probe.mjs "$STUDIO_WORK"`。可追加已挂载的应用路径。探针用隔离目录验证首次启动、手动更新、训练场、深浅色和窄窗口。`STUDIO_PROBE_ENTRY` 的值为 `connect-infra`（默认，检查账号和站点）、`configure-models`（检查三个提供商表单）或 `skip-key`（本机使用并重载）。不会登录、请求推理或提交任务。
+运行 `node eidolon/distribution/probe.mjs "$STUDIO_WORK"`。可追加已挂载的应用路径。探针用隔离目录验证首次启动、手动更新、训练场、深浅色和窄窗口。`STUDIO_PROBE_ENTRY` 的值为 `connect-infra`（默认，检查账号和站点）、`configure-models`（检查三个提供商表单）或 `skip-key`（本机使用、折叠侧栏、核对深浅色版本行并重载）。不会登录、请求推理或提交任务。
 
 本轮只交付 macOS arm64。保留原 Web 开发和托管构建入口。电脑操作助手未随包提供。对外发行前还需核对实际站点与授权任务、升级和回退、干净机器安装、多语言及公证。

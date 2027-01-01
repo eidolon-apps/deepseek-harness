@@ -99,7 +99,7 @@ Hosted volumes retain `/data` under the [hosted design](../../README.md#data). D
 <a id="acceptance"></a>
 ## Upstream sync and acceptance
 
-**Count checkout and build changes separately.** The [file review](../compatibility/README.md) covers the 19 historical source files and 35 build overlays. Check the upstream base before staging and compare actual inputs before compilation.
+**Count checkout and build changes separately.** The [file review](../compatibility/README.md) covers the 19 historical source files and 32 build overlays. Check the upstream base before staging and compare actual inputs before compilation.
 
 The [desktop module](../../../../distribution/studio.mjs) owns updates and first run. Studio uses settings onboarding, standard provider settings and the plugin's compute account. Shared models remain an isolated experiment.
 

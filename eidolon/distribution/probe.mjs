@@ -47,12 +47,10 @@ try {
   assert.equal(paths.session,join(paths.data,'browser'))
   assert.equal(paths.version,product.version)
   await electron.firstWindow()
-  const page = await Promise.any([
-    ...electron.windows().map(async w => {
-      await w.waitForURL(url => url.protocol === 'dsh-app:' && !url.pathname.endsWith('/welcome.html'), {timeout:45000})
-      return w
-    }),
-  ])
+  const page = await Promise.any(electron.windows().map(async w => {
+    await w.waitForURL(url => url.protocol === 'dsh-app:' && !url.pathname.endsWith('/welcome.html'), {timeout:45000})
+    return w
+  }))
   await page.emulateMedia({colorScheme:'light'})
   const capture = (target,name) => target.screenshot({path:join(scratch,name+'.png'),scale:'css'})
   await page.locator('[data-studio-name]').waitFor({state:'attached',timeout:45000})
@@ -82,11 +80,33 @@ try {
   await welcome.waitFor({state:'detached',timeout:6000})
   assert.equal(readFileSync(join(paths.data,'studio-onboarding-v1'),'utf8'),'done')
   const panel = page.locator('[data-shortcut-modal="settings"]')
+  async function inspectVersion(theme) {
+    await electron.evaluate(({Menu}) => {
+      const item = Menu.getApplicationMenu().getMenuItemById('dsh-settings-open')
+      item.click()
+    })
+    await panel.getByRole('button',{name:'通用设置',exact:true}).click({timeout:10000})
+    const row = panel.locator('[data-studio-version]')
+    await row.scrollIntoViewIfNeeded({timeout:5000})
+    assert.equal(await row.innerText(), '当前版本：' + product.name + ' ' + product.version)
+    assert.equal(await panel.getByText(/^当前版本：/).count(),1)
+    await capture(page,'version-' + theme)
+    await page.keyboard.press('Escape')
+    await panel.waitFor({state:'hidden',timeout:6000})
+  }
   if (destination === 'skip-key') {
     await open.waitFor({timeout:10000})
     assert.equal(await panel.isVisible(),false)
     assert.equal(await page.locator('[data-studio-mark]').count(),2)
     await capture(page,'studio-light')
+    await page.locator('[data-sidebar-toggle]').click()
+    const opener = page.locator('[data-sidebar-opener]')
+    await opener.waitFor({timeout:5000})
+    await capture(page,'studio-collapsed')
+    await opener.click({timeout:5000})
+    await page.locator('[data-studio-name]').waitFor({timeout:5000})
+    assert.equal(await page.locator('[data-studio-mark]').count(),2)
+    await inspectVersion('light')
     await page.reload()
     await open.waitFor({timeout:25000})
     assert.equal(await welcome.count(),0)
@@ -139,6 +159,7 @@ try {
   await page.emulateMedia({colorScheme:'dark'})
   await page.waitForFunction(()=>document.body.hasAttribute('data-ds-dark-theme') && innerWidth <= 960)
   await capture(page,'studio-narrow-dark')
+  if (destination === 'skip-key') await inspectVersion('dark')
   assert.ok(!existsSync(wrong))
   assert.deepEqual(errors,[])
   assert.ok(!requests.has('download.deepseek.com') && !requests.has('harness.deepseek.com'))

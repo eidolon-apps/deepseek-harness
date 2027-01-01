@@ -6,7 +6,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-**Preview 0.3.0 uses upstream DSH 0.4.0-alpha.1 sources.** The [build check](../../../../distribution/compatibility.mjs) compares tracked files under `apps`, `packages`, `scripts`, `vendor`, `native` and `python` with the [pinned base](../../../../distribution/upstream.json). Packaging still adapts 35 upstream files in a private copy.
+**Preview 0.3.0 uses upstream DSH 0.4.0-alpha.1 sources.** The [build check](../../../../distribution/compatibility.mjs) compares tracked files under `apps`, `packages`, `scripts`, `vendor`, `native` and `python` with the [pinned base](../../../../distribution/upstream.json). Packaging still adapts 32 upstream files in a private copy.
 
 ## Table of contents
 
@@ -39,9 +39,19 @@ Paths below start at `packages/client/ui-chat/src/client` or `packages/client/ui
 2. [Provider selection](../../../../brand/cordis.patch.yml) uses existing model settings and ordinary providers with dedicated accounts and routes disabled. Shared models stay in a separate experiment.
 3. The bundled plugin uses `plugins.item`, `connector.account` and `plugins.detail.section` for [compute settings](../../../../packages/infra/src/client/Settings.tsx). Separate installs keep `plugins.bundle.settings`. Both use the same permissions, state and login.
 
+**Brand and version.** The [brand plugin](../../../../brand/client.js) supplies the sidebar and home marks. LiveShare keeps its viewer name and link. The version row reuses the General settings entry ID `current-version` and dictionary at priority `-1`. Removing the plugin restores upstream entries and can reveal the default mark. Protocol and compatibility checks still use the engine version.
+
+**Desktop startup.** The [Studio entry](../../../../distribution/studio.mjs) selects the compute directory before the login shell runs. Each Host receives the pinned `EIDOLON_HOME` and selected plugin directory after merging the shell environment. DSH owns preparation, teardown and cancellation. Studio retries once after a failed trial Host start unless the app is quitting. Client confirmation follows Host startup.
+
 <a id="sync"></a>
 ## Merging upstream
 
-Counting each path once, overlays fell from 60 to 35, with eight icons, three Web or profile files, 15 dictionaries, four UI components and five desktop or host runtime files. Deployed manifests and Computer Use switches are counted separately. There are no `packages/llm` overlays. The plugin recognizes its bundled CLI without build-time edits.
+Counting each path once, overlays fell from 60 to 32, with eight icons, three Web or profile files, 15 dictionaries, two UI components and four desktop or host runtime files. Deployed manifests and Computer Use switches are counted separately. There are no `packages/llm` overlays. The plugin recognizes its bundled CLI without build-time edits.
+
+| Remaining source overlays | Responsibilities outside current plugin APIs |
+| --- | --- |
+| `boot-page.ts`, `RunningWhaleTail.tsx` | The boot mark precedes plugin activation. The running indicator imports its graphic directly. |
+| `main.ts`, `preload-app.ts` | Native windows, menus, protocols, startup order and trusted document IPC. |
+| `project-manager.ts`, `desktop-host/src/index.ts` | Required bundles during initialization and recovery, source checks before loading and service readiness after startup. |
 
 After merging, run `pnpm -C eidolon run check:studio-upstream`. Review the new version, base and input changes before editing the inventory. No script accepts new hashes automatically. Before compilation the build rechecks actual paths and first input hashes. Retain `compatibility.json` and `overlay.json` and repeat the [checks](../implementation/README.md#checks).
