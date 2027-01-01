@@ -25,7 +25,7 @@ English | [中文](README.zh.md)
 
 [Transparent mark](assets/studio-mark.svg) · [1024 px app icon study](assets/studio-tile.svg)
 
-The three segments follow the Eidolon family. The violet `#6746df` V refers to Vibe Training and the right stroke suggests a check mark. Keep the Infra mark and existing success, warning and failure colors. Inspect segment separation at 16 px, use 24 px in the sidebar and 34 px on the home screen. Use a light monochrome variant on dark backgrounds. Export the Dock icon with safe margins and check masking and small sizes. The SVGs are design references. Release assets still need generation.
+The three segments follow the Eidolon family. The violet `#6746df` V refers to Vibe Training and the right stroke suggests a check mark. Keep the Infra mark and existing success, warning and failure colors. Inspect segment separation at 16 px, use 24 px in the sidebar and 34 px on the home screen. Use a light monochrome variant on dark backgrounds. Export the Dock icon with safe margins and check masking and small sizes. The build generates Preview assets from the two SVGs.
 
 | Surface | Display and constraints |
 | --- | --- |
