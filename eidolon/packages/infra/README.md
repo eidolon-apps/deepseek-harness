@@ -19,6 +19,8 @@ In **Plugins → Eidolon Infra → Settings**, the Host owner can test a trusted
 
 Permission survives a restart with the same login. If account checks fail, automatic use pauses. The owner can still turn it off. Signing in again, signing out or switching sites requires new permission. Turning it off blocks further automatic submissions and leaves running work in place. Remote code may send selected files and use workspace Credit. Expense queries and spending caps are unavailable. Reading local history starts no job. A remote program that lists history still uses compute.
 
+The bundled plugin in Eidolon Studio exposes the same account and compute controls in **Plugins → Eidolon Infra**. It verifies a read-only command in the application. Reinstall Studio if verification fails. Separate plugin installs keep the command in the user directory.
+
 ## The `eidolon` command
 
 Eidolon Infra is compatible with the Modal client, so `eidolon` runs the `modal` Python package, version 1.7.1. The plugin installs it into an environment of its own, with locked and hash-checked packages. `eidolon` differs from `modal` in four ways:

@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, type RefObject } from 'react'
+import { useEffect, useLayoutEffect, useRef, type RefObject } from 'react'
 
 /**
  * Optional visibility operation; its caller owns cancellation and eventually commits the attribute.
@@ -35,15 +35,11 @@ export function useSearchableHidden(
     if (transition === undefined) commit()
     else transition(element, hidden, commit)
   }, [hidden, reveal, transition])
-  useLayoutEffect(() => {
+  useEffect(() => {
     const element = ref.current
     if (element === null) return
     element.addEventListener('beforematch', reveal)
-    element.addEventListener('chat-reveal', reveal)
-    return () => {
-      element.removeEventListener('beforematch', reveal)
-      element.removeEventListener('chat-reveal', reveal)
-    }
+    return () => { element.removeEventListener('beforematch', reveal) }
   }, [reveal])
   return ref
 }

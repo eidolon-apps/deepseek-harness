@@ -2,11 +2,11 @@
 
 [English](README.md) | 中文
 
-[品牌方案](../README.zh.md) · [设计与验收](../architecture/README.zh.md) · [签名准备](../macos/README.zh.md) · [欢迎页与 Connect](../connect/README.zh.md)
+[品牌方案](../README.zh.md) · [适配清单](../compatibility/README.zh.md) · [签名准备](../macos/README.zh.md) · [欢迎页与算力](../connect/README.zh.md)
 
 ## 概要
 
-**0.2.0 Preview 面向 Apple Silicon。** 应用手动升级，随包提供 Infra 基础版本。客户端首次打开训练场无需联网安装 Python 包。远程登录、推理和提交训练仍需相应服务与授权。
+**0.3.0 Preview 面向 Apple Silicon。** 应用手动升级，随包提供 Infra 基础版本。客户端首次打开训练场无需联网安装 Python 包。远程登录、推理和提交训练仍需相应服务与授权。
 
 ## 目录
 
@@ -53,12 +53,12 @@ pnpm -C eidolon run package:studio:mac
 
 [隔离构建](../../../../distribution/stage.sh)读取当前工作树中的受跟踪 DSH 文件、指定的 Eidolon 输入和本机已安装依赖。记录的提交号标识基础版本，发布前需从干净检出复现。[覆盖脚本](../../../../distribution/overlay.mjs)替换素材、词典和桌面适配代码。[品牌插件](../../../../brand/cordis.patch.yml)通过插槽提供标志和字标。保留真实模型服务商、登录、技术标识与开源声明。
 
-0.2.0 的覆盖记录含 60 个不同的上游文件和三个 Eidolon 文件，15 个词典中的结构化替换共 198 处。另有在同一文件内分步执行的文案替换、Infra 编译适配和运行目录的依赖清单与电脑操作开关。原仓库 DSH 源码改动为零。上游变更后逐项检查摘要与差异，更新锚点并重跑验证。
+[适配清单](../compatibility/README.zh.md)区分原工作树和构建副本。`compatibility.json` 记录上游版本、原始差异、覆盖文件与模型适配器数量。`overlay.json` 包含每次写入前后的摘要，部分词典有多次写入。`studio-components.json` 记录实际交付的插件入口摘要。
 
 运行 `pnpm -C eidolon run test:distribution` 检查渠道、补丁合成、上游匹配、层冲突和损坏组件。打包时自动运行编译检查、签名校验、DMG 校验和[只读挂载测试](../../../../distribution/smoke.mjs)。后者使用空白目录检查 arm64 Node 和 Python、CLI、Modal 导入、本地计算与未授权拦截。
 
 将 `STUDIO_WORK` 设为打包打印的临时目录。安装工作区匹配的 Playwright Chromium 后，运行 `node eidolon/distribution/replay.mjs "$STUDIO_WORK"`，用[录制会话](../../../../distribution/replay.mjs)核对英文标题、输入框和运行状态。命令临时替换隔离副本中的预期输出，保留原始会话。
 
-运行 `node eidolon/distribution/probe.mjs "$STUDIO_WORK"`。探针以 `--studio-isolated-preview` 启动已签名应用，核对临时数据目录，检查欢迎页、品牌、训练场、手动更新、深浅色和窄窗口并保存截图。`STUDIO_PROBE_ENTRY` 默认 `connect-infra`，通过本机服务验证授权、对话与撤销。改为 `configure-models` 或 `skip-key` 可验证自有模型和本机入口。
+运行 `node eidolon/distribution/probe.mjs "$STUDIO_WORK"`。可追加已挂载的应用路径。探针用隔离目录验证首次启动、手动更新、训练场、深浅色和窄窗口。`STUDIO_PROBE_ENTRY` 的值为 `connect-infra`（默认，检查账号和站点）、`configure-models`（检查三个提供商表单）或 `skip-key`（本机使用并重载）。不会登录、请求推理或提交任务。
 
 本轮只交付 macOS arm64。保留原 Web 开发和托管构建入口。电脑操作助手未随包提供。对外发行前还需核对实际站点与授权任务、升级和回退、干净机器安装、多语言及公证。

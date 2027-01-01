@@ -1,7 +1,2 @@
-/** Desktop Connect registration shares the lifetime of Studio's bundled plugin. */
-import { installConnections } from './connect.js'
-
-/** @param {object} ctx - Studio host context. */
-export function apply(ctx) {
-  ctx.inject(['piAiProviders'], installConnections)
-}
+/** Studio contributes client UI only. Compute credentials belong to the Infra plugin. */
+export function apply() {}

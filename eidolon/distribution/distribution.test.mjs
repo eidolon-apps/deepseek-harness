@@ -8,6 +8,7 @@ import { pathToFileURL } from 'node:url'
 import { DEFAULT_SCHEMA, load, Type } from 'js-yaml'
 import { applyPatches } from '../../vendor/include/src/patch.ts'
 import { desktop, once, overlay } from './overlay.mjs'
+import { compareInputs, verifyOverlay } from './compatibility.mjs'
 import { product, readProduct } from './product.mjs'
 import { receipt, verifyReceipt } from './receipt.mjs'
 
@@ -30,6 +31,24 @@ test('renaming the product preserves each channel’s existing profile', () => {
     { name: '../Studio' }, { schema: 2 }, { slogan: { en: 'Only English' } }]) {
     assert.throws(() => product({ ...input, ...change }))
   }
+})
+
+test('the reviewed source list rejects additions, removals and changed inputs', () => {
+  const expected = { source: 'original' }
+  compareInputs(expected, { ...expected })
+  for (const found of [{}, {source:'new'}, {...expected, extra:'original'}]) {
+    assert.throws(() => compareInputs(expected,found), /upstream review required/)
+  }
+})
+
+test('only the first upstream digest counts for each reviewed overlay and providers stay untouched', () => {
+  const reviewed = JSON.parse(read('eidolon/distribution/upstream.json'))
+  const records = Object.entries(reviewed.overlay).map(([path,before]) => ({ path,before }))
+  const report = verifyOverlay([...records, {path:records[0].path,before:'second edit'}, {path:'eidolon/brand/client.js'}])
+  assert.equal(report.overlay, records.length)
+  assert.equal(report.modelAdapters,0)
+  assert.throws(() => verifyOverlay(records.slice(1)), /upstream review required/)
+  assert.throws(() => verifyOverlay([...records, {path:'packages/llm/x',before:'new'}]), /upstream review required/)
 })
 
 test('the overlay refuses a checkout, a stale anchor or an ambiguous change', async () => {
@@ -80,6 +99,7 @@ for (const target of targets) {
     assert.deepEqual(warnings, [])
     for (const name of plugins) assert.equal(rows.filter(row => row.name === name && !row.disabled).length, 1)
     for (const id of ['ui-brand-official', 'desktop-product-telemetry', 'product-analytics',
+      'ui-settings-account', 'ui-account-notifications', 'llm-deepseek-account', 'llm-deepseek',
       ...(target === 'desktop' ? ['remote-config'] : [])]) {
       assert.equal(rows.find(row => row.id === id)?.disabled, true, id)
     }
@@ -111,7 +131,9 @@ test('the generated host rejects omitted, shadowed, duplicated or overridden pro
   assert.throws(() => check(layers.slice(1)), /missing or replaced/)
   assert.throws(() => check([...layers, layers[0]]), /missing or replaced/)
   assert.throws(() => check([layers[0], { ...layers[1], packageDir: work.path }]), /missing or replaced/)
-  assert.throws(() => check(layers, [{ id: 'ui-brand-official' }]), /plugin conflict/)
+  for (const id of ['ui-brand-official','llm-deepseek','llm-deepseek-account']) {
+    assert.throws(() => check(layers, [{ id, disabled:false }]), /plugin conflict/)
+  }
   assert.throws(() => check([...layers, { packageName: 'other', patches: [{ insert: [{ name: plugins[0] }] }] }]), /plugin conflict/)
 })
 
@@ -137,7 +159,6 @@ test('a partial plugin upgrade, edited entry, missing file or external link cann
     'python/studio/bin/eidolon', 'python/studio/run.py', 'python/studio/installed', 'python/requirements.lock']) {
     place(plugins[0], file, file)
   }
-  place(plugins[1], 'connect.js', 'connect')
   const entry = place(plugins[1], 'index.js', 'index')
   assert.throws(() => receipt(work.path), { code: 'ENOENT' })
   const link = join(dirname(entry), 'client.js')

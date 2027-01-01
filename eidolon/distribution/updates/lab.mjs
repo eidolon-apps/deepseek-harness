@@ -86,11 +86,16 @@ async function launch(name, expected, event, code) {
       await sleep(150)
     }
     assert.ok(page && status && status.at >= started, 'Desktop startup did not finish')
+    const welcome = page.locator('dialog[data-studio-welcome]')
+    if (!existsSync(join(lab, product.appId, 'studio-onboarding-v1'))) {
+      await welcome.locator('#skip-key').click({ timeout: 18_000 })
+      await welcome.waitFor({ state:'detached' })
+    }
     await page.getByRole('button', { name: /打开训练场|Open Playground/i }).first().waitFor({ timeout: 18_000 })
     const state = JSON.parse(readFileSync(statePath))
-    const observed = await electron.evaluate(() => globalThis.studioInfra.version)
     const version = await page.evaluate(() => document.documentElement.dataset.infraLab)
     const activated = log().slice(before)
+    const observed = activated.at(-1) ?? facts.bundled
     const acknowledged = await page.evaluate(() => document.documentElement.dataset.studioInfraReady)
     const row = { name, ...status, observed, client: version ?? facts.bundled, acknowledged, activated,
       highest: state.highest, requested: requested.length }
@@ -112,11 +117,6 @@ async function launch(name, expected, event, code) {
     if (['incompatible','forged','rollback'].includes(name)) assert.deepEqual(requested, [url.pathname])
     if (name.startsWith('offline')) assert.deepEqual(requested, [])
     if (['rollback','offline-recovery'].includes(name)) {
-      const welcome = electron.windows().find(window => window.url().endsWith('/welcome.html'))
-      if (welcome) {
-        await welcome.locator('#skip-key').click()
-        if (!welcome.isClosed()) await welcome.waitForEvent('close', { timeout: 10000 })
-      }
       const tab = page.getByText(/^(训练场|Playground)$/).first()
       if (!await tab.isVisible()) await page.getByRole('button', { name: /打开训练场|Open Playground/i }).first().click()
       await tab.waitFor({ timeout: 12000 })

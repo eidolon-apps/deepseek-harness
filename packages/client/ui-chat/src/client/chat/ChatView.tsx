@@ -224,7 +224,7 @@ export function ChatView({
     ? latestSteering.source.rpcId : latestSteering?.id ?? null
   const scroll = useChatScroll({
     isOpen: openState === 'open',
-    order, firstSeq, lastKey, running, loadingOlder, historyLoadStatus, hasMore, chatScroll, nodeStore,
+    order, firstSeq, lastKey, running, loadingOlder, historyLoadStatus, hasMore, chatScroll,
     loadOlder, consumeOlder, loadThrough, deferCompletedTurns,
     lastIsUser: lastKey !== null && nodeStore.get(lastKey)?.kind === 'user',
     steeringId,

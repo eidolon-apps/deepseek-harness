@@ -1,24 +1,9 @@
 /** Host and confidential OAuth client integration against isolated Infra endpoints. */
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
-import { fixture } from './connect/fixture.mjs'
-import { connections, deployment } from '../brand/connect.js'
-import { workbench } from './workbench.mjs'
-import { once } from './overlay.mjs'
+import { fixture } from './fixture.mjs'
+import { connections, deployment } from './session.mjs'
 
-test('desktop entry, neutral provider ordering and resource mounts still match upstream',()=>{
-  const read=path=>readFileSync(join(import.meta.dirname,'../..',path),'utf8')
-  const applied={}
-  workbench((key,...changes)=>{applied[key]=changes.reduce((body,pair)=>once(body,...pair),read(key))},read)
-  const welcome=applied['apps/desktop/src/client/WelcomePage.tsx']
-  assert.match(welcome,/connect-infra/)
-  assert.doesNotMatch(welcome,/DeepSeek|saveApiKey|startSignIn/)
-  assert.doesNotMatch(applied['packages/client/ui-model-selection/src/client/provider-order.ts'],/deepseek-(official|account)/i)
-  assert.match(applied['eidolon/brand/cordis.patch.yml'],/id: llm-deepseek-account\n  disabled: true/)
-  assert.throws(()=>workbench(()=>{},()=>''),/assert/i)
-})
 test('only pinned HTTPS deployments or isolated IPv4 loopback are accepted',()=>{
   const base={schema:1, service:'https://connect.example.org', models:'https://models.example.org'}
   assert.equal(deployment(base).models,base.models+'/v1')

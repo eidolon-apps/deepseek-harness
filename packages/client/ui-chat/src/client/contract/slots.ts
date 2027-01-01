@@ -32,7 +32,6 @@ import type {
   ChatNodeProcessSource, ChatNodeSource, ChatSnapshot, ChatTurnProcessPresentation,
 } from './snapshot.ts'
 import type { TurnProcessSpec } from './turn-process.ts'
-import type { RevealChatEvent } from './navigation.ts'
 import type { PerformanceUsageMode } from '../../chat-settings.ts'
 
 /** Selector hook over the current Conversation binding's Chat target. */
@@ -367,8 +366,6 @@ export interface ChatViewInjected {
   chatScroll: {
     save: (position: ChatScrollPosition | null) => void
     read: () => ChatScrollPosition | null
-    /** Attach exact event navigation while displayed. Scroll-memory-only hosts omit it. */
-    attach?: (reveal: RevealChatEvent) => () => void
   }
   forkAt: (seq: number) => void
 }

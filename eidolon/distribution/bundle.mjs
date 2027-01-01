@@ -38,7 +38,7 @@ assert.ok(!env.DSH_CLIENT_BUILD_PROFILE)
 assert.equal(process.arch,'arm64')
 assert.equal(process.platform,'darwin')
 await verifySharedTextureAddons(projectDir,process)
-copyFileSync(join(root,'eidolon/distribution/bootstrap.mjs'),join(projectDir,'bootstrap.mjs'))
+for (const file of ['bootstrap.mjs','studio.mjs']) copyFileSync(join(root,'eidolon/distribution',file),join(projectDir,file))
 copyFileSync(join(root,'eidolon/distribution/receipt.mjs'),join(projectDir,'receipt.mjs'))
 mkdirSync(join(projectDir,'updates'), { recursive: true })
 for (const name of ['release.mjs','layout.mjs','manager.mjs']) {
@@ -56,7 +56,7 @@ await build({
       dshDesktopAppId:p.appId, dshDesktopUpdateChannel:'stable', studio:p, infraUpdates,
       ...(lab ? { studioLab: join(work, 'lab-profile') } : {}),
     },
-    files:[...upstream.files.filter(f=>typeof f === 'string'),'bootstrap.mjs','receipt.mjs','updates/*.mjs'],
+    files:[...upstream.files.filter(f=>typeof f === 'string'),'bootstrap.mjs','studio.mjs','receipt.mjs','updates/*.mjs'],
     electronDist:join(work,'electron'), electronFuses:upstream.electronFuses,
     npmRebuild:false, publish:null, detectUpdateChannel:false,
     mac:{ icon, category, identity:null, notarize:false, hardenedRuntime:true,

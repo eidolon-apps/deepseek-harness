@@ -987,12 +987,10 @@ describe('ConversationRoot resident composer', () => {
     const chip = b.view.getByRole('button', { name: '选择工作区' })
     expect(b.slotCalls).not.toContain('conversation.hero.workspace.mark')
     // The button's own attributes and its three children: nothing names or holds a mark.
-    expect(chip.getAttributeNames().sort()).toEqual(['aria-expanded', 'aria-haspopup', 'aria-label', 'class', 'data-workspace-selected', 'type'])
+    expect(chip.getAttributeNames().sort()).toEqual(['aria-expanded', 'aria-haspopup', 'aria-label', 'class', 'type'])
     expect([...chip.children].map(child => child.tagName.toLowerCase())).toEqual(['svg', 'span', 'svg'])
     expect(chip.textContent).toBe('one')
     expect(chip.tabIndex).toBe(0)
-    fireEvent.click(chip)
-    expect(chip.hasAttribute('data-workspace-selected')).toBe(false)
   })
 
   it('seats registered marks inside the workspace control before its folder, and starts its name with their text', () => {
@@ -1026,7 +1024,6 @@ describe('ConversationRoot resident composer', () => {
     // A blank Session whose workspace is gone from the list shows the placeholder as well.
     const orphan = mount(sessionSnapshotOf({ blank: true }), [], undefined, { workspaceMark: mark })
     expect(orphan.slotCalls).not.toContain('conversation.hero.workspace.mark')
-    expect(orphan.view.getByRole('button', { name: '选择工作区' }).hasAttribute('data-workspace-selected')).toBe(false)
     orphan.view.unmount()
 
     // A picked workspace is named at once, before the Session moves into it: the mark describes the Session it

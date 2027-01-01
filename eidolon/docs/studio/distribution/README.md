@@ -32,7 +32,7 @@ The three segments follow the Eidolon family. The violet `#6746df` V refers to V
 | Website, first run, window, About, accessible name, Finder, DMG | Eidolon Studio. Use Studio for narrow layouts and home screen short names. At smaller sizes keep the mark and each button’s action semantics. |
 | Website and console | Use “Open Eidolon Studio”. Vibe Training can label a use case or subtitle. Coordinate `src/pages/vibe-training.astro`, `docs/figures/product-family.svg`, product cards and downloads in the sibling site. Preserve existing routes and service names. |
 | Main conversation and research record | Keep New session, Playground, material selection, inspiration and Open Playground. Use 训练场 consistently in the [Chinese dictionary](../../../packages/infra/src/client/locales.ts). Preserve workspace and working directory distinctions. |
-| Models, accounts and compute | Desktop users [configure providers and authorize Infra separately](connect/README.md). Keep actual provider names and chat imports. |
+| Models, accounts and compute | [Users configure their providers](connect/README.md). Infra manages compute and its authorization. |
 | About, open source and diagnostics | “Built on DeepSeek Harness”. Ship the [license](../../../../LICENSE) and third-party notices. Keep real package names, versions, technical errors, CLI names and environment variables. |
 
 <a id="copy"></a>
@@ -63,7 +63,7 @@ Introduce evaluation, data preparation and model improvement on first run. Prese
 <a id="cost"></a>
 ## DSH source impact
 
-**Preview changes zero DSH source files in the checkout.** Web slots and the title already have entry points. The [first build report](implementation/README.md#checks) covers 46 upstream files in the isolated copy, including six Desktop and desktop-host files for startup, profiles, manual updates and remote configuration. The other [Mac integration points](architecture/README.md#budget) use a separate packager. Prioritize startup, profile composition and bundled dependencies for any upstream contributions.
+**Preview 0.3.0 has no DSH source changes in the checkout.** The [integration inventory](compatibility/README.md) covers the 19 original files and 35 remaining overlays in the build copy. After merging, check desktop startup, profiles and bundled dependencies first.
 
 The [inventory](inventory/README.md) finds 450 lines across 26 shared dictionary files, 271 across 13 other package dictionaries and 98 in one desktop dictionary. Languages, provider references and compatibility notices all count. Another 15 desktop files and 46 plugin metadata files matched. These are search candidates. Track persistent edits, build-time logic patches, copy keys and binary assets separately.
 

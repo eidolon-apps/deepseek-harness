@@ -3,7 +3,6 @@ import type { ReactNode } from 'react'
 import type { PendingSubmission } from '@deepseek-ai/dsh-api-session-controller/client'
 import type { InjectFace, PropsRenderFactories, PropsRenderSlots } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { UserTextFacts } from '@deepseek-ai/dsh-client-ui-conversation/client'
-import type { SessionSeq } from '@deepseek-ai/dsh-session/types'
 import {
   DisclosureRow, IconBranchOutlineRegular, IconWarningOutlineRegular, IconWifiOffOutlineRegular, IconWifiOutlineRegular,
   InspectButton, JsonBlock, StateDot,
@@ -372,11 +371,6 @@ export const UserMessageNodeView = memo(function UserMessageNodeView({
 }) {
   const data = node.data
   // A steering row shares the renderer without the action list; a synthetic projection names no durable message.
-  const turnSeq = node.location.kind === 'step' || node.location.kind === 'turn' ? node.location.turn.start?.seq : undefined
-  const facts = useMemo<Partial<UserTextFacts>>(() => {
-    if (turnSeq === undefined || data.messageId === undefined) return EMPTY_TEXT_FACTS
-    return { chatMessage: { turnSeq, messageId: data.messageId, messageSeq: data.seq as SessionSeq } }
-  }, [turnSeq, data.messageId, data.seq])
   const userActions = node.kind === 'user' && data.messageId !== undefined
     ? renderSlot('conversation.chat.user-actions', { messageId: data.messageId })
     : null
@@ -395,7 +389,6 @@ export const UserMessageNodeView = memo(function UserMessageNodeView({
       node={node}
       renderSlotChain={renderSlotChain}
       content={data.content}
-      facts={facts}
       interactive
       renderFactorySlot={renderFactorySlot}
       loadImage={loadImage}

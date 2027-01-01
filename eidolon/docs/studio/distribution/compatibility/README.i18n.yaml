@@ -1,0 +1,22 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write eidolon/docs/studio/distribution/compatibility/README.md
+/studio-and-upstream-dsh:
+  en: 968e3a6f3c1da465
+  zh: a6aa341dbbe9b4f4
+/studio-and-upstream-dsh/summary:
+  en: 2e32143072aec767
+  zh: ce790c8937612ae8
+/studio-and-upstream-dsh/table-of-contents:
+  en: 0ec5f7488359b2c1
+  zh: 2e099e40d6431903
+/studio-and-upstream-dsh/the-original-19-files:
+  en: 2140d15693b4083b
+  zh: d53f14f6e9e08d77
+/studio-and-upstream-dsh/three-desktop-decisions:
+  en: 00381c31bb1d2fa0
+  zh: 012afabb99143b28
+/studio-and-upstream-dsh/merging-upstream:
+  en: 3691f98a0493eca5
+  zh: 50f271398cfe5ce3

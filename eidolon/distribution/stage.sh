@@ -8,7 +8,7 @@ work=$(cd "$STUDIO_WORK" && pwd -P)
 case "$work" in "$PWD"|"$PWD"/*) echo "Use a directory outside the checkout" >&2; exit 1;; esac
 source_tree="$work/source"
 mkdir "$source_tree"
-git ls-files -z -- ':!eidolon' | rsync -a --from0 --files-from=- ./ "$source_tree/"
+node eidolon/distribution/compatibility.mjs --list | rsync -a --from0 --files-from=- ./ "$source_tree/"
 rsync -aR --exclude=node_modules --exclude=lib --exclude=.venv --exclude=__pycache__ --exclude='.env*' --exclude='*.tsbuildinfo' --exclude=dist --exclude=.pytest_cache \
   eidolon/brand eidolon/distribution eidolon/docs/studio/distribution/assets eidolon/packages/infra \
   eidolon/package.json eidolon/pnpm-* eidolon/tsconfig.base.json "$source_tree/"

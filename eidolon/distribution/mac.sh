@@ -64,6 +64,6 @@ name=$(basename "$dmg")
 name=${name// /-}
 if [[ -e "$dest/$name" ]]; then dest=$(mktemp -d "$dest/build.XXXXXX"); fi
 cp -c "$dmg" "$dest/$name"
-cp "$STUDIO_WORK/overlay.json" "$STUDIO_WORK/signed.json" "$(cat "$STUDIO_WORK/app-path")/Contents/Resources/studio-components.json" "$dest/"
+cp "$STUDIO_WORK/compatibility.json" "$STUDIO_WORK/overlay.json" "$STUDIO_WORK/signed.json" "$(cat "$STUDIO_WORK/app-path")/Contents/Resources/studio-components.json" "$dest/"
 (cd "$dest" && shasum -a 256 "$name" > SHA256SUMS)
 echo "Verified disk image: $dest/$name"

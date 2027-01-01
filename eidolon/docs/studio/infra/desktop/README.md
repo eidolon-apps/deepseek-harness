@@ -1,4 +1,4 @@
-# Infra requirements for Studio desktop Connect
+# Desktop compute and the separate Connect experiment
 
 English | [中文](README.zh.md)
 
@@ -6,18 +6,18 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-**Plan B uses the customer console sign-in and web application grants.** Launch requires site registration, model availability and joint tests. Application signing keys stay off the desktop. Existing Connect covers browser consent and model access. Dispatching training on that grant requires a Studio server execution path.
+**Preview 0.3.0 only uses the plugin's compute account.** Existing sites need a trusted SDK endpoint, console login, a workspace and token revocation. Verify login, logout, expired permissions and the default off state of automatic compute. No shared model, Studio OAuth registration or broker is required. The remaining sections apply only to a possible future experiment.
 
 ## Table of contents
 
-- [Infra launch requirements](#infra)
+- [Platform requirements for the experiment](#infra)
 - [Studio service responsibilities](#studio)
 - [Joint acceptance](#checks)
 
 -----
 
 <a id="infra"></a>
-## Infra launch requirements
+## Platform requirements for the experiment
 
 Paths are relative to `eidolon-infra-core`. Start with the existing mechanisms in `docs/web-app-connect-guide.md` and `docs/adr/0009-web-app-connections.md`.
 

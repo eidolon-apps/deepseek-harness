@@ -166,10 +166,6 @@
   cursor: pointer;
 }
 
-.workspace[data-workspace-selected] {
-  display: var(--dsh-hero-selected-workspace-display, inline-flex);
-}
-
 .workspace[aria-expanded='true'] {
   background: var(--dsw-alias-interactive-bg-hover);
 }

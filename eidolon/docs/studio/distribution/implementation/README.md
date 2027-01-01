@@ -2,11 +2,11 @@
 
 English | [中文](README.zh.md)
 
-[Brand plan](../README.md) · [Design and acceptance](../architecture/README.md) · [Signing setup](../macos/README.md) · [Welcome and Connect](../connect/README.md)
+[Brand plan](../README.md) · [Integration inventory](../compatibility/README.md) · [Signing](../macos/README.md) · [Welcome and compute](../connect/README.md)
 
 ## Summary
 
-**Preview 0.2.0 targets Apple silicon.** Install app updates manually. Each app includes a baseline Infra plugin. Opening the Playground for the first time requires no Python package downloads. Remote sign-in, inference and training still require the relevant services and authorization.
+**Preview 0.3.0 targets Apple silicon.** Install app updates manually. Each app includes a baseline Infra plugin. Opening the Playground for the first time requires no Python package downloads. Remote sign-in, inference and training still require the relevant services and authorization.
 
 ## Table of contents
 
@@ -53,12 +53,12 @@ The packager can embed an [independent update policy](../infra-updates/README.md
 
 [Isolated builds](../../../../distribution/stage.sh) read tracked DSH files from the current working tree, selected Eidolon inputs and installed dependencies. The commit identifies the base revision. Reproduce a release from a clean checkout. The [overlay](../../../../distribution/overlay.mjs) changes assets, dictionaries and desktop integration code. The [brand plugin](../../../../brand/cordis.patch.yml) supplies the mark and wordmark through slots. Keep real provider names, sign-in labels, technical identifiers and open-source notices.
 
-The 0.2.0 overlay report covers 60 unique upstream files and three Eidolon files, with 198 structured substitutions across 15 dictionaries. Separate steps handle specific copy in the same files, Infra build adaptations, deployed dependency manifests and Computer Use switches. No upstream source file changes in the checkout. After upstream changes, review digests and diffs, update anchors and repeat verification.
+The [integration inventory](../compatibility/README.md) distinguishes checkout changes from staged edits. `compatibility.json` reports the base engine, inherited differences, overlays and model adapter count. `overlay.json` records each write with both digests, including repeated edits to a dictionary. `studio-components.json` identifies the delivered plugin entries.
 
 Run `pnpm -C eidolon run test:distribution` for channels, patch composition, upstream matches, conflicting layers and damaged components. Packaging runs compile checks, signature verification, DMG verification and a [read-only mount test](../../../../distribution/smoke.mjs). The latter uses an empty directory to check arm64 Node and Python, the CLI, Modal imports, local computation and rejection without authorization.
 
 Set `STUDIO_WORK` to the printed build directory. With the workspace Playwright Chromium installed, run `node eidolon/distribution/replay.mjs "$STUDIO_WORK"` for [recorded sessions](../../../../distribution/replay.mjs) covering the English headline, composer and running status. The command temporarily substitutes expected output in the isolated copy and leaves the recorded sessions unchanged.
 
-Run `node eidolon/distribution/probe.mjs "$STUDIO_WORK"`. The probe starts the signed app with `--studio-isolated-preview`, verifies temporary data paths and captures the welcome screen, branding, Playground, manual updates, color schemes and narrow layout. `STUDIO_PROBE_ENTRY` defaults to `connect-infra` for local authorization, chat and revocation checks. Set it to `configure-models` or `skip-key` for the other entry points.
+Run `node eidolon/distribution/probe.mjs "$STUDIO_WORK"` with an optional mounted app path. Each isolated launch checks first run, manual updates, Playground, both themes and a narrow window. Set `STUDIO_PROBE_ENTRY` to `connect-infra` (default, account and site), `configure-models` (three provider forms) or `skip-key` (local access and reload). No login, inference or job submission occurs.
 
 This delivery covers macOS arm64 only. Existing Web development and hosted builds remain unchanged. The Computer Use helper is excluded. Before external release, verify the live site and authorized jobs, upgrades and rollback, clean-machine installation, additional languages and notarization.

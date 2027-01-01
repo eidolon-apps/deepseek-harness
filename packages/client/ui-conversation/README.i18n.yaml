@@ -21,8 +21,8 @@
   en: ff591930a2641a96
   zh: dbbfe361392fe9be
 /deepseek-ai-dsh-client-ui-conversation/shell-and-standard-props:
-  en: 9bea788b6a8943db
-  zh: a88429fa313d64ba
+  en: 69505975a239daa0
+  zh: 475da6a340ed896c
 /deepseek-ai-dsh-client-ui-conversation/shell-and-standard-props/control-geometry:
   en: 876be274c65b56d9
   zh: c3adbf5a16e0e38e
@@ -32,18 +32,6 @@
 /deepseek-ai-dsh-client-ui-conversation/model-experience:
   en: 215e7ba838619b7b
   zh: a311da3843709f90
-/deepseek-ai-dsh-client-ui-conversation/model-experience/composer-context:
-  en: 7ef4e19eec9e57ee
-  zh: 6a6e69da2980956a
-/deepseek-ai-dsh-client-ui-conversation/model-experience/composer-context/what-the-model-sees:
-  en: 8bb28c042670815f
-  zh: 17e1d67c2c50c714
-/deepseek-ai-dsh-client-ui-conversation/model-experience/composer-context/token-effect:
-  en: 358acb4184530d02
-  zh: 12e5a7e6fab8b7a3
-/deepseek-ai-dsh-client-ui-conversation/model-experience/composer-context/kv-cache-effect:
-  en: 219a1d1ff0f61804
-  zh: 7394b67639755d06
 /deepseek-ai-dsh-client-ui-conversation/model-experience/manual-continuation-request:
   en: 6a7ae99570c9c007
   zh: 26e86063e97d82c7

@@ -1,4 +1,4 @@
-# Studio 桌面端 Connect 的 Infra 协作清单
+# Studio 桌面算力与独立 Connect 实验
 
 [English](README.md) | 中文
 
@@ -6,18 +6,18 @@
 
 ## 概要
 
-**方案 B 复用客户控制台登录和网页应用授权。** 首发需要站点登记、共享模型供给和跨服务联验。桌面应用不存应用签名私钥。现有 Connect 足够完成浏览器授权和模型访问。通过同一授权提交训练仍需 Studio 服务端执行路径。
+**Preview 0.3.0 仅使用插件的算力账号。** 现有站点提供可信 SDK 地址、控制台登录、工作空间和令牌撤销即可。上线前验证登录、退出、权限失效及自动算力默认关闭。无需提供共享模型、登记 Studio OAuth 客户端或部署中转服务。下文仅记录未来实验如需上线的条件。
 
 ## 目录
 
-- [Infra 上线前配合事项](#infra)
+- [实验所需的平台能力](#infra)
 - [Studio 服务端职责](#studio)
 - [联合验收](#checks)
 
 -----
 
 <a id="infra"></a>
-## Infra 上线前配合事项
+## 实验所需的平台能力
 
 以下路径相对于 `eidolon-infra-core`。优先使用 `docs/web-app-connect-guide.md` 和 `docs/adr/0009-web-app-connections.md` 已有机制。
 

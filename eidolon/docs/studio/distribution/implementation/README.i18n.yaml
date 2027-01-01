@@ -3,11 +3,11 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write eidolon/docs/studio/distribution/implementation/README.md
 /local-eidolon-studio-preview:
-  en: 274b96dd8f34f8cd
-  zh: cfe2d4665d1147bb
+  en: fb1747b6737ef300
+  zh: 2ab825598c7b2ee5
 /local-eidolon-studio-preview/summary:
-  en: cbdf9fd2b0e13a3d
-  zh: dc3d499622f47e7f
+  en: 128e1a39e4ee0c23
+  zh: f0a4e8d0a7da1953
 /local-eidolon-studio-preview/table-of-contents:
   en: 9b6f2141bd0abe35
   zh: a300e395b75a8a36
@@ -21,5 +21,5 @@
   en: 64707ff040150d3d
   zh: df82ab5fb5950c97
 /local-eidolon-studio-preview/overlay-and-verification-scope:
-  en: 212fe0516a0a2359
-  zh: b09b5f9354d124ea
+  en: 683031f041d65123
+  zh: 4d3b1f94bee665e9

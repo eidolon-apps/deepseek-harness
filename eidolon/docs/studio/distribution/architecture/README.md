@@ -24,7 +24,7 @@ Generate Web, hosted and Mac inputs from one product definition. Use Cordis slot
 
 **Rename through display fields alone.** Put names, artwork and keyed copy in `eidolon/brand/`. Let `eidolon/distribution/` own the stable product key, channel, bundle ID, data key, version, update policy, endpoints, dependencies and patches. Compose product, channel and platform in order. Check the manifest version and reject unknown fields, collisions, paths outside allowed roots and mixed channels. The release machine supplies credentials. Store user theme, language and model choices separately.
 
-**Use the existing profile first.** [Official branding](../../../../../packages/client/ui-brand-official/src/client/index.ts) gates the sidebar wordmark on official builds and always registers the whale. Add a separate Cordis package in `eidolon/packages/brand/`. Keep Studio visible after sign-out or Infra disablement. This example anticipates that package.
+**Use the existing profile first.** The [brand plugin](../../../../brand/cordis.patch.yml) disables [upstream branding](../../../../../packages/client/ui-brand-official/src/client/index.ts) and contributes through Cordis regardless of login state. The registration is shown below.
 
 ```yaml
 - id: ui-brand-official
@@ -36,7 +36,7 @@ Generate Web, hosted and Mac inputs from one product definition. Use Cordis slot
 
 Static composition with the [patch engine](../../../../../vendor/include/src/patch.ts) accepted this fragment without warnings for Web plus Infra and each of [development](../../../../dev/web.overlay.yml), hosted (when installed) and [desktop](../../../../../apps/desktop-host/cordis.patch.yml). Changing `name` on the original ID produced a mismatch and skipped the change. A `config` patch replaces the whole value. Preserve other fields. This check did not execute JS tags, resolve the new package or launch the UI. Install the patch once if supplied by `dsh.bundle`.
 
-Register graphics and names at `sidebar.brand.mark`, `sidebar.brand.name` and `conversation.hero.brand.mark`. Limit `conversation.hero.headline` to the default standalone heading and `conversation.input.placeholder` to ordinary empty input. Delegate other cases with `next()`. Preserve Infra’s `conversation.hero.frame` and `conversation.hero.options`. Use `ctx.effect()` for cleanup and verify one contribution per slot after reload.
+Register graphics and names at `sidebar.brand.mark`, `sidebar.brand.name` and `conversation.hero.brand.mark`. Infra adds Playground to `conversation.hero.options` and preserves upstream workspace selection. Use `ctx.effect()` for cleanup and verify one contribution per slot after reload.
 
 **Overlay before compilation.** Build an isolated tree from a pinned commit. Record asset paths, source hashes, target sizes and output hashes. Match copy once by package, file, locale, key, expected value and interpolation arguments. The [locale service](../../../../../packages/client/locale/src/client/index.ts) rejects duplicate namespace and language registrations. Give new copy a dedicated dictionary and transform existing keys structurally. Stop on missing or duplicate targets, lost variables or wrong image proportions. Review bundled languages and limit release languages if necessary.
 
@@ -45,7 +45,7 @@ Register graphics and names at `sidebar.brand.mark`, `sidebar.brand.name` and `c
 <a id="budget"></a>
 ## Nine desktop integration points
 
-Validate three runtime and six release decisions. **Nine counts responsibilities. Measure patched files in the prototype.** Reuse interfaces directly where possible. Aim to limit logic patches to the first three and orchestrate the last six from a dedicated packager.
+These are three runtime and six release responsibilities. The [integration inventory](../compatibility/README.md) counts files separately.
 
 | ID and inspection point | Studio action |
 | --- | --- |
@@ -93,15 +93,15 @@ Hosted volumes retain `/data` under the [hosted design](../../README.md#data). D
 
 1. Pin DSH, branding, Infra, Python, architecture and lockfile versions. Build a read-only closure with paths and digests. Retain Web and desktop-host, add brand and Infra, then apply allowed user layers. Keep the `dsh` profile launch. Require exactly one copy of each required bundle under the signed root and reject conflicting overrides.
 2. Share the manifest for creation, upgrade and repair. Under the profile lock, apply idempotent versioned changes and back up user patches. Disable third-party extensions first in recovery. Offer local diagnosis and repair for damaged product layers. Avoid fallback whales and unknown downloads. Extend readiness checks in the [hosted runtime](../../README.md#image).
-3. The [Infra CLI](../../../../packages/infra/src/cli.ts) hashes its wheel and lockfile, considers `DSH_PRIMARY_RUNTIME` and PATH and still uses the package index on first install. The environment location also affects [credentials](../../../../packages/infra/python/eidolon_cli/site.py). Pin bundled Python and ship offline arm64 wheels, lockfile, CLI wheel and scripts at real read-only paths outside ASAR. Disable package indexes throughout installation. Verify dependency hashes, ABI, native signatures and imports.
-4. Key environments by interpreter, ABI, architecture, app path and dependency digest. Lock and create in place. Atomically publish a ready marker after probes pass. Virtual environments contain absolute paths. Rebuild only incomplete owned directories after interruption and retain the previous environment until unused. Disable training and offer retry on corruption or disk exhaustion. Keep conversation viewing where possible. Query uncertain jobs by ID without automatic resubmission.
+3. The [Infra CLI](../../../../packages/infra/src/cli.ts) uses the signed command and checks the wheel and lockfile digest. Damage requires reinstalling the application. Separate plugin installations retain their virtual environment.
+4. Independent updates ship only permitted files and reuse the read-only CLI and dependencies. See [updates](../infra-updates/README.md) for compatibility and rollback.
 
 <a id="acceptance"></a>
 ## Upstream sync and acceptance
 
-**Count checkout changes and build changes separately.** Relative to the DSH 0.4.0-alpha.1 base, the branch used for Preview 0.2.0 already changed 19 hand-written client sources for chat navigation, message context and workspace display. Desktop distribution leaves the upstream checkout unchanged. Its 60 build overrides cover 17 images, 17 locale files, six branding and Web files, 12 desktop files, six settings and model picker files and two model adapters.
+**Count checkout and build changes separately.** The [file review](../compatibility/README.md) covers the 19 historical source files and 35 build overlays. Check the upstream base before staging and compare actual inputs before compilation.
 
-[Workbench overlays](../../../../distribution/workbench.mjs) depend on upstream implementations of first run, settings and credential resolution. Preview exposes connection state through a host global and replaces the welcome component. Check the original component diff on upgrade. A unique text match cannot detect changes in surrounding behavior. Prefer Cordis services and explicit registration points when these interfaces become available.
+The [desktop module](../../../../distribution/studio.mjs) owns updates and first run. Studio uses settings onboarding, standard provider settings and the plugin's compute account. Shared models remain an isolated experiment.
 
 | Case | Required evidence |
 | --- | --- |

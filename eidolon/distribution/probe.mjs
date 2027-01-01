@@ -1,6 +1,5 @@
 /** Exercise the signed Preview app with no inherited credentials. Each launch uses a fresh Preview profile. */
-import { fixture } from './connect/fixture.mjs'
-import { writeFileSync, mkdtempSync, readFileSync, mkdirSync, existsSync } from 'node:fs'
+import { mkdtempSync, readFileSync, mkdirSync, existsSync } from 'node:fs'
 import { join, basename } from 'node:path'
 import { createRequire } from 'node:module'
 import { strict as assert } from 'node:assert'
@@ -10,6 +9,9 @@ const product = readProduct(join(work,'source'))
 assert.equal(product.channel,'preview')
 const appPath = process.argv[3] ?? readFileSync(join(work,'app-path'),'utf8').trim()
 const binary = join(appPath,'Contents/MacOS',basename(appPath,'.app'))
+const brand = join(appPath,'Contents/Resources/dsh/node_modules/@eidolon-apps/dsh-brand')
+assert.ok(!existsSync(join(brand,'connect.js')))
+assert.doesNotMatch(readFileSync(join(brand,'client.js'),'utf8'),/studioModels|studio-connect\.json|model_invoke/)
 const require = createRequire(import.meta.url)
 const { _electron } = require(join(work,'source/node_modules/.pnpm/node_modules/playwright'))
 const scratch = mkdtempSync(join(work,'probe-'))
@@ -54,10 +56,8 @@ try {
   await page.emulateMedia({colorScheme:'light'})
   const capture = (target,name) => target.screenshot({path:join(scratch,name+'.png'),scale:'css'})
   await page.locator('[data-studio-name]').waitFor({state:'attached',timeout:45000})
-  assert.equal(await page.locator('[data-studio-mark]').count(),2)
   assert.equal(await page.locator('[data-studio-name]').first().textContent(),product.name)
-  const open = page.getByRole('button',{name:'打开训练场'})
-  await open.waitFor({state:'visible'})
+  const open = page.getByRole('button',{name:'打开训练场'}).first()
   const menu = await electron.evaluate(({Menu,app}) => ({
     name:app.getName(),
     labels:Menu.getApplicationMenu()?.items.flatMap(item => item.submenu?.items.map(child => child.label) ?? []),
@@ -68,98 +68,66 @@ try {
   assert.equal(await page.evaluate(()=>typeof window.dshDesktop.updates),'undefined')
   assert.match(await page.locator('body').innerText(), /你想让模型学会什么/)
   assert.doesNotMatch(await page.locator('body').innerText(),/DeepSeek Harness|DSH Local Build|深度求索|探索未至/)
-  await capture(page,'studio-light')
-  const welcome = electron.windows().find(w=>w.url().endsWith('/welcome.html'))
-  assert.ok(welcome, 'Expected first-run window')
-  if (welcome) {
-    await welcome.getByText(product.slogan.zh).waitFor()
-    await capture(welcome,'welcome')
-    assert.doesNotMatch(await welcome.locator('body').innerText(), /DeepSeek|API Key/i)
-    const destination=process.env.STUDIO_PROBE_ENTRY ?? 'connect-infra'
-    await welcome.locator('#'+destination).click()
-    if (!welcome.isClosed()) await welcome.waitForEvent('close',{timeout:10000})
-    assert.equal(readFileSync(join(paths.data,'studio-onboarding-v1'),'utf8'),'done')
-    if (destination === 'skip-key') assert.equal(await page.locator('[data-shortcut-modal="settings"]').isVisible(),false)
-    if (destination !== 'skip-key') {
-      const panel = page.locator('[data-shortcut-modal="settings"]')
-      await panel.waitFor({timeout:10000})
-      const section = destination === 'connect-infra' ? 'all' : 'models'
-      await page.locator('[data-studio-connect="'+section+'"]').waitFor({timeout:9000})
-      await page.getByText(/此预览版尚未配置/).first().waitFor({timeout:8000})
-      await capture(page,section==='all'?'connections':'models')
-      if(section==='all'){
-        const lab=await fixture()
-        try {
-          mkdirSync(paths.infra,{recursive:true})
-          writeFileSync(join(paths.infra,'studio-connect.json'),JSON.stringify(lab.config),{flag:'wx',mode:0o600})
-          await electron.evaluate(({BrowserWindow})=>{
-            const w=BrowserWindow.getAllWindows().find(w=>w.webContents.getURL().startsWith('dsh-app://app/'))
-            w.webContents.setWindowOpenHandler(({url})=>{
-              globalThis.studioTestLink=url
-              return {action:'deny'}
-            })
-          })
-          await panel.getByRole('button',{name:'重新检查'}).click()
-          const row=key=>panel.locator('[data-studio-resource="'+key+'"]')
-          for(const key of ['models','compute']){
-            await row(key).getByRole('button',{name:'连接',exact:true}).click({timeout:6500})
-            await panel.getByText(/请在系统浏览器/).waitFor({timeout:6000})
-            const link=await electron.evaluate(()=>globalThis.studioTestLink)
-            assert.equal(await lab.approve(link,key),200)
-            await row(key).getByText(/Studio Lab/).waitFor({timeout:7000})
-          }
-          await capture(page,'connected')
-          await row('compute').getByRole('button',{name:'断开'}).click()
-          await row('compute').getByRole('button',{name:'连接',exact:true}).waitFor()
-          assert.equal(await row('models').getByText(/Studio Lab/).count(),1)
-          await capture(page,'model-only')
-          await page.keyboard.press('Escape')
-          await panel.waitFor({state:'hidden',timeout:5000})
-          const choose=page.getByText('请选择模型',{exact:true}).first()
-          if(await choose.isVisible()) {
-            await choose.click()
-            await page.getByText('workspace-model',{exact:true}).first().click({timeout:5500})
-          }
-          const input=page.locator('[data-composer-input][contenteditable="true"]').first()
-          await input.click({timeout:5000})
-          await page.keyboard.insertText('Studio local connection check')
-          await page.keyboard.press('Enter')
-          await page.getByText('Studio loopback response',{exact:true}).first().waitFor({timeout:15000})
-          await capture(page,'conversation')
-          assert.ok(lab.counters.requests>0)
-          await page.getByRole('button',{name:'设置',exact:true}).first().click({timeout:5000})
-          await panel.getByText('模型',{exact:true}).first().click()
-          await panel.locator('[data-studio-connect="models"]').getByText(/Studio Lab/).waitFor({timeout:7000})
-          await panel.locator('[data-studio-connect="models"]').getByRole('button',{name:'断开'}).click()
-          await panel.locator('[data-studio-connect="models"]').getByRole('button',{name:'连接',exact:true}).waitFor()
-          assert.equal(lab.counters.revoked,2)
-          assert.equal(lab.counters.modelsRead,1)
-          console.log('Server observations',lab.counters)
-        } finally { lab.close() }
-        await page.locator('[data-studio-connect="models"]').waitFor({timeout:5000})
-        await capture(page,'models')
-      }
-      assert.doesNotMatch(await panel.innerText(),/deepseek-official|DeepSeek API|DEEPSEEK_API_KEY|登录 DeepSeek/)
-      await panel.getByRole('button',{name:'添加模型提供商'}).click()
-      const providers = panel.locator('select:has(option[value="deepseek"])')
-      await providers.waitFor({timeout:5000})
-      await capture(page,'catalog')
-      const visible=await panel.innerText()
-      for(const item of ['deepseek','openai','anthropic']) assert.ok(visible.includes(item),item)
-      assert.ok(visible.indexOf('anthropic') < visible.indexOf('deepseek') && visible.indexOf('deepseek') < visible.indexOf('openai'))
-      for (const [id,ref] of Object.entries({anthropic:'ANTHROPIC_AUTH_TOKEN', openai:'OPENAI_API_KEY', deepseek:'DEEPSEEK_API_KEY'})) {
-        await providers.selectOption(id)
-        assert.equal(await providers.inputValue(),id)
-        const input=panel.locator('input[type="password"]').first()
-        await input.waitFor({timeout:4000})
-        assert.ok((await input.getAttribute('placeholder'))?.includes(ref),id)
-        assert.doesNotMatch(await panel.innerText(),/deepseek-official|登录 DeepSeek/)
-      }
-      await capture(page,'deepseek')
-      await page.keyboard.press('Escape')
-      await panel.waitFor({state:'hidden',timeout:6000})
+  const welcome = page.locator('dialog[data-studio-welcome]')
+  await welcome.waitFor({timeout:18000})
+  assert.equal(electron.windows().some(w=>w.url().endsWith('/welcome.html')),false)
+  await welcome.getByText(product.slogan.zh).waitFor({timeout:5000})
+  assert.doesNotMatch(await welcome.innerText(), /DeepSeek|API Key|共享模型/i)
+  assert.deepEqual(await welcome.getByRole('button').allTextContents(),['先在本机使用','配置自己的模型','连接 Eidolon Infra'])
+  await capture(page,'welcome')
+  await capture(welcome,'welcome-card')
+  const destination = process.env.STUDIO_PROBE_ENTRY ?? 'connect-infra'
+  assert.ok(['skip-key','configure-models','connect-infra'].includes(destination))
+  await welcome.locator('#'+destination).click()
+  await welcome.waitFor({state:'detached',timeout:6000})
+  assert.equal(readFileSync(join(paths.data,'studio-onboarding-v1'),'utf8'),'done')
+  const panel = page.locator('[data-shortcut-modal="settings"]')
+  if (destination === 'skip-key') {
+    await open.waitFor({timeout:10000})
+    assert.equal(await panel.isVisible(),false)
+    assert.equal(await page.locator('[data-studio-mark]').count(),2)
+    await capture(page,'studio-light')
+    await page.reload()
+    await open.waitFor({timeout:25000})
+    assert.equal(await welcome.count(),0)
+  } else if (destination === 'connect-infra') {
+    const item = page.locator('[data-plugin-item-detail="@eidolon-apps/dsh-infra"]')
+    await item.getByText('Eidolon Infra 账号',{exact:true}).waitFor({timeout:10000})
+    await item.getByText('未连接',{exact:true}).first().waitFor({timeout:10000})
+    await item.locator('[data-eidolon-settings]').waitFor({timeout:10000})
+    const automatic = item.getByRole('switch')
+    assert.equal(await automatic.getAttribute('aria-checked'),'false')
+    assert.ok(await automatic.isDisabled())
+    assert.equal(await item.getByRole('button',{name:'登录',exact:true}).count(),1)
+    assert.doesNotMatch(await item.innerText(), /共享模型|登录 DeepSeek/)
+    await capture(page,'compute')
+    await page.reload()
+    await open.waitFor({timeout:25000})
+  } else {
+    await panel.waitFor({timeout:10000})
+    assert.doesNotMatch(await panel.innerText(), /共享模型|登录 DeepSeek/)
+    await panel.getByRole('button',{name:'添加模型提供商'}).waitFor({timeout:10000})
+    await capture(page,'models')
+    assert.doesNotMatch(await panel.innerText(),/deepseek-official|DeepSeek API|DEEPSEEK_API_KEY|登录 DeepSeek/)
+    await panel.getByRole('button',{name:'添加模型提供商'}).click()
+    const providers = panel.locator('select:has(option[value="deepseek"])')
+    await providers.waitFor({timeout:5000})
+    await capture(page,'catalog')
+    const visible=await panel.innerText()
+    for(const item of ['deepseek','openai','anthropic']) assert.ok(visible.includes(item),item)
+    for (const [id,ref] of Object.entries({anthropic:'ANTHROPIC_AUTH_TOKEN', openai:'OPENAI_API_KEY', deepseek:'DEEPSEEK_API_KEY'})) {
+      await providers.selectOption(id)
+      assert.equal(await providers.inputValue(),id)
+      const input=panel.locator('input[type="password"]').first()
+      await input.waitFor({timeout:4000})
+      assert.ok((await input.getAttribute('placeholder'))?.includes(ref),id)
+      assert.doesNotMatch(await panel.innerText(),/deepseek-official|登录 DeepSeek/)
     }
+    await capture(page,'deepseek')
+    await page.keyboard.press('Escape')
+    await panel.waitFor({state:'hidden',timeout:6000})
   }
+  assert.doesNotMatch(await page.locator('body').innerText(), /登录 DeepSeek|共享模型|请先登录/)
   if (!await page.getByText('训练场',{exact:true}).first().isVisible()) await open.click({timeout:12000})
   await page.getByText('训练场',{exact:true}).first().waitFor({timeout:12000})
   await capture(page,'playground')

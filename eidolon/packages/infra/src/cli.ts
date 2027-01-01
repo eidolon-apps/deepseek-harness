@@ -1,7 +1,7 @@
 /** The managed `eidolon` command: its location and its installation into a Python environment of its own. */
 
 import { createHash } from 'node:crypto'
-import { accessSync, constants, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { accessSync, constants, existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -23,6 +23,7 @@ const VERSION_SCRIPT = 'import sys; print(*sys.version_info[:2])'
 export class EidolonCli {
   /** Absolute path of the command; the file is there while {@link installed} returns true. */
   readonly executable: string
+  private readonly bundled: boolean
   private readonly environment: string
   private readonly python: string
   private readonly marker: string
@@ -42,7 +43,9 @@ export class EidolonCli {
     private readonly logger: Context['logger'],
     private readonly packaged: string = PACKAGE_PYTHON,
   ) {
-    this.environment = join(home, 'cli')
+    const bundled = join(packaged, 'studio')
+    this.bundled = existsSync(bundled)
+    this.environment = this.bundled ? bundled : join(home, 'cli')
     const bin = join(this.environment, WINDOWS ? 'Scripts' : 'bin')
     this.executable = join(bin, WINDOWS ? `${PROGRAM}.exe` : PROGRAM)
     this.python = join(bin, WINDOWS ? 'python.exe' : 'python')
@@ -64,12 +67,17 @@ export class EidolonCli {
   }
 
   /**
-   * Create the environment and install the command with the locked, hash-checked packages from the Python package index.
+   * Verify a read-only bundled command, or install the locked packages in the managed environment.
    * A failure other than an abort is logged, because the account operation that installs discards what it throws.
    * @param signal - aborts the installation.
    * @returns once {@link installed} returns true.
    */
   async install(signal: AbortSignal): Promise<void> {
+    signal.throwIfAborted()
+    if (this.bundled) {
+      if (!this.installed()) throw new Error('Bundled Eidolon CLI is damaged. Reinstall the application.')
+      return
+    }
     try {
       const python = await this.findPython(signal)
       await this.run([python, '-m', 'venv', '--clear', this.environment], signal)

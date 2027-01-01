@@ -19,7 +19,7 @@ REPLACED = {
 
 
 #: Ends every message about a missing or refused sign-in. The DSH plugin looks for it to check the account again.
-SIGN_IN = "Sign in on the Eidolon Infra plugin page in DSH."
+SIGN_IN = "Sign in on the Eidolon Infra plugin page."
 
 HELP = """
     The command line of Eidolon Infra.

@@ -1,7 +1,5 @@
-/** Desktop Host owns both grants. Only connection status and the one-time browser link reach the UI. */
+/** Experimental client owns both grants. Only connection status and the one-time browser link reach the UI. */
 import { createHash } from 'node:crypto'
-import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
 
 const resources = ['models', 'compute']
 const token = value => typeof value === 'string' && /^[A-Za-z0-9._~-]{10,4096}$/.test(value)
@@ -163,21 +161,4 @@ export function connections({ config, register }) {
     },
     close() { lifetime.abort(); pending = undefined; for (const key of resources) forget(key) },
   }
-}
-
-/** @param {object} ctx - desktop host context with the pi-ai registry. */
-export function installConnections(ctx) {
-  const home = process.env.EIDOLON_HOME
-  if (!home) return
-  const config = () => {
-    let text
-    try { text = readFileSync(join(home,'studio-connect.json'),'utf8') }
-    catch (error) { if (error.code === 'ENOENT') return; throw error }
-    return deployment(JSON.parse(text))
-  }
-  ctx.effect(() => {
-    const service = connections({ config, register:(key,profile) => ctx.piAiProviders.register(key,profile) })
-    Object.defineProperty(globalThis,'studioModels',{value:service,configurable:true})
-    return () => { delete globalThis.studioModels; service.close() }
-  })
 }

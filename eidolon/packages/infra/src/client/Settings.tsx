@@ -78,7 +78,19 @@ export function registerSettings(ctx: Context, packageName: string): void {
     yield ctx.slots.inject('plugins.bundle.settings', () => ctx.slots.register({
       name: 'plugins.bundle.settings', id: packageName, locale: settingsLocale, inject: () => injected,
     }, InfraSettingsSection))
+    yield ctx.slots.inject('plugins.detail.section', () => ctx.slots.register({
+      name: 'plugins.detail.section', id: packageName, locale: settingsLocale, inject: () => injected,
+    }, BuiltInSettings))
   })
+}
+
+/** @param props - built-in plugin page with the registered CLI account above it.
+ * @returns the same site and compute controls as the installable bundle.
+ */
+function BuiltInSettings(props: Props) {
+  const generation = props.useSettingsHost(value => value?.id)
+  if (props.subject.kind !== 'item' || props.subject.id !== props.packageName) return null
+  return <SettingsPageForHost {...props} generation={generation} training />
 }
 
 /** @param props - current plugin detail and scoped actions.
@@ -89,8 +101,13 @@ export function InfraSettingsSection(props: Props) {
   const generation = props.useSettingsHost(value => value?.id)
   if (subject.kind !== 'bundle' || subject.pkg.name !== packageName || !subject.pkg.enabled) return null
   if (!subject.pkg.rows.some(row => row.enabled && row.moduleName === packageName)) return null
-  if (generation === undefined) return <p role="status" className={css.hint}>{props.t('disconnected')}</p>
   const training = subject.pkg.rows.some(row => row.enabled && row.moduleName === packageName + '/train')
+  return <SettingsPageForHost {...props} generation={generation} training={training} />
+}
+
+function SettingsPageForHost(props: Props & { generation: number | undefined; training: boolean }) {
+  const { generation, training } = props
+  if (generation === undefined) return <p role="status" className={css.hint}>{props.t('disconnected')}</p>
   return <SettingsPage key={generation} useResource={props.useResource} run={props.run}
     generation={generation} training={training} t={props.t} />
 }

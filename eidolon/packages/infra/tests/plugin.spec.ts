@@ -1,4 +1,4 @@
-import { readFileSync, statSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as shellEnv from '@deepseek-ai/dsh-shell-env'
@@ -6,6 +6,7 @@ import type { ToolExecution } from '@deepseek-ai/dsh-tools'
 import { approvalReason } from '../src/gate.ts'
 import { en, zh } from '../src/locales.ts'
 import { SIGN_IN_MESSAGE } from '../src/refusal.ts'
+import { EidolonCli } from '../src/cli.ts'
 import { createHost, SERVER, type InfraHost, type InfraPage } from './harness.ts'
 
 let host: InfraHost
@@ -45,6 +46,17 @@ describe('without an Infra address', () => {
 })
 
 describe('installation', () => {
+  it('refuses to repair a damaged bundled command using a personal environment', async () => {
+    const python = join(host.home, 'python')
+    mkdirSync(join(python, 'dist'), { recursive: true })
+    mkdirSync(join(python, 'studio'))
+    writeFileSync(join(python, 'dist', 'cli.whl'), '')
+    const cli = new EidolonCli(host.home, undefined, host.subprocess, host.ctx.logger, python)
+    expect(cli.installed()).toBe(false)
+    await expect(cli.install(new AbortController().signal)).rejects.toThrow('Reinstall')
+    expect(host.subprocess.processes).toEqual([])
+  })
+
   it('starts with the plugin, writes the site, and then lists the skill', async () => {
     const before = host.ctx.skills.list()
     const page = await host.load({ serverUrl: `${SERVER}/`, caFile: '/ca.pem', tunnelDomain: 'infra.example', tunnelPort: 8443 })

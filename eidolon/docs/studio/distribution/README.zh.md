@@ -32,7 +32,7 @@
 | 官网、首次启动、窗口、关于、辅助功能名称、Finder、DMG | Eidolon Studio。窄侧栏或主屏短名用 Studio，空间再小时保留图形及按钮原有操作语义。 |
 | 官网和控制台 | 入口写“打开 Eidolon Studio”。Vibe Training 可作栏目、场景或副标题。协调相邻官网仓库中的 `src/pages/vibe-training.astro`、`docs/figures/product-family.svg`、产品卡和下载文案。保留已有路由及服务名。 |
 | 主会话、右侧研究记录 | 新建会话、训练场 / Playground、选用材料、找灵感、打开训练场。统一[中文词典](../../../packages/infra/src/client/locales.ts)中残留的 Playground，保留工作空间和工作区的原意。 |
-| 模型、账号与算力 | 桌面端在[模型和连接](connect/README.zh.md)中配置提供商和独立授权。保留真实的服务商名称与历史导入。 |
+| 模型、账号与算力 | [模型由用户自行配置](connect/README.zh.md)。Infra 仅提供算力和相关授权。 |
 | 关于、开源组件与诊断 | “基于 DeepSeek Harness 构建”。随包保留[许可证](../../../../LICENSE)和第三方声明。插件包名、版本、技术报错、CLI 和环境变量保留真实值。 |
 
 <a id="copy"></a>
@@ -63,7 +63,7 @@
 <a id="cost"></a>
 ## DSH 源码改多少
 
-**预览版在原工作树中的 DSH 源码改动为 0。** Web 插件和标题已有入口。[首包覆盖记录](implementation/README.zh.md#checks)涉及隔离副本中的 46 个上游文件，其中六个 Desktop 和 desktop-host 文件负责启动、profile、手动更新和远程配置。其余 [Mac 适配点](architecture/README.zh.md#budget)由独立打包器处理。若决定向上游贡献接口，优先选启动、profile 和随包依赖三处。
+**Preview 0.3.0 在检出目录的 DSH 源码差异为零。** [适配清单](compatibility/README.zh.md)列出 19 个文件的处理方式，以及隔离构建仍需覆盖的 35 个上游文件。合并后首先检查桌面启动、profile 和随包依赖。
 
 [复核清单](inventory/README.zh.md)查到 26 个共享词典文件的 450 行、13 个其他包词典文件的 271 行，以及一个桌面词典的 98 行。多语言、提供商和兼容性说明都计入。另计 15 个桌面构建或运行文件及 46 个插件信息文件。这些是检索候选数。验收单独记录上游常驻修改、构建时逻辑补丁、文案键和二进制资源四项。
 

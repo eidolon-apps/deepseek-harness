@@ -1,60 +1,48 @@
-# Studio desktop welcome and Infra Connect
+# Studio welcome, models and compute
 
 English | [中文](README.zh.md)
 
-[Local packaging](../implementation/README.md) · [Infra requirements](../../infra/desktop/README.md)
+[Local packaging](../implementation/README.md) · [Integration inventory](../compatibility/README.md) · [Infra coordination](../../infra/desktop/README.md)
 
 ## Summary
 
-**Preview 0.2.0 uses Infra registration and sign-in.** The desktop keeps the first-run welcome screen. Studio collects no phone numbers, passwords or verification codes. Local projects and personal model credentials require no registration.
+**Preview 0.3.0 can start locally.** Users configure their own chat providers. Sign in through the Infra plugin for remote compute. No Studio account is required. Signing in to Infra neither adds a model nor enables automatic compute.
 
 ## Table of contents
 
-- [Upgrade from an earlier preview](#upgrade)
-- [Access and charges](#access)
+- [Upgrading a preview](#upgrade)
+- [Actions and authorization](#access)
 - [Site configuration](#site)
-- [Isolated verification](#checks)
+- [Isolated checks](#checks)
 
 -----
 
 <a id="upgrade"></a>
-## Upgrade from an earlier preview
+## Upgrading a preview
 
-The [welcome screen](../../../../distribution/connect/WelcomePage.tsx.in) offers Connect Eidolon Infra, Continue locally and Configure your own model. These open Connections, the workspace and Models respectively. A previous choice or configured model skips the welcome screen. Credential recovery still surfaces the reset notice.
+The [brand plugin](../../../../brand/client.js) contributes a first-run dialog to `settings.onboarding`. Studio remembers the choice and can skip the dialog for existing credentials. A credential reset takes precedence. Projects, sessions and provider settings stay in the Preview profile.
 
-**Upgrading from 0.1.0.** Projects, keys and sessions remain in the same Preview profile. Users who previously used only a DeepSeek account must choose `deepseek` or another provider under Settings → Models → Add model provider and configure credentials. Studio never converts a prior session to an API key or binds it to Infra. The legacy API-key route supports existing keys. Check the model and payer when selecting a new route.
+If you relied on the DeepSeek account or dedicated route, open Settings → Models → Add provider, select `deepseek` or another provider and check the credential source and billing account. Studio does not convert logins to keys. The experimental shared model and `studio-connect.json` no longer take effect. Review any past grants on the experimental site and revoke them there if necessary.
 
-The [build overlay](../../../../distribution/workbench.mjs) removes the desktop provider account menu, notifications, credential prompt, pinned ordering and account inference route. The desktop composition disables both bundled DeepSeek search paths and their settings. HTTP fetch remains available. This version supplies no replacement search service.
+**Playground history.** The bundled Infra version determines which records Playground can read. Before upgrading, review the [plugin migration guide](../../../../../docs/upgrade-guide/v0.4.0-alpha.1/eidolon-playground/guide.md), check active jobs and retrieve any reports, data and models you need in the original version.
 
 <a id="access"></a>
-## Access and charges
+## Actions and authorization
 
-| Entry | Access and usage |
+| Welcome action | Result |
 | --- | --- |
-| Settings → Models | Providers bill their own keys. For shared models confirm the workspace and approve `model_invoke` in the browser. Authorized models that support tools enter the picker. |
-| Settings → Connections | Grant shared models or training separately. Training requests `contributor` in one dedicated environment, including deployment, code execution and volume writes. The grant establishes delegation only. Job dispatch through this grant is pending. |
-| Plugins → Eidolon Infra | The existing CLI path issues a separate workspace SDK credential on explicit request. Connection failures never trigger this login. Connect leaves automatic compute unchanged. |
+| Continue locally | Open the workspace and Playground. Configure a model before sending a chat request. |
+| Configure your own model | Open the native provider settings. DeepSeek, Anthropic and OpenAI share one form. The selected service receives and bills requests. |
+| Connect Eidolon Infra | Open the plugin account page. Both sign-in and automatic compute require user action. Closing the page leaves existing jobs running. |
 
-Connect starts only when you choose a resource. The browser opens the configured Studio service and Infra consent page. Studio receives the authorized account, workspace, environments and grant identifiers. When you select a shared model and send a request, Studio sends the model input, including any attached context and tool results, to the configured model gateway. Disconnect shared models to remove the route. This does not recall earlier requests.
-
-Connections last for the running Host. Disconnect both grants before switching accounts. Quitting does not revoke Infra authorization. Disconnecting does not cancel running jobs. If revocation cannot be confirmed, review or revoke access in Connected apps in the Infra console.
+The [product profile](../../../../brand/cordis.patch.yml) disables dedicated DeepSeek account, notification, inference and search plugins. Standard providers and HTTP fetching remain available. There is no separate connection panel, provider list or credential resolver.
 
 <a id="site"></a>
 ## Site configuration
 
-The app ships without a public service. An operator configures two trusted HTTPS origins in `~/.eidolon-studio-preview/eidolon-infra/studio-connect.json` and selects Check again. Include only scheme, host and optional port. The example uses reserved domains. `service` identifies the [Studio service](../../../../studio/connect/broker.mjs). `models` identifies the Infra model gateway. Both are independent of the SDK and update origins.
-
-```json
-{
-  "schema": 1,
-  "service": "https://studio.example.org",
-  "models": "https://models.example.org"
-}
-```
-
-The [desktop Host](../../../../brand/connect.js) keeps sessions in memory and validates the resource, user and model destination. The renderer receives display state and a single-use browser URL. Personal keys work without the service. Use the service prototype only in isolated tests. See the [release requirements](../../infra/desktop/README.md).
+Check the SDK site in Plugins → Eidolon Infra before following the [plugin instructions](../../../../packages/infra/README.md). The plugin manages workspace grants, automatic use, sign-out and site changes. The SDK site is independent of the plugin update URL.
 
 <a id="checks"></a>
-## Isolated verification
+## Isolated checks
 
-Run `node --test eidolon/distribution/connect.test.mjs` from the repository root. The tests use temporary RSA keys on loopback for callback binding, PKCE, denial, revocation, mismatched users, empty catalogs and wrong scopes. After packaging follow the [local checks](../implementation/README.md#checks). The probe simulates browser approval. The real client uses a fixture model and receives local streamed output. No production site, GPU request or billable job is involved.
+Use the [local checks](../implementation/README.md#checks) for all three actions. Separately run `pnpm -C eidolon run test:studio-connect` on loopback to test browser grants, PKCE, denial, revocation and account separation. The desktop excludes the [experimental session](../../../../studio/connect/session.mjs) and [prototype service](../../../../studio/connect/broker.mjs).

@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { strict as assert } from 'node:assert'
 
 const files = {
-  'dsh-brand': ['client.js','index.js','connect.js','cordis.patch.yml'],
+  'dsh-brand': ['client.js','index.js','cordis.patch.yml'],
   'dsh-infra': ['lib/index.js','lib/client.js','lib/train/index.js','lib/train/playgrounds/index.js',
     'cordis.patch.yml','python/studio/bin/eidolon','python/studio/run.py','python/studio/installed','python/requirements.lock'],
 }

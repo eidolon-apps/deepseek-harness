@@ -236,7 +236,7 @@ def test_a_refused_sign_in_points_to_the_plugin_page_instead_of_the_clients_advi
     script.write_text("from modal.exception import AuthError\nraise AuthError('Run `modal token new`')\n")
     result = run(folder, command, str(script))
     assert result.returncode == 3
-    assert result.stderr.strip().endswith("Sign in on the Eidolon Infra plugin page in DSH.")
+    assert result.stderr.strip().endswith("Sign in on the Eidolon Infra plugin page.")
     assert "modal token new" not in result.stdout + result.stderr
 
 

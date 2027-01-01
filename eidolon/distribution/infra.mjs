@@ -3,24 +3,9 @@ import { execFileSync } from 'node:child_process'
 import { readFileSync, writeFileSync, mkdirSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { createHash } from 'node:crypto'
-import { once } from './overlay.mjs'
 
 const work = process.argv[2]
 const root = join(work, 'source/eidolon/packages/infra')
-const locales = join(root,'src/client/locales.ts')
-writeFileSync(locales,once(readFileSync(locales,'utf8'), "openPlayground: '打开训练场',\n  workspace: 'Playground'", "openPlayground: '打开训练场',\n  workspace: '训练场'"))
-const source = join(root,'src/cli.ts')
-let text = readFileSync(source,'utf8')
-text = once(text, "this.environment = join(home, 'cli')", "this.environment = join(packaged, 'studio')\n    void home")
-text = once(text, 'async install(signal: AbortSignal): Promise<void> {', `async install(signal: AbortSignal): Promise<void> {
-    if (this.environment === join(this.packaged, 'studio')) {
-      signal.throwIfAborted()
-      if (!this.installed()) throw new Error('Studio CLI is damaged. Reinstall the application.')
-      return
-    }`)
-writeFileSync(source, text)
-const main = join(root,'python/eidolon_cli/main.py')
-writeFileSync(main,once(readFileSync(main,'utf8'), 'plugin page in DSH.', 'plugin page in Eidolon Studio.'))
 execFileSync('pnpm',['run','build'],{cwd:root,stdio:'inherit'})
 const python = join(work,'runtime/primary-runtime/dependencies/python/bin/python3')
 const folder = join(root,'python')

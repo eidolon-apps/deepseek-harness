@@ -4,7 +4,7 @@ import type { ToolExecutionResult } from '@deepseek-ai/dsh-tools'
 import { PROGRAM } from './cli.ts'
 
 /** What the command prints last when the sign-in is missing or refused: `SIGN_IN` in `python/eidolon_cli/main.py`. */
-export const SIGN_IN_MESSAGE = 'Sign in on the Eidolon Infra plugin page in DSH.'
+export const SIGN_IN_MESSAGE = 'Sign in on the Eidolon Infra plugin page.'
 
 /**
  * Tell whether a finished tool call is an `eidolon` command that asked for a sign-in.

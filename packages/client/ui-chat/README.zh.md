@@ -162,10 +162,6 @@ Chat 节点 slot 为推理与工具注入绑定重置来源的 `useDisclosure` �
 <a id="scroll-ownership"></a>
 ## 滚动归属
 
-使用 [`ctx.chatNavigation.reveal(sessionId, address, signal?)`](src/client/contract/navigation.ts) 可在已挂载的主对话中聚焦具体事件。调用时传入轮次起点序号、事件序号和节点 ID。渲染器可以指定节点类型缩小匹配范围，或用 `data-chat-focus-key` 标出可聚焦的控件，再通过 `part` 指定该控件。轮次起点加载后，用户文本规则可通过 `chatMessage` 读取持久化消息 ID 和两个序号。
-
-Chat 按需加载更早的历史并展开折叠分组。确认焦点后返回 `landed`，找不到目标行或控件时返回 `missing`，视图未挂载时返回 `unavailable`。新的导航、阅读手势、卸载或中止会让请求返回 `cancelled`。精确定位不会跳到其他轮次。
-
 Chat 等待初始历史就绪后，才允许自动内容、滚动或尺寸更新初始化阅读状态。进行中的 Session 先恢复初始显隐和位置，再允许折叠动画。
 
 Chat 会在历史前插与 renderer 重新挂载时恢复语义锚点，并且只在跟随底部时禁用自己滚动区域的浏览器自动锚定。位于 Conversation 滚动区域内时，Chat 通过根元素上的[滚动区域标记](../ui-conversation/README.zh.md#scrollport-marks)请求这一点，并请求关闭该滚动区域的纵向过度滚动。没有读者移动的贴底滚动事件，以及到达底部（容许小于 1px 的取整误差）的读者输入，会立即更新跟随归属，避免后续布局变化使其底部位置失效。其他读者移动即使位于跟随阈值内，也保持待处理直到采样周期或 `scrollend`，防止布局增长抵消小幅滚动操作。采用完成时收起时，提交正文输入或 steering 会立即恢复跟随底部，并清除先前待处理的读者滚动采样。采用下次消息时收起时，没有折叠批次承载的正文输入用一次原生动画落到底部；steering 在两种时机下都立即落到底部，因为运行中的 Turn 仍在其回显上方持续输出。读者跟随底部时，`ResizeObserver` 追随新的底部，并且无需读取行几何就选中最后一个已加载轮次；读者离开底部后，高度变化会保持顶部位置，再由阅读线几何选择活跃轮次。轮次导航预览位于 Markdown 代码块粘性头栏上方，而导航外框始终处于 composer 上方的 transcript 区域内。

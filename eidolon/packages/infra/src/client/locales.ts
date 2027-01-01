@@ -566,7 +566,7 @@ export const zh = {
   homeExamples: '问题示例',
   reuseDescription: '选择同一工作区其他对话中的数据集、模型或评测结果',
   openPlayground: '打开训练场',
-  workspace: 'Playground',
+  workspace: '训练场',
   openPlan: '查看所选方案',
   define: '定义任务',
   prepare: '准备数据',

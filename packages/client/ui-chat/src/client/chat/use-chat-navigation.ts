@@ -3,8 +3,6 @@ import { useLayoutEffect, useState } from 'react'
 import type { SessionSnapshot } from '@deepseek-ai/dsh-api-session-controller/client'
 import type { SessionSeq } from '@deepseek-ai/dsh-session/types'
 import type { ChatNode } from '../contract/chat-nodes.ts'
-import type { ChatEventAddress, ChatEventOutcome } from '../contract/navigation.ts'
-import type { ChatNodeStore } from '../contract/snapshot.ts'
 import type { ChatViewSlotProps } from '../contract/slots.ts'
 import type { TurnRailItem } from './turn-rail-items.ts'
 import type { ChatReading, ReadingSample } from './use-chat-reading.ts'
@@ -19,18 +17,13 @@ export interface ChatNavigationInput extends Pick<ChatViewSlotProps, 'loadOlder'
   readonly isOpen: boolean
 }
 
-type TurnJump = {
+interface TurnJump {
+  readonly turn: number
   readonly seq: SessionSeq
   phase: 'loading' | 'settled'
   landing: 'pending' | 'landed' | 'interrupted'
-  repageHead: ChatNavigationInput['firstSeq'] | undefined
-} & ({ readonly turn: number; readonly exact?: never } | {
-  readonly exact: {
-    readonly nodes: ChatNodeStore
-    readonly address: ChatEventAddress
-    finish(outcome: ChatEventOutcome): void
-  }
-})
+  repageHead: ChatNavigationInput['firstSeq']
+}
 
 type HistoryIntent = 'none' | 'auto' | 'manual'
 
@@ -56,7 +49,6 @@ export class ChatNavigation {
    */
   setInput(input: ChatNavigationInput): void {
     this.input = input
-    if (!input.isOpen) this.cancelReveal()
     this.historyRequested = false
     if (!input.isOpen || input.historyLoadStatus === 'error' || !input.hasMore) this.setHistoryIntent('none')
   }
@@ -86,48 +78,11 @@ export class ChatNavigation {
     this.onBusyTurn(null)
   }
 
-  private clearTask(outcome: ChatEventOutcome = 'cancelled'): void {
+  private clearTask(): void {
     this.cancelFrame()
-    this.jump?.exact?.finish(outcome)
     this.jump = null
     this.viewport.stopPreserving()
     this.viewport.cancelHistoryPrepend()
-  }
-
-  /** Cancel exact navigation on explicit reader input, leaving ordinary turn jumps unchanged. */
-  cancelReveal(): void {
-    if (this.jump?.exact) this.cancel()
-  }
-
-  /**
-   * Replace any pending jump and load history through the requested event's turn.
-   * @param nodes - this view's live Node store.
-   * @param address - required event and optional control.
-   * @param signal - caller lifetime, or absent for a view-owned request.
-   * @returns the confirmed landing or why it could not be reached.
-   */
-  async reveal(nodes: ChatNodeStore, address: ChatEventAddress, signal?: AbortSignal): Promise<ChatEventOutcome> {
-    if (signal?.aborted) return 'cancelled'
-    if (!this.input.isOpen) return 'unavailable'
-    this.cancel()
-    const { promise, resolve } = Promise.withResolvers<ChatEventOutcome>()
-    const abort = (): void => { if (this.jump === jump) this.cancel() }
-    const jump: TurnJump = {
-      seq: address.turnSeq, phase: 'settled', landing: 'pending', repageHead: undefined,
-      exact: {
-        nodes, address,
-        finish: (outcome) => {
-          signal?.removeEventListener('abort', abort)
-          resolve(outcome)
-        },
-      },
-    }
-    this.jump = jump
-    signal?.addEventListener('abort', abort, { once: true })
-    this.viewport.beginPreserving()
-    this.reading.pauseFollowing()
-    this.reconcile()
-    return promise
   }
 
   /**
@@ -283,40 +238,22 @@ export class ChatNavigation {
       return
     }
     if (this.input.loadingOlder) return
-    if (jump.exact) {
-      const exact = jump.exact
-      // The committed Chat window and disclosure handlers must both be current before measuring.
-      queueMicrotask(() => {
-        if (this.jump !== jump || jump.phase !== 'settled' || this.reading.pending) return
-        const landing = this.viewport.revealEvent(exact.nodes, exact.address)
-        if (this.jump !== jump) return
-        if (landing === null && this.pageForJump(jump)) return
-        this.clearTask(landing === null ? 'missing' : 'landed')
-        if (landing !== null) this.reading.acceptNavigation(landing)
-      })
-      return
-    }
     if (this.landJump(true)) return
-    if (this.pageForJump(jump)) return
-    const fallback = this.viewport.scrollToTurnAtOrAfter(jump.turn)
-    this.cancel()
-    if (fallback !== null) this.reading.acceptNavigation(fallback)
-  }
-
-  private pageForJump(jump: TurnJump): boolean {
     const uncovered = this.input.firstSeq === null || this.input.firstSeq > jump.seq
     if (uncovered && this.input.hasMore && jump.repageHead !== this.input.firstSeq) {
       jump.repageHead = this.input.firstSeq
       this.viewport.beginPreserving()
       this.request(jump)
-      return true
+      return
     }
-    return false
+    const fallback = this.viewport.scrollToTurnAtOrAfter(jump.turn)
+    this.cancel()
+    if (fallback !== null) this.reading.acceptNavigation(fallback)
   }
 
   private landJump(settle: boolean): boolean {
     const jump = this.jump
-    if (jump === null || jump.exact) return false
+    if (jump === null) return false
     if (jump.landing === 'interrupted') {
       if (settle) { this.cancel(); return true }
       return false

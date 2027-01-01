@@ -1,0 +1,47 @@
+# Studio 和上游 DSH 的差异
+
+[English](README.md) | 中文
+
+[品牌与发行](../README.zh.md) · [本机打包](../implementation/README.zh.md) · [首次使用](../connect/README.zh.md)
+
+## 概要
+
+**Preview 0.3.0 使用上游 DSH 0.4.0-alpha.1 的源码。** [构建检查](../../../../distribution/compatibility.mjs)把 `apps`、`packages`、`scripts`、`vendor`、`native` 和 `python` 的受跟踪文件与[固定基线](../../../../distribution/upstream.json)比较。构建副本仍需 35 个上游文件的适配。
+
+## 目录
+
+- [原来的 19 个文件](#files)
+- [桌面端的三个选择](#desktop)
+- [合并上游](#sync)
+
+-----
+
+<a id="files"></a>
+## 原来的 19 个文件
+
+下表的路径相对于 `packages/client/ui-chat/src/client` 或 `packages/client/ui-conversation/src/client`。两个包都恢复上游代码，相应的测试、说明、生成器和插槽目录一起恢复。
+
+| 包 | 文件 | 处理方式 |
+| --- | --- | --- |
+| ui-chat | `apply.ts`、`index.ts`、`contract/navigation.ts`、`contract/slots.ts` | 移除分支新增的 `chatNavigation` 服务及导出。插件用对话节点连接训练记录。 |
+| ui-chat | `chat/ChatView.tsx`、`chat/MessageItem.tsx`、`chat/searchable-hidden.ts` | 移除定位标记和消息上下文。插件通过[用户文本注册](../../../../packages/infra/src/client/index.ts)识别引用。 |
+| ui-chat | `chat/use-chat-navigation.ts`、`chat/use-chat-scroll.ts`、`chat/use-chat-viewport.ts` | 滚动、分页和虚拟列表继续由 DSH 管理。插件从对话结果打开相应的训练记录。 |
+| ui-conversation | `conversation/assembly.ts`、`conversation/message-context.ts`、`index.ts`、`input/hub.ts` | 去掉分支专用的消息上下文传递，复用公开事件和用户文本注册。 |
+| ui-conversation | `contract/input.ts`、`input/facade.ts` | 移除 `hasQuotes`。插件只能依赖[公开输入状态](../../../../../packages/client/ui-conversation/src/client/contract/input.ts)，不能从草稿文本推断是否已有引用。 |
+| ui-conversation | `skeleton/ConversationContent.tsx`、`skeleton/EmptyHero.tsx`、`skeleton/HeroShell.module.css` | 保留工作区选择，移除隐藏样式和首页包裹组件。通过 `conversation.hero.options` 添加训练场入口。 |
+
+**能力差异。** 对话可打开训练记录。当前没有从训练记录精确滚回虚拟列表中任意历史事件的公开能力。若需要恢复反向跳转，应先在上游定义分页、取消与定位结果，不依赖页面元素或滚动距离。依赖旧分支接口的插件须与 Studio 一起升级。
+
+<a id="desktop"></a>
+## 桌面端的三个选择
+
+1. [首次使用](../../../../brand/client.js)注册 `settings.onboarding`。桌面只负责首次启动决策、重置提示和持久记录。欢迎页与工作台共用一个窗口。
+2. [模型配置](../../../../brand/cordis.patch.yml)使用原有模型设置和通用提供商，关闭专用账号与路由。共享模型实验不进入应用。
+3. 内置插件通过 `plugins.item`、`connector.account` 和 `plugins.detail.section` 复用[算力设置](../../../../packages/infra/src/client/Settings.tsx)。原有独立安装方式仍使用 `plugins.bundle.settings`。两者共享权限、状态和登录。
+
+<a id="sync"></a>
+## 合并上游
+
+按路径去重，源码覆盖从 60 降到 35，其中 8 个图标、3 个 Web 或 profile 文件、15 个词典、4 个展示组件、5 个 Desktop 或 Host 运行文件。运行目录的依赖清单和电脑操作开关另计。`packages/llm` 覆盖为零。随包 CLI 由插件直接识别，构建时不改插件源码。
+
+合并后运行 `pnpm -C eidolon run check:studio-upstream`。检查新版本、基线和输入差异，再逐项更新清单。脚本不自动接受新摘要。编译前再次核对实际写入的路径与首次输入摘要。保留 `compatibility.json` 和 `overlay.json`，按[验证清单](../implementation/README.zh.md#checks)复测。

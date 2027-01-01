@@ -5,7 +5,7 @@ import { strict as assert } from 'node:assert'
 import { createHash } from 'node:crypto'
 import { pathToFileURL } from 'node:url'
 import { readProduct } from './product.mjs'
-import { workbench } from './workbench.mjs'
+import { verifyOverlay } from './compatibility.mjs'
 
 /** Replace one upstream fragment, refusing changes in its multiplicity.
  * @param {string} body Source text.
@@ -49,7 +49,7 @@ export async function overlay(work) {
   const tile = read('eidolon/docs/studio/distribution/assets/studio-tile.svg')
   const paths = [...mark.matchAll(/<path d="([^"]+)"/g)].map(m => m[1])
   assert.equal(paths.length, 3)
-  edit('eidolon/brand/client.js', ["['__STUDIO_PATHS__']", JSON.stringify(paths)], ["'__STUDIO_NAME__'", JSON.stringify(p.name)])
+  edit('eidolon/brand/client.js', ["['__STUDIO_PATHS__']", JSON.stringify(paths)], ["'__STUDIO_NAME__'", JSON.stringify(p.name)], ["'__STUDIO_SLOGANS__'", JSON.stringify(p.slogan)])
   const sharp = (await import(pathToFileURL(join(root, 'node_modules/.pnpm/node_modules/sharp/dist/index.cjs')))).default
   const raster = (svg, size) => sharp(Buffer.from(svg), {density: 288}).resize(size, size).png().toBuffer()
   const web = 'apps/web/public/'
@@ -63,32 +63,21 @@ export async function overlay(work) {
   edit(web + 'manifest.webmanifest', ['"DeepSeek Harness"', JSON.stringify(p.name)], ['"DSH"', JSON.stringify(p.shortName)])
   write('apps/desktop/resources/icon-macos.png', await raster(tile, 1024))
   write('apps/desktop/resources/icon-macos.svg', tile)
-  write('apps/desktop/renderer/assets/welcome-brand.svg', mark)
-  const art = account + 'assets/'
-  for (const theme of ['', '-dark']) for (const lang of ['', '-zh']) for (const step of ['welcome','recharge']) {
-    const path = art + 'onboarding-' + step + lang + theme + '.webp'
-    const { width, height } = await sharp(join(root, path)).metadata()
-    const bg = theme ? '#211d34' : '#f1edff'
-    const fg = theme ? '#b6a8ff' : '#6746df'
-    const graphic = step === 'welcome' ? paths.map(d => '<path d="' + d + '"/>').join('') :
-      '<path fill="none" stroke="' + fg + '" stroke-width="3" d="M9 17h46v31H9zM9 26h46M16 39h13"/><circle cx="45" cy="39" r="4"/>'
-    const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="' + width + '" height="' + height + '" viewBox="0 0 128 96"><rect x="-128" width="384" height="96" rx="8" fill="' + bg + '"/><g transform="translate(32 16)" fill="' + fg + '">' + graphic + '</g></svg>'
-    write(path, await sharp(Buffer.from(svg)).webp({lossless:true}).toBuffer())
-  }
   // Use typed host dictionaries. Changes to the old wording and placeholders require a review.
   edit(hero, ['探索未至之境','你想让模型学会什么？'], ['Into the Unknown','What should your model learn?'],
     ['描述你想要构建的内容, / 调用指令, @ 文件或对话','比如，帮我看看模型为什么总漏掉退款申请。'],
     ['Describe what you want to build, / commands, @ files or sessions','For example, why does my model miss refund requests?'])
-  edit(account + 'locales.ts', ['开始深度求索吧','今天想验证什么？'], ['Time for a deep dive','What would you like to test today?'],
-    ['登录 DeepSeek Harness 账号获取专属 API Key','登录 DeepSeek 账号获取专属 API Key'],
-    ['Sign in to DeepSeek Harness to get your dedicated API Key','Sign in to DeepSeek to get your dedicated API Key'])
   edit(pkg + 'ui-chat/src/client/locale.ts', ["'深度求索中'","'正在处理'"], ["'Deep diving'","'Working'"],
     ['深度求索中，用时 {duration} ···','正在处理 · {duration}'], ['Deep diving for {duration} ···','Working · {duration}'])
-  edit(shell + 'locale.ts', ['Build potential. Explore intelligence.',p.slogan.en], ['组装无限可能，共探智能上限',p.slogan.zh],
-    ["welcomeSignIn: '登录'", "welcomeSignIn: '登录 DeepSeek'"], ["welcomeSignIn: 'Sign in'", "welcomeSignIn: 'Sign in to DeepSeek'"])
+  edit(pkg + 'ui-settings-models/src/client/locales.ts',
+    ["addCatalog: 'Third-party model provider'", "addCatalog: 'Provider catalog'"],
+    ["addCatalog: '第三方模型提供商'", "addCatalog: '提供商目录'"],
+    ['Enter your API keys to use models from the following providers.', 'Choose a provider or configure a custom API.'],
+    ['填入各提供商的 API 密钥即可使用其模型。', '从目录中选择提供商，或配置自定义模型 API。'])
   const ts = (await import(pathToFileURL(join(root,'node_modules/typescript/lib/typescript.js')))).default
   const counts = {}
   function localize(path) {
+    if (path.startsWith(account)) return
     const source = read(path)
     const tree = ts.createSourceFile(path, source, ts.ScriptTarget.Latest, true)
     const edits = []
@@ -100,9 +89,6 @@ export async function overlay(work) {
         let title = original
         if (key === 'brand.localBuild') title = p.name
         else if (key === 'welcomeBody' && title.includes('DeepSeek Harness')) title = title.includes('目前') ? p.slogan.zh : p.slogan.en
-        else if (key === 'onboardingIntroduction' && title.startsWith('DeepSeek Harness 会')) title = '说出你想改进的地方，从一份评测方案开始。工具可以读取和修改本地工作区文件。'
-        else if (key === 'onboardingIntroduction' && title.startsWith('DeepSeek Harness works')) title = 'Describe what you want to improve. Start with an evaluation plan. Tools can read and edit local workspace files.'
-        else if (/^settingsSignedOut/.test(key)) title = title.replaceAll('DeepSeek Harness', 'DeepSeek')
         else title = title.replaceAll('DeepSeek Harness', p.name)
         if (title !== original) {
           const fields = text => [...text.matchAll(/\{[\w.]+\}/g)].map(m => m[0]).sort()
@@ -118,7 +104,7 @@ export async function overlay(work) {
   }
   for (const path of globSync('packages/client/*/src/**/*.ts', {cwd:root}).filter(f => /locales?\b/.test(f))) localize(path)
   localize(shell + 'locale.ts')
-  assert.ok(counts[shell + 'locale.ts'] >= 8 && counts[account + 'locales/onboarding.ts'] >= 2)
+  assert.ok(counts[shell + 'locale.ts'] >= 8)
   const tail = pkg + 'ui-chat/src/client/chat/RunningWhaleTail.tsx'
   assert.ok(read(tail).includes('export function RunningWhaleTail()'))
   write(tail, '/** Stationary Studio activity mark. */\nexport function RunningWhaleTail() {\n  return <svg aria-hidden="true" width="16" height="16" viewBox="0 0 64 64" fill="currentColor"><path d="' + paths.join(' ') + '"/></svg>\n}\n')
@@ -127,7 +113,8 @@ export async function overlay(work) {
   assert.ok(oldPath)
   edit(logo,['width: 23.16, height: 17.04','width: 64, height: 64'], [oldPath[1], paths.join(' ')])
   desktop(edit, p)
-  workbench(edit, read)
+  const compatibility = verifyOverlay(changed)
+  writeFileSync(join(work,'compatibility.json'), JSON.stringify(compatibility,null,2) + '\n')
   writeFileSync(join(work, 'overlay.json'), JSON.stringify({ product:p, changed, counts }, null, 2) + '\n')
 }
 
@@ -138,18 +125,29 @@ export async function overlay(work) {
 export function desktop(edit, product) {
   const shell = 'apps/desktop/src/'
   edit('apps/desktop-host/cordis.patch.yml', ['disabled: false','disabled: true'])
-  edit(shell + 'preload-app.ts', ['? createProductApi() :', '? { ...createProductApi(), updates: undefined } :'])
+  edit(shell + 'preload-app.ts',
+    ['? createProductApi() :', '? { ...createProductApi(), updates: undefined } :'],
+    ["  contextBridge.exposeInMainWorld('dshOnboarding', {", `  contextBridge.exposeInMainWorld('studioWelcome', {
+    read: () => ipcRenderer.invoke('studio:welcome'),
+    finish: () => ipcRenderer.invoke('studio:continue'),
+  })
+  contextBridge.exposeInMainWorld('dshOnboarding', {`])
   edit(shell + 'login-shell-environment.ts', ["['DSH_', 'ELECTRON_']", "['DSH_', 'ELECTRON_', 'EIDOLON_HOME']"])
   edit(shell + 'main.ts',
     ['const activeProject = paths.profile', `const activeProject = paths.profile
-  const studio = (globalThis as typeof globalThis & { studioInfra: {
-    readonly runtime: string
-    readonly trial: boolean
-    begin(): void
-    ready(): void
-    rollback(): void
-    wait<T>(start: Promise<T>): Promise<T>
-  } }).studioInfra`],
+  const { updates: studio, registerWelcome } = await import(new URL('../studio.mjs', import.meta.url).href)`],
+    ['  ipcMain.handle(DESKTOP_IPC.onboardingApiKey,', `  registerWelcome(ipcMain, assertProductSender,
+    () => pendingWelcomeNotice === 'credentials-reset', () => { pendingWelcomeNotice = undefined })
+  ipcMain.handle(DESKTOP_IPC.onboardingApiKey,`],
+    [`    if (!enteredWorkspace && needsWelcome({ loggedIn: state.loggedIn, hasApiKey: state.hasApiKey })) {
+      // A later login must retain its own activation policy instead of replaying startup focus.
+      raiseAfterUpdate = false
+      await showWelcome()
+    } else {
+      await enterWorkspace()
+    }`, '    await enterWorkspace()'],
+    ['if (needsWelcome(value) && !quitting)', 'if (!enteredWorkspace && needsWelcome(value) && !quitting)'],
+    ['if (!needsWelcome(value) || quitting) return', 'if (enteredWorkspace || !needsWelcome(value) || quitting) return'],
     ['environment: { ...hostEnvironment, DSH_CLIENT_VERSION: desktopClientVersion() }',
       'environment: { ...hostEnvironment, DSH_CLIENT_VERSION: desktopClientVersion(), DSH_DESKTOP_STUDIO_INFRA: studio.runtime }'],
     ['const ready = await host.start()', 'const ready = await studio.wait(host.start())'],
@@ -197,7 +195,7 @@ export function desktop(edit, product) {
   }
   const canPublish`],
     ["reportSkippedBundles('dsh', profile)", `reportSkippedBundles('dsh', profile)
-  const locked = new Set(['eidolon-brand','ui-brand-official','ui-settings-account','ui-account-notifications','llm-deepseek-account','web-search-deepseek','web-deepseek-api','ui-settings-web-search','remote-config','product-analytics','desktop-product-telemetry','eidolon-train','eidolon-playgrounds','eidolon-playground-storage'])
+  const locked = new Set(['eidolon-brand','ui-brand-official','ui-settings-account','ui-account-notifications','llm-deepseek-account','llm-deepseek','web-search-deepseek','web-deepseek-api','ui-settings-web-search','remote-config','product-analytics','desktop-product-telemetry','eidolon-train','eidolon-playgrounds','eidolon-playground-storage'])
   const installed = new Set(['@deepseek-ai/dsh-base','@deepseek-ai/dsh-web-app','@deepseek-ai/dsh-desktop-host','@eidolon-apps/dsh-infra','@eidolon-apps/dsh-brand'])
   const extras = profile.layers.filter(layer => !installed.has(layer.packageName)).flatMap(layer => layer.patches)
   for (const patch of [...extras, ...profile.patches]) {

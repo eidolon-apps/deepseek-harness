@@ -3,7 +3,7 @@ import { createServer } from 'node:http'
 import { createHash, generateKeyPairSync, randomBytes, verify } from 'node:crypto'
 import { once } from 'node:events'
 import assert from 'node:assert/strict'
-import { broker } from '../../studio/connect/broker.mjs'
+import { broker } from './broker.mjs'
 
 /** @returns {Promise<object>} isolated Infra and Studio service with browser approval helper. */
 export async function fixture() {

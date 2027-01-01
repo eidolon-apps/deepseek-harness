@@ -2,24 +2,24 @@
 # section, a hash of its English and Chinese blocks outside code blocks and generated regions.
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write eidolon/docs/studio/distribution/connect/README.md
-/studio-desktop-welcome-and-infra-connect:
-  en: b049937e696bf8d1
-  zh: 20613e5a25e2c105
-/studio-desktop-welcome-and-infra-connect/summary:
-  en: 075503e63e833f8d
-  zh: a11a0fb70e1b76bd
-/studio-desktop-welcome-and-infra-connect/table-of-contents:
-  en: 754c1939d09a6c05
-  zh: 39dd43c730cfcc38
-/studio-desktop-welcome-and-infra-connect/upgrade-from-an-earlier-preview:
-  en: 2a23c815daf32c1f
-  zh: da4bbfcab30bed7e
-/studio-desktop-welcome-and-infra-connect/access-and-charges:
-  en: bb122493d3190bae
-  zh: a1023aa27315661b
-/studio-desktop-welcome-and-infra-connect/site-configuration:
-  en: b3d1cea740717b19
-  zh: ab2ebe961ac28735
-/studio-desktop-welcome-and-infra-connect/isolated-verification:
-  en: 4760933e8553427c
-  zh: 3449248355fdeafe
+/studio-welcome-models-and-compute:
+  en: fd11481c0c531fe2
+  zh: fbec678b47549636
+/studio-welcome-models-and-compute/summary:
+  en: b1d59e7f093e33ba
+  zh: ab2313c87128c0da
+/studio-welcome-models-and-compute/table-of-contents:
+  en: aa8fee69d93a88e5
+  zh: 167d9c5cf6930f26
+/studio-welcome-models-and-compute/upgrading-a-preview:
+  en: fe29ccf755b0d494
+  zh: 85cb7dacf53fbb47
+/studio-welcome-models-and-compute/actions-and-authorization:
+  en: 7e735b945af52c16
+  zh: 1a77a848abb3f1db
+/studio-welcome-models-and-compute/site-configuration:
+  en: c3319e460c07148a
+  zh: 14cb85ba12c3d01d
+/studio-welcome-models-and-compute/isolated-checks:
+  en: 073f70d1ef867eeb
+  zh: be7630df00f0baec

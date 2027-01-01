@@ -193,7 +193,7 @@ it('clears an active settings subscription on access withdrawal even if the page
     }
   }
   new Access(ctx, 'remoteAccess')
-  const withdraw = vi.fn()
+  const active = new Set<string>()
   ctx.provide('remote', { eidolonSettings: { watch } })
   ctx.provide('connection', { generation: { getSnapshot: () => ({ id: 1 }) } })
   ctx.provide('locale', { register: () => vi.fn() })
@@ -201,8 +201,8 @@ it('clears an active settings subscription on access withdrawal even if the page
     provideRoot: vi.fn(),
     inject: (_slot: string, mount: () => () => void) => mount(),
     register: ({ name: slot }: { name: string }) => {
-      expect(slot).toBe('plugins.bundle.settings')
-      return withdraw
+      active.add(slot)
+      return () => { active.delete(slot) }
     },
   })
   try {
@@ -214,11 +214,12 @@ it('clears an active settings subscription on access withdrawal even if the page
     expect(watch).not.toHaveBeenCalled()
     const revoke = grant!()
     await vi.waitFor(() => expect(source.getSnapshot().value).toEqual(connected))
+    expect([...active].sort()).toEqual(['plugins.bundle.settings', 'plugins.detail.section'])
     expect(watch).toHaveBeenCalledOnce()
     revoke()
     await vi.waitFor(() => expect(source.getSnapshot()).toMatchObject({ status: 'none', value: undefined }))
     expect(watch.mock.calls[0]?.[0].aborted).toBe(true)
-    expect(withdraw).toHaveBeenCalledOnce()
+    expect(active.size).toBe(0)
     release()
   } finally {
     await ctx.fiber.dispose()
