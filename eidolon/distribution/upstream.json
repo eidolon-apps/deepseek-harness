@@ -18,6 +18,8 @@
     "apps/web/public/icon-512.png": "8249e7d2dc370d9a7cfb3cd10da4c90aa33b62f8b60045d54c8e7a44e1c3e375",
     "apps/web/public/icon-maskable-512.png": "0b80994078a417bf33370e6c4e5b6174313bbece29ce7f3e8c6dc538d6ec46eb",
     "apps/web/public/manifest.webmanifest": "0684508930a5e3b36e43afc1dc89252a95893a3d66cdfaccb453cc675012715b",
+    "packages/boot/plugin-manager/src/index.ts": "13539519e268d139c4be715992e4fea29c4c023fc213486e6d465abff3d69ea8",
+    "packages/boot/plugin-manager/src/tools.ts": "7fcff00e798d0c72417a429d7a8bd3f37554a747a9ba95208571c56491ef8178",
     "packages/client/locale/src/locales/de.ts": "be0c48b4330d726b1ba3670bfc93ee41ae44e1248c879e534ad6ea19856838f1",
     "packages/client/locale/src/locales/en.ts": "8a8c556971f2cf336cd1efe36c3fae13971bc0e328fb52b04d6c3ae255dde2e8",
     "packages/client/locale/src/locales/es.ts": "9b400ccb326f53e954fe957064db91b8e9b171418277cc89a83f833fce84c3ed",

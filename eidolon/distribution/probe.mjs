@@ -122,6 +122,25 @@ try {
     assert.equal(await item.getByRole('button',{name:'登录',exact:true}).count(),1)
     assert.doesNotMatch(await item.innerText(), /共享模型|登录 DeepSeek/)
     await capture(page,'compute')
+    // The page and the Agent's tool both change plugins through this service, so a refusal here covers both.
+    const manage = (name,args) => page.evaluate(async ([method,args]) => {
+      const response = await fetch('dsh-app://app/api/' + method, {method:'POST', headers:{'content-type':'application/json'},
+        body:JSON.stringify({type:'client-request', rpcId:crypto.randomUUID(), method, payload:{args}})})
+      const {result} = await response.json()
+      if (!result.ok) throw new Error(method + ': ' + result.error.message)
+      return result.value
+    }, ['pluginManager/' + name,args])
+    const entries = await manage('listPlugins',{})
+    assert.ok(entries.some(entry => entry.readOnlyReason === undefined),'Every plugin is locked')
+    const refused = {changed:false, application:'failed', error:{code:'management-required'}}
+    for (const [id,enabled] of Object.entries({'eidolon-train':false, 'eidolon-playgrounds':false, 'llm-deepseek':true, 'session-log-deepseek':true, 'remote-config':true})) {
+      const entry = entries.find(entry => entry.entryId === 'include:' + id)
+      assert.equal(entry?.readOnlyReason,'management-required',id)
+      assert.partialDeepStrictEqual(await manage('setPluginEnabled',{id:entry.entryId, enabled}),refused,id)
+    }
+    for (const name of ['@eidolon-apps/dsh-infra','@eidolon-apps/dsh-brand']) {
+      assert.partialDeepStrictEqual(await manage('setBundleEnabled',{name, enabled:false}),refused,name)
+    }
     await page.reload()
     await open.waitFor({timeout:25000})
   } else {

@@ -1,6 +1,6 @@
 /** Rehearse the current source overlays and the installed component checks without running Electron. */
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, mkdtempDisposableSync, readFileSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, mkdtempDisposableSync, readFileSync, realpathSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { test } from 'node:test'
@@ -8,6 +8,7 @@ import { pathToFileURL } from 'node:url'
 import { runInNewContext } from 'node:vm'
 import { Context } from '@deepseek-ai/cordis'
 import { createLiveSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { boot, initProfile, loadProfileDirectory, readProfileManifest, readProfilePatches } from '@deepseek-ai/dsh-app-boot'
 import DeepSeekLlmApiExtensionRegistry from '@deepseek-ai/dsh-deepseek-llm-api-extensions'
 import * as SessionLogDeepSeek from '@deepseek-ai/dsh-session-log-deepseek'
 import SessionStore from '@deepseek-ai/dsh-session-store'
@@ -16,7 +17,7 @@ import { SlotCore } from '../../packages/client/ui-slots/src/client/index.ts'
 import { applyPatches } from '../../vendor/include/src/patch.ts'
 import { desktop, once, overlay } from './overlay.mjs'
 import { compareInputs, verifyOverlay } from './compatibility.mjs'
-import { product, readProduct } from './product.mjs'
+import { fixedEntries, product, readProduct } from './product.mjs'
 import { receipt, verifyReceipt } from './receipt.mjs'
 
 const root = join(import.meta.dirname, '../..')
@@ -74,7 +75,7 @@ function shellEdits() {
     let text = read(path)
     for (const [before, after] of changes) text = once(text, before, after)
     result.set(path, { text, changes })
-  }, preview)
+  }, preview, fixedEntries(root))
   return result
 }
 
@@ -179,11 +180,11 @@ test('a saved upload preference cannot attach a Studio session log or parent ID 
   }
 })
 
-test('the generated host rejects omitted, shadowed, duplicated or overridden product layers', async () => {
-  using work = mkdtempDisposableSync(join(tmpdir(), 'studio-layers-'))
+/** Load the start-up check that packaging adds to the Desktop host. */
+async function startupCheck(dir) {
   const host = shellEdits().get('apps/desktop-host/src/index.ts')
   const [anchor, replacement] = host.changes.find(([before]) => before.startsWith('reportSkippedBundles'))
-  const file = join(work.path, 'guard.mts')
+  const file = join(dir, 'guard.mts')
   writeFileSync(file, [
     "import { realpathSync } from 'node:fs'",
     "import { join } from 'node:path'",
@@ -191,7 +192,12 @@ test('the generated host rejects omitted, shadowed, duplicated or overridden pro
     replacement.slice(anchor.length),
     '}',
   ].join('\n'))
-  const { guard } = await import(pathToFileURL(file))
+  return (await import(pathToFileURL(file))).guard
+}
+
+test('the generated host rejects omitted, shadowed, duplicated or overridden product layers', async () => {
+  using work = mkdtempDisposableSync(join(tmpdir(), 'studio-layers-'))
+  const guard = await startupCheck(work.path)
   const layers = plugins.map(packageName => {
     const packageDir = join(work.path, 'node_modules', packageName)
     mkdirSync(packageDir, { recursive: true })
@@ -204,10 +210,75 @@ test('the generated host rejects omitted, shadowed, duplicated or overridden pro
   assert.throws(() => check(layers.slice(1)), /missing or replaced/)
   assert.throws(() => check([...layers, layers[0]]), /missing or replaced/)
   assert.throws(() => check([layers[0], { ...layers[1], packageDir: work.path }]), /missing or replaced/)
-  for (const id of ['ui-brand-official','llm-deepseek','llm-deepseek-account']) {
-    assert.throws(() => check(layers, [{ id, disabled:false }]), /plugin conflict/)
+  for (const [id, disabled] of Object.entries({ ...fixedEntries(root), 'remote-config': true })) {
+    assert.throws(() => check(layers, [{ id, disabled: !disabled }]), /plugin conflict/, id)
+    assert.throws(() => check(layers, [{ id, name: 'replacement' }]), /plugin conflict/, id)
+    check(layers, [{ id, disabled }])
   }
+  // An earlier version may have saved this upload preference. It must neither upload nor stop Studio.
+  check(layers, [{ id: 'session-log-deepseek', config: { enabled: true } }])
+  assert.throws(() => check(layers, [{ id: 'eidolon-train', config: {} }]), /plugin conflict/)
   assert.throws(() => check([...layers, { packageName: 'other', patches: [{ insert: [{ name: plugins[0] }] }] }]), /plugin conflict/)
+})
+
+test('the plugin manager keeps what Studio fixes and still switches other plugins', async () => {
+  using work = mkdtempDisposableSync(join(tmpdir(), 'studio-manager-'))
+  const home = realpathSync(work.path)
+  const original = 'packages/boot/plugin-manager/'
+  cpSync(join(root, original, 'src'), join(home, 'manager'), { recursive: true })
+  symlinkSync(join(root, original, 'node_modules'), join(home, 'node_modules'))
+  for (const [path, { text }] of shellEdits()) {
+    if (path.startsWith(original)) writeFileSync(join(home, 'manager', path.slice((original + 'src/').length)), text)
+  }
+  const { default: PluginManager } = await import(pathToFileURL(join(home, 'manager/index.ts')))
+  const guard = await startupCheck(home)
+  const dir = join(home, 'profiles/test')
+  const installAnchor = join(home, 'package.json')
+  const [infra] = plugins
+  initProfile(dir, ['core', infra])
+  const bundle = (name, rows) => {
+    const path = join(dir, 'node_modules', name)
+    mkdirSync(path, { recursive: true })
+    writeFileSync(join(path, 'package.json'), JSON.stringify({ name, version: '1.0.0', dsh: { bundle: { patch: './cordis.patch.yml' } } }))
+    writeFileSync(join(path, 'cordis.patch.yml'), JSON.stringify([{ insert: rows }]))
+    writeFileSync(join(path, 'plugin.mjs'), 'export function apply() {}\n')
+  }
+  const plugin = (id, disabled = false) => ({ id, name: './plugin.mjs', disabled })
+  bundle('core', [{ id: 'manager', name: 'cordis:manager' }, plugin('other'), plugin('session-log-deepseek', true)])
+  bundle(infra, [plugin('eidolon-train')])
+  writeFileSync(installAnchor, JSON.stringify({ name: 'installation', dependencies: {} }))
+  writeFileSync(join(dir, 'cordis.yml'), '[]\n')
+  const profile = { name: 'test', dir, patchPath: join(dir, 'cordis.patch.yml'), installAnchor, cwd: home, home, overlayPaths: [],
+    startedBundles: loadProfileDirectory('test', dir, installAnchor).layers.map(layer => layer.packageName) }
+  const ctx = await boot('test', join(dir, 'cordis.yml'), readProfilePatches('test', profile), ctx => {
+    ctx.provide('appReady', { onReady: listener => { listener(); return () => {} } })
+    ctx.provide('profileContext', profile)
+    ctx.loader.builtins.manager = PluginManager
+  })
+  try {
+    const manager = ctx.pluginManager
+    const toggle = async (id, enabled) => manager.setPluginEnabled(
+      (await manager.listPlugins()).find(row => row.entryId === 'include:' + id).entryId, enabled)
+    const saved = () => load(readFileSync(profile.patchPath, 'utf8')) ?? []
+    const before = readFileSync(profile.patchPath, 'utf8')
+    const refused = { changed: false, application: 'failed', error: { code: 'management-required' } }
+    assert.partialDeepStrictEqual(await toggle('eidolon-train', false), refused)
+    assert.partialDeepStrictEqual(await toggle('session-log-deepseek', true), refused)
+    assert.partialDeepStrictEqual(await manager.setBundleEnabled(infra, false), refused)
+    assert.equal(readFileSync(profile.patchPath, 'utf8'), before)
+    assert.deepEqual(readProfileManifest('test', dir).dsh.profile.bundles, ['core', infra])
+    assert.equal((await toggle('other', false)).changed, true)
+    assert.deepEqual(saved(), [{ id: 'other', disabled: true }])
+    // Whatever the plugin manager saves, the next start accepts.
+    const layers = plugins.map(packageName => {
+      const packageDir = join(home, 'installed/node_modules', packageName)
+      mkdirSync(packageDir, { recursive: true })
+      return { packageName, packageDir, patches: [] }
+    })
+    guard(join(home, 'installed'), { layers, patches: saved() })
+  } finally {
+    await ctx.fiber.dispose()
+  }
 })
 
 test('a partial plugin upgrade, edited entry, missing file or external link cannot satisfy the receipt', () => {

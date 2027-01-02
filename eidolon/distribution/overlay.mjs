@@ -4,8 +4,10 @@ import { join, resolve, sep } from 'node:path'
 import { strict as assert } from 'node:assert'
 import { createHash } from 'node:crypto'
 import { pathToFileURL } from 'node:url'
-import { readProduct } from './product.mjs'
+import { fixedEntries, readProduct } from './product.mjs'
 import { verifyOverlay } from './compatibility.mjs'
+
+const bundles = ['@eidolon-apps/dsh-infra', '@eidolon-apps/dsh-brand']
 
 /** Replace one upstream fragment, refusing changes in its multiplicity.
  * @param {string} body Source text.
@@ -73,6 +75,10 @@ export async function overlay(work) {
     ["addCatalog: '第三方模型提供商'", "addCatalog: '提供商目录'"],
     ['Enter your API keys to use models from the following providers.', 'Choose a provider or configure a custom API.'],
     ['填入各提供商的 API 密钥即可使用其模型。', '从目录中选择提供商，或配置自定义模型 API。'])
+  // The plugin manager gives one reason for every entry it keeps, including those Studio fixes.
+  edit(pkg + 'ui-plugin-manager/src/client/locales.ts',
+    ['插件管理所需，不能停用或卸载', '由应用管理，不能更改'],
+    ['Plugin management needs it; it cannot be switched off or uninstalled.', 'The app manages this item, so it cannot be changed.'])
   const ts = (await import(pathToFileURL(join(root,'node_modules/typescript/lib/typescript.js')))).default
   const counts = {}
   function localize(path) {
@@ -107,7 +113,7 @@ export async function overlay(work) {
   const tail = pkg + 'ui-chat/src/client/chat/RunningWhaleTail.tsx'
   assert.ok(read(tail).includes('export function RunningWhaleTail()'))
   write(tail, '/** Stationary Studio activity mark. */\nexport function RunningWhaleTail() {\n  return <svg aria-hidden="true" width="16" height="16" viewBox="0 0 64 64" fill="currentColor"><path d="' + paths.join(' ') + '"/></svg>\n}\n')
-  desktop(edit, p)
+  desktop(edit, p, fixedEntries(root))
   const compatibility = verifyOverlay(changed)
   writeFileSync(join(work,'compatibility.json'), JSON.stringify(compatibility,null,2) + '\n')
   writeFileSync(join(work, 'overlay.json'), JSON.stringify({ product:p, changed, counts }, null, 2) + '\n')
@@ -116,10 +122,24 @@ export async function overlay(work) {
 /** Declare the shell edits separately so a source check can detect upstream conflicts before packaging.
  * @param {Function} edit Single-match source editor.
  * @param {object} product Validated Studio identity.
+ * @param {object} entries Entries whose running state Studio fixes, from {@link fixedEntries}.
  */
-export function desktop(edit, product) {
+export function desktop(edit, product, entries) {
   const shell = 'apps/desktop/src/'
+  // Only the Desktop host declares this entry, so the brand patch shared with other profiles cannot name it.
   edit('apps/desktop-host/cordis.patch.yml', ['disabled: false','disabled: true'])
+  const fixed = { ...entries, 'remote-config': true }
+  const manager = 'packages/boot/plugin-manager/src/'
+  edit(manager + 'index.ts',
+    ['/** The Fetch route serving images beside bundle detail documents. */', `/** Entries and bundles whose running state belongs to Studio. */
+const STUDIO_ENTRIES: ReadonlySet<string> = new Set(${JSON.stringify(Object.keys(fixed))})
+const STUDIO_BUNDLES: ReadonlySet<string> = new Set(${JSON.stringify(bundles)})
+
+/** The Fetch route serving images beside bundle detail documents. */`],
+    ['if (PROTECTED_PLUGINS.has(entry.moduleName) ||', "if (PROTECTED_PLUGINS.has(entry.moduleName) || STUDIO_ENTRIES.has(actual?.options.id ?? '') ||"],
+    ['if (this.managementBundles.has(name)) return true', 'if (STUDIO_BUNDLES.has(name) || this.managementBundles.has(name)) return true'])
+  edit(manager + 'tools.ts', ['This entry belongs to plugin management itself and cannot be changed.',
+    'The application manages this entry, so it cannot be changed. Tell the user.'])
   edit(shell + 'preload-app.ts',
     ['? createProductApi() :', '? { ...createProductApi(), updates: undefined } :'],
     ["  contextBridge.exposeInMainWorld('dshOnboarding', {", `  contextBridge.exposeInMainWorld('studioWelcome', {
@@ -168,15 +188,19 @@ const needsWelcome: typeof import('./welcome-api.ts').needsWelcome = () => false
   }
   const canPublish`],
     ["reportSkippedBundles('dsh', profile)", `reportSkippedBundles('dsh', profile)
-  const locked = new Set(['eidolon-brand','ui-brand-official','ui-settings-account','ui-account-notifications','llm-deepseek-account','llm-deepseek','web-search-deepseek','web-deepseek-api','ui-settings-web-search','remote-config','product-analytics','desktop-product-telemetry','eidolon-train','eidolon-playgrounds','eidolon-playground-storage'])
+  const fixed = new Map<string | undefined, boolean>(${JSON.stringify(Object.entries(fixed))})
   const installed = new Set(['@deepseek-ai/dsh-base','@deepseek-ai/dsh-web-app','@deepseek-ai/dsh-desktop-host','@eidolon-apps/dsh-infra','@eidolon-apps/dsh-brand'])
   const extras = profile.layers.filter(layer => !installed.has(layer.packageName)).flatMap(layer => layer.patches)
   for (const patch of [...extras, ...profile.patches]) {
-    if ((patch.id && locked.has(patch.id)) || (patch.id === 'eidolon-infra' && Object.keys(patch).some(key => !['id','config'].includes(key))) || patch.insert?.some(row => typeof row.name === 'string' && row.name.startsWith('@eidolon-apps/dsh-'))) {
+    const off = fixed.get(patch.id)
+    // Settings saved for a disabled entry have no effect. Of the running entries only Infra takes settings.
+    const harmless = (key: string): boolean => key === 'id' || (key === 'disabled' && patch.disabled === off)
+      || (key === 'config' && (off === true || patch.id === 'eidolon-infra'))
+    if ((off !== undefined && !Object.keys(patch).every(harmless)) || patch.insert?.some(row => typeof row.name === 'string' && row.name.startsWith('@eidolon-apps/dsh-'))) {
       throw new Error('Studio product plugin conflict. Disable the conflicting extension or restore the desktop profile.')
     }
   }
-  for (const id of ['@eidolon-apps/dsh-brand', '@eidolon-apps/dsh-infra']) {
+  for (const id of ${JSON.stringify(bundles)}) {
     const layers = profile.layers.filter(layer => layer.packageName === id)
     const expected = id === '@eidolon-apps/dsh-infra' ? studioRuntime : runtimeDir
     if (layers.length !== 1 || realpathSync(layers[0]!.packageDir) !== join(realpathSync(expected), 'node_modules', id)) {
