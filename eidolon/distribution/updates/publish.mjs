@@ -1,6 +1,6 @@
 /** Build a local feed directory. Publication and private key custody stay with the release operator. */
 import { createPrivateKey, sign, randomUUID } from 'node:crypto'
-import { readFileSync, readdirSync, mkdirSync, renameSync, writeFileSync, existsSync } from 'node:fs'
+import { readFileSync, readdirSync, mkdirSync, renameSync, statSync, writeFileSync, existsSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import { strict as assert } from 'node:assert'
@@ -8,18 +8,30 @@ import semver from 'semver'
 import { PLUGIN, MAX_MANIFEST, MAX_PACKAGE, check, digest, signedBytes, hostFacts, decode, allowedPath, version } from './release.mjs'
 
 /** Collect portable runtime files, retaining the app's CLI, manifests and dependency graph.
+ * A skill can name any file beside it, so a skill file that cannot be delivered stops the release.
  * @param {string} dir Compiled Infra package.
  * @returns {Array} Portable entries in deterministic order.
  */
 export function portableFiles(dir) {
   const files = []
-  for (const folder of ['lib', 'locale', 'train']) {
+  for (const folder of ['lib', 'locale', 'train', 'skills']) {
     for (const entry of readdirSync(join(dir, folder), { recursive: true }).sort()) {
       const file = folder + '/' + entry
       if (allowedPath(file)) files.push([file, readFileSync(join(dir, file), 'utf8')])
+      else check(folder !== 'skills' || statSync(join(dir, file)).isDirectory(), 'unsupported-skill-file')
     }
   }
   return files
+}
+
+/** Identify the `eidolon` command of a package as the installed app records it: its wheel, then its locked requirements.
+ * @param {string} dir Compiled Infra package.
+ * @returns {string} Lowercase SHA-256.
+ */
+export function commandIdentity(dir) {
+  const wheels = readdirSync(join(dir, 'python/dist')).filter(file => file.endsWith('.whl'))
+  check(wheels.length === 1, 'invalid-command')
+  return digest(Buffer.concat(['dist/' + wheels[0], 'requirements.lock'].map(file => readFileSync(join(dir, 'python', file)))))
 }
 
 /** Generate an immutable artifact and its signed index without performing any network I/O.
@@ -72,9 +84,10 @@ if (process.argv[1] && resolve(process.argv[1]) === import.meta.filename) {
   for (const key of ['dependencies','peerDependencies','optionalDependencies','engines','exports','dsh']) {
     assert.deepEqual(pkg[key], baseline[key], 'Requires a Studio update: ' + key)
   }
-  for (const key of ['cordis.patch.yml','python/requirements.lock']) {
-    assert.deepEqual(readFileSync(join(values.package, key)), readFileSync(join(base, key)), 'Requires a Studio update: ' + key)
-  }
+  const loader = 'cordis.patch.yml'
+  assert.deepEqual(readFileSync(join(values.package, loader)), readFileSync(join(base, loader)), 'Requires a Studio update: ' + loader)
+  assert.equal(commandIdentity(values.package), readFileSync(join(base, 'python/studio/installed'), 'utf8').trim(),
+    'Requires a Studio update: eidolon command')
   const facts = hostFacts(values.resources, product)
   const { release, envelope, artifact } = buildRelease({
     facts, privateKey: createPrivateKey(readFileSync(values.key)), files: portableFiles(values.package),

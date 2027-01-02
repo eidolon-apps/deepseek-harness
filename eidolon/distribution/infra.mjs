@@ -1,8 +1,8 @@
 /** Create an immutable, relocatable CLI. No live installation or relocatable virtualenv is required. */
 import { execFileSync } from 'node:child_process'
-import { readFileSync, writeFileSync, mkdirSync, readdirSync } from 'node:fs'
+import { writeFileSync, mkdirSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
-import { createHash } from 'node:crypto'
+import { commandIdentity } from './updates/publish.mjs'
 
 const work = process.argv[2]
 const root = join(work, 'source/eidolon/packages/infra')
@@ -33,4 +33,4 @@ sys.path.insert(0, str(Path(__file__).resolve().parent / "python"))
 from eidolon_cli.main import main
 main()
 `)
-writeFileSync(join(out,'installed'), createHash('sha256').update(readFileSync(wheel)).update(readFileSync(lock)).digest('hex'))
+writeFileSync(join(out,'installed'), commandIdentity(root))

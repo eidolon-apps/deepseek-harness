@@ -28,7 +28,7 @@ pnpm -C eidolon run test:distribution
 pnpm -C eidolon run test:studio:upgrade
 ```
 
-[模拟服务](../../../../distribution/updates/lab.mjs)只监听本机回环地址。测试使用临时密钥、独立用户目录和实际 Electron 应用。它核对宿主加载记录、页面插件版本、激活确认及训练场入口。每次运行在 `.artifacts/studio/upgrade.*/` 保存 `results.json` 和截图。测试模式禁止发行签名，不连接真实计算站点，不提交训练。
+[模拟服务](../../../../distribution/updates/lab.mjs)只监听本机回环地址。测试使用临时密钥、独立用户目录和实际 Electron 应用。它核对宿主加载记录、页面插件版本、与运行代码同目录的技能、激活确认及训练场入口。每次运行在 `.artifacts/studio/upgrade.*/` 保存 `results.json` 和截图。测试模式禁止发行签名，不连接真实计算站点，不提交训练。
 
 | 启动 | 输入 | 预期结果 |
 | --- | --- | --- |
@@ -43,7 +43,7 @@ pnpm -C eidolon run test:studio:upgrade
 
 [控制器](../../../../distribution/updates/manager.mjs)由持有应用实例锁的主进程驱动。启动后异步检查一次清单，超时 12 秒，禁止重定向。清单上限 16 KiB。签名覆盖版本、序号、有效期、渠道、兼容要求、文件大小与摘要。新版本和序号都必须递增。采用与清单同目录的 `<sha256>.json`，最大 16 MiB。`serverUrl` 只选择计算站点。
 
-[校验器](../../../../distribution/updates/release.mjs)检查 Studio 和 DSH 版本范围，以及系统、架构、Node、Python 和随包依赖摘要。仅允许 Host、Client、语言文件、训练脚本和客户端许可声明。CLI、原生库、依赖图、技能、加载配置与品牌随 Studio 发布。依赖清单或协议变更需要新的宿主构建。
+[校验器](../../../../distribution/updates/release.mjs)检查 Studio 和 DSH 版本范围，以及系统、架构、Node、Python 和随包依赖摘要。仅允许 Host、Client、语言文件、训练脚本、技能文档和客户端许可声明。技能会写明同版本插件的工具，因此每次发布必须同时包含两者。CLI、原生库、依赖图、加载配置与品牌随 Studio 发布。依赖清单或协议变更需要新的宿主构建。
 
 校验全部文件后，先写入不可变包，再用原子重命名切换待试版本。下次启动重新验签，在[独立目录](../../../../distribution/updates/layout.mjs)生成一次性的安装视图。保留应用内置的 DSH 入口，品牌和共享依赖指回签名资源。已运行的任务不热切换。
 
@@ -69,7 +69,7 @@ node eidolon/distribution/updates/publish.mjs \
   --key "$KEY" --out "$FEED" --sequence "$SEQUENCE" --expires "$EXPIRES"
 ```
 
-[生成工具](../../../../distribution/updates/publish.mjs)只在本地写文件。默认精确匹配目标 Studio 和 DSH。跨版本验证通过后可设 `--studio` 和 `--engine` 版本范围。先部署按摘要命名的文件，再发布 `manifest.json`。撤回已接受的内容时，以更高版本和序号重新发布已验证的代码。
+[生成工具](../../../../distribution/updates/publish.mjs)只在本地写文件。如果插件需要的 CLI、依赖或加载配置与目标应用不同，或技能目录含有 Markdown 以外的文件，工具会停止。默认精确匹配目标 Studio 和 DSH。跨版本验证通过后可设 `--studio` 和 `--engine` 版本范围。先部署按摘要命名的文件，再发布 `manifest.json`。撤回已接受的内容时，以更高版本和序号重新发布已验证的代码。
 
 <a id="diagnostics"></a>
 ## 排查故障

@@ -12,7 +12,8 @@ export const MAX_PACKAGE = 16 * 1024 * 1024
 /** Maximum manifest envelope size in bytes, including the signature. */
 export const MAX_MANIFEST = 16 * 1024
 const domain = 'eidolon.studio.infra/v1\n'
-const required = ['lib/index.js', 'lib/client.js', 'lib/train/index.js', 'lib/train/playgrounds/index.js']
+const required = ['lib/index.js', 'lib/client.js', 'lib/train/index.js', 'lib/train/playgrounds/index.js',
+  'skills/eidolon-infra/SKILL.md', 'skills/eidolon-training/SKILL.md']
 const read = path => JSON.parse(readFileSync(path, 'utf8'))
 
 /** Stable diagnostic codes keep remote text and local paths out of the update log. */
@@ -124,13 +125,13 @@ export function verifyManifest(envelope, settings, facts, offline = false) {
   return release
 }
 
-/** Limit downloads to text modules and training resources. Native files, links, npm hooks and CLI replacements are excluded.
+/** Limit downloads to text modules, training resources and the skills that describe them. Native files, links, npm hooks and CLI replacements are excluded.
  * @param {unknown} path Portable archive entry.
  * @returns {boolean} Whether this path is eligible for extraction.
  */
 export function allowedPath(path) {
   return typeof path === 'string' && path.length <= 240 && path === path.normalize('NFC')
-    && /^(?:lib\/(?:[a-zA-Z0-9_-]+\/)*[\w.-]+\.js|lib\/client-notices\.txt|train\/[\w-]+\.py|locale\/(?:[\w-]+\/)*[\w.-]+\.json)$/.test(path)
+    && /^(?:lib\/(?:[a-zA-Z0-9_-]+\/)*[\w.-]+\.js|lib\/client-notices\.txt|train\/[\w-]+\.py|locale\/(?:[\w-]+\/)*[\w.-]+\.json|skills\/(?:[\w-]+\/)+[\w.-]+\.md)$/.test(path)
     && !path.split('/').some(part => part.startsWith('.') || part.toLowerCase() === 'node_modules')
     && path.toLowerCase() !== 'lib/cli.js'
 }

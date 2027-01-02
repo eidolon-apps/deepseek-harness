@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { test } from 'node:test'
 import { createUpdates } from './updates/manager.mjs'
-import { buildRelease } from './updates/publish.mjs'
+import { buildRelease, commandIdentity, portableFiles } from './updates/publish.mjs'
 import { PLUGIN, allowedPath, decode, digest, hostFacts, policy, signedBytes, verifyManifest } from './updates/release.mjs'
 
 const keys = generateKeyPairSync('ed25519')
@@ -15,6 +15,8 @@ const settings = { schema: 1, channel: 'preview', publicKey: keys.publicKey.expo
 const product = { version: '0.1.0', channel: 'preview' }
 const files = ['lib/index.js','lib/train/index.js','lib/train/playgrounds/index.js'].map(path => [path, 'export const name = "test"'])
 files.push(['lib/client.js', 'window.load({ factory() {\n    return module.exports\n  },\n})'])
+const guidance = ['eidolon-infra','eidolon-training'].map(name => 'skills/' + name + '/SKILL.md')
+files.push(...guidance.map(path => [path, 'Updated guidance']))
 const host = { channel: 'preview', platform: 'darwin', arch: 'arm64', studio: '0.1.0', engine: '0.4.0-alpha.1',
   python: '3.12.14', node: '24.22.3', bundled: '0.1.0', abi: 'a'.repeat(64) }
 function publish(facts, sequence = 1, next = '0.1.' + sequence) {
@@ -40,6 +42,7 @@ function fixture(t, home) {
   put(modules + PLUGIN + '/lib/cli.js', 'export const installed = true')
   put(modules + PLUGIN + '/python/studio/installed', 'c'.repeat(64))
   put(modules + PLUGIN + '/cordis.patch.yml', '[]')
+  for (const path of guidance) put(modules + PLUGIN + '/' + path, 'Bundled guidance')
   const facts = hostFacts(resources, product)
   let release = publish(facts)
   const requests = []
@@ -105,7 +108,8 @@ test('a trusted signature cannot override a mismatched channel, ABI, host, versi
 
 test('the archive disallows traversal, native files, duplicate names, CLI replacements and incomplete bundles', () => {
   for (const file of ['/lib/a.js','lib/../a.js','lib/CLI.js','lib/node_modules/a.js','lib/addon.node',
-    'lib/.private.js','train/run.sh','package.json','python/studio/run.py','lib/a\\b.js']) assert.equal(allowedPath(file), false)
+    'lib/.private.js','train/run.sh','package.json','python/studio/run.py','lib/a\\b.js',
+    'skills/SKILL.md','skills/eidolon-training/run.py','skills/../lib/SKILL.md']) assert.equal(allowedPath(file), false)
   const { release, artifact } = publish(host)
   const archive = JSON.parse(artifact)
   const unpack = files => {
@@ -114,6 +118,7 @@ test('the archive disallows traversal, native files, duplicate names, CLI replac
   }
   assert.throws(() => unpack([...archive.files, ['lib/INDEX.js','js']]), /invalid-file/)
   assert.throws(() => unpack(archive.files.slice(1)), /missing-entry/)
+  for (const path of guidance) assert.throws(() => unpack(archive.files.filter(([file]) => file !== path)), /missing-entry/)
   assert.throws(() => unpack([...archive.files, ['../file.js','js']]), /invalid-file/)
   artifact[3] ^= 1
   assert.throws(() => decode(artifact, release), /corrupt-artifact/)
@@ -139,6 +144,53 @@ test('an interrupted first trial keeps the bundled version and rejects replays, 
   assert.equal(f.status().event, 'unchanged')
   assert.equal(f.requests.length, 3)
   recovery.close()
+})
+
+test('an update delivers its own guidance and a rollback returns to the guidance of the bundled code', async t => {
+  using dir = mkdtempDisposableSync(join(tmpdir(), 'infra-guidance-'))
+  const f = fixture(t, dir.path)
+  const first = f.open()
+  await first.ready()
+  first.close()
+  const trial = f.open()
+  // The plugin reads its skills beside its own code, so the resolved package must hold both versions' files together.
+  const read = path => readFileSync(join(trial.runtime, 'node_modules', PLUGIN, path), 'utf8')
+  assert.equal(trial.version, '0.1.1')
+  for (const path of guidance) assert.equal(read(path), 'Updated guidance')
+  assert.equal(JSON.parse(read('package.json')).version, trial.version)
+  trial.rollback()
+  assert.equal(trial.version, host.bundled)
+  assert.equal(trial.runtime, '')
+  trial.close()
+})
+
+test('a release collects every skill document and stops at a skill file it cannot deliver', () => {
+  using dir = mkdtempDisposableSync(join(tmpdir(), 'infra-package-'))
+  const put = (path, data) => {
+    mkdirSync(dirname(join(dir.path, path)), { recursive: true })
+    writeFileSync(join(dir.path, path), data)
+  }
+  for (const [path, data] of files) put(path, data)
+  for (const path of ['skills/eidolon-training/programs.md','locale/en.json','train/job.py','lib/native.node']) put(path, '{}')
+  const collected = portableFiles(dir.path).map(([path]) => path)
+  for (const path of [...guidance, 'skills/eidolon-training/programs.md', 'train/job.py']) assert.ok(collected.includes(path), path)
+  assert.ok(!collected.includes('lib/native.node'))
+  put('skills/eidolon-training/example.py', '')
+  assert.throws(() => portableFiles(dir.path), { code: 'unsupported-skill-file' })
+})
+
+test('a changed command or changed requirements give the package another command identity', () => {
+  using dir = mkdtempDisposableSync(join(tmpdir(), 'infra-command-'))
+  mkdirSync(join(dir.path, 'python/dist'), { recursive: true })
+  const write = (path, data) => { writeFileSync(join(dir.path, 'python', path), data) }
+  write('dist/cli.whl', 'wheel')
+  write('requirements.lock', 'locked')
+  const original = commandIdentity(dir.path)
+  assert.equal(original, digest('wheellocked'))
+  write('dist/cli.whl', 'other wheel')
+  assert.notEqual(commandIdentity(dir.path), original)
+  write('dist/second.whl', 'wheel')
+  assert.throws(() => commandIdentity(dir.path), { code: 'invalid-command' })
 })
 
 test('a failed client acknowledgement never advances active, and a lower sequence cannot re-stage an update', async t => {

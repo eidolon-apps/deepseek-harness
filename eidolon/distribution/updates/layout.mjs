@@ -40,7 +40,7 @@ export function materialize(home, resources, release, files) {
     for (const [id, manifest] of [[engine, app], [PLUGIN, plugin]]) {
       write(join(modules, id, 'package.json'), JSON.stringify(manifest))
       for (const file of readdirSync(join(base, id))) {
-        if (file === 'package.json' || (id === PLUGIN && ['lib','train','locale'].includes(file))) continue
+        if (file === 'package.json' || (id === PLUGIN && ['lib','train','locale','skills'].includes(file))) continue
         link(id + '/' + file)
       }
     }

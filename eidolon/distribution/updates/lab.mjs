@@ -1,7 +1,7 @@
 /** Exercise the assembled Preview across real Electron process lifetimes. No account, remote endpoint or paid job. */
 import { createPrivateKey } from 'node:crypto'
 import { once } from 'node:events'
-import { existsSync, readFileSync, writeFileSync, mkdirSync, realpathSync, unlinkSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, writeFileSync, mkdirSync, realpathSync, unlinkSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { createRequire } from 'node:module'
 import { basename, join } from 'node:path'
@@ -30,6 +30,10 @@ const files = portableFiles(base)
 const statusPath = join(lab, product.appId, 'infra-updates/status.json')
 const statePath = join(lab, product.appId, 'infra-updates/state.json')
 const journal = join(lab, product.home, 'lab-activation.log')
+const skill = 'skills/eidolon-training/SKILL.md'
+/** Last line of the training guidance in every installation view of the running app. */
+const guidance = () => readdirSync(join(statePath, '..')).filter(name => name.startsWith('runtime-'))
+  .map(name => readFileSync(join(statePath, '..', name, 'node_modules', PLUGIN, skill), 'utf8').trim().split('\n').at(-1))
 const log = () => existsSync(journal) ? readFileSync(journal, 'utf8').trim().split('\n') : []
 const out = join(work, 'update-evidence')
 mkdirSync(out, { recursive: true })
@@ -55,6 +59,7 @@ function release(sequence, mode = 'healthy') {
     if (file === 'lib/client.js') {
       return [file, content + "\ndocument.documentElement.dataset.infraLab = '" + next + "';\n"]
     }
+    if (file === skill) return [file, content + '\nLab guidance ' + next + '\n']
     return [file, content]
   })
   const signed = buildRelease({ facts, files: patch, privateKey, next, sequence,
@@ -109,6 +114,7 @@ async function launch(name, expected, event, code) {
     if (expected !== facts.bundled) {
       assert.ok(activated.includes(expected))
       assert.equal(acknowledged, expected)
+      assert.ok(guidance().includes('Lab guidance ' + expected))
     }
     if (name === 'rollback') {
       assert.equal(status.lastFailure, 'host-startup')
