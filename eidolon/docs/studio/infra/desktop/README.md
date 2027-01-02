@@ -1,4 +1,4 @@
-# Desktop compute and the separate Connect experiment
+# Desktop compute and optional Connect
 
 English | [中文](README.zh.md)
 
@@ -6,18 +6,18 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-**Preview 0.3.0 only uses the plugin's compute account.** Existing sites need a trusted SDK endpoint, console login, a workspace and token revocation. Verify login, logout, expired permissions and the default off state of automatic compute. No shared model, Studio OAuth registration or broker is required. The remaining sections apply only to a possible future experiment.
+**Preview 0.3.0 only uses the plugin's compute account.** Existing sites need a trusted SDK endpoint, console login, a workspace and token revocation. Verify login, logout, expired permissions and the default off state of automatic compute. No shared model, Studio OAuth registration or broker is required. The remaining sections list what Connect would need if Studio adopts it. No implementation exists.
 
 ## Table of contents
 
-- [Platform requirements for the experiment](#infra)
+- [Platform requirements for Connect](#infra)
 - [Studio service responsibilities](#studio)
 - [Joint acceptance](#checks)
 
 -----
 
 <a id="infra"></a>
-## Platform requirements for the experiment
+## Platform requirements for Connect
 
 Paths are relative to `eidolon-infra-core`. Start with the existing mechanisms in `docs/web-app-connect-guide.md` and `docs/adr/0009-web-app-connections.md`.
 
@@ -34,7 +34,7 @@ Paths are relative to `eidolon-infra-core`. Start with the existing mechanisms i
 <a id="studio"></a>
 ## Studio service responsibilities
 
-The [local integration handler](../../../../studio/connect/broker.mjs) takes three origins, `origin`, `infra` and `models`, and separate `{ id, kid, key }` records for `clients.models` and `clients.compute`. Each `key` is a distinct RSA private key object of at least 3072 bits. Operations supplies the listener and keys. The service handles client assertions, PKCE, browser cookies and one-time state. The app receives an in-memory ticket and short-lived model access.
+The service takes three origins, `origin`, `infra` and `models`, and separate `{ id, kid, key }` records for `clients.models` and `clients.compute`. Each `key` is a distinct RSA private key object of at least 3072 bits. Operations supplies the listener and keys. The service handles client assertions, PKCE, browser cookies and one-time state. The app receives an in-memory ticket and short-lived model access.
 
 | Endpoint | Purpose |
 | --- | --- |
@@ -43,11 +43,11 @@ The [local integration handler](../../../../studio/connect/broker.mjs) takes thr
 | `POST /connect/access` | Renew model access with a refresh token and a new signed assertion. Only model grants qualify. |
 | `POST /connect/cancel`, `POST /connect/revoke` | Cancel pending approval or revoke one connection. Preserve the other grant. |
 
-**Keep the integration handler private.** Single-process tickets last up to eight hours and disappear on restart. Before public access Studio needs device binding and matching confirmation codes, throttling, session storage and expiry cleanup, encrypted storage, key rotation, redacted audit records, revocation events and introspection fallback. Never log browser links, tickets or OAuth credentials.
+**Before public access.** The service needs device binding and matching confirmation codes, throttling, session storage and expiry cleanup, encrypted storage, key rotation, redacted audit records, revocation events and introspection fallback. Never log browser links, tickets or OAuth credentials.
 
 **Cloud training handoff.** Studio needs the official SDK’s `from_oauth_credentials` on the server. Before dispatch verify the user, workspace, grant, restricted environment ID, files, confirmed costs and idempotency key. Allow approved SDK operations only. Reject generic signing and arbitrary forwarding. Check the original job after failure. CLI tokens and automatic compute remain separate.
 
 <a id="checks"></a>
 ## Joint acceptance
 
-First exercise registration, existing sessions, denial, mismatched accounts, revocation and renewed consent on a test site. Check streaming and billing with non-sensitive examples. With explicit cost approval run a minimal training job and verify refusal, revocation, network recovery and single billing. See [desktop verification](../../distribution/connect/README.md#checks) for local coverage.
+First exercise registration, existing sessions, denial, mismatched accounts, revocation and renewed consent on a test site. Check streaming and billing with non-sensitive examples. With explicit cost approval run a minimal training job and verify refusal, revocation, network recovery and single billing.

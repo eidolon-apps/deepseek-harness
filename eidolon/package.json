@@ -14,9 +14,8 @@
     "test:progress": "node --test evals/progress/*.test.mjs",
     "package:studio:mac": "bash distribution/mac.sh",
     "test:studio:upgrade": "bash distribution/mac.sh --test-infra-updates",
-    "test:studio-connect": "node --test studio/connect/*.test.mjs",
     "check:studio-upstream": "cd .. && node eidolon/distribution/compatibility.mjs",
     "test:distribution": "pnpm run check:studio-upstream && node --import tsx/esm --test distribution/*.test.mjs",
-    "test": "node --test dev/*.test.mjs && pnpm run test:vibe && pnpm run test:progress && pnpm run test:distribution && pnpm run test:studio-connect && pnpm -r run test"
+    "test": "node --test dev/*.test.mjs && pnpm run test:vibe && pnpm run test:progress && pnpm run test:distribution && pnpm -r run test"
   }
 }

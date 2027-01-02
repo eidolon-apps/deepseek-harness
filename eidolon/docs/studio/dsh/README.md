@@ -42,15 +42,15 @@ The [CLI installer](../../../packages/infra/src/cli.ts) creates a `cli` virtual 
 <a id="storage"></a>
 ## Durable paths and filesystem
 
-Infra mounts `studio-data` at `/data`. DSH fixes [home paths](../../../../packages/util/home-paths/src/index.ts), working directories, UID/GID and permissions so existing absolute paths, hidden files and relative references survive node changes. All retained user content defaults to this volume or an explicit durable destination.
+Infra mounts only `studio-data` at `/data`. DSH fixes [home paths](../../../../packages/util/home-paths/src/index.ts), working directories, UID/GID and permissions so existing absolute paths, hidden files and relative references survive node changes. All retained user content defaults to this volume or an explicit durable destination.
 
 | Path convention | Save and recovery requirements |
 | --- | --- |
 | `HOME=/data/home`, `DSH_AGENTS_HOME=/data/home/.agents` | Retain personal tools, Skills, settings, extension manifests and dependency locks. Keep unique copies off the writable container layer |
 | `DSH_HOME=/data/home/.dsh` | Keep user state together, including `sessions/`, `storages/`, `attachments/`, `profiles/`, history, workspace groups and references. Discard only verified rebuildable caches |
-| `$DSH_HOME/data/eidolon/playgrounds.sqlite` | Follow [Playground persistence](../../architecture/persistence/README.md) for sessions, tasks, experiments, proposals, layouts and run references. Back up any database journals required for recovery |
+| `$DSH_HOME/data/eidolon/playgrounds.sqlite` | Keep objectives, trials, metrics and conclusions by main Session, as described in [where data is kept](../../architecture/README.md#data). Back up any database journals required for recovery |
 | `$DSH_HOME/eidolon-train/`, `$DSH_HOME/eidolon-infra/` | Retain orders, splits, input versions, submission markers, receipts, results and non-secret connection settings. Store hosted grants by reference only |
-| `/data/projects` | Default working directory. Retain repositories, uncommitted files, uploads, notes, code, datasets and outputs. Identify temporary paths and support per-Playground export |
+| `/data/projects` | Default working directory. Retain repositories, uncommitted files, uploads, notes, code, datasets and outputs. Identify temporary paths and support export by directory |
 
 **Assumptions to verify on site storage**
 
@@ -99,9 +99,9 @@ DSH reports readiness, activity and save outcomes to [Studio Service](../README.
 **Recovery after losing a training submission response**
 
 1. The [launcher](../../../packages/infra/train/launch.py) already records an order, random `nonce` in `.submitting`, `.app`, `.call` and local results. Hosted mode must make the record recoverable before `deploy` or `spawn`. Retain the site, principal, workspace, environment, run ID, input version and target volume ID.
-2. The [remote function](../../../packages/infra/train/job.py) writes and commits `receipt.json` to a named volume before processing, records progress in `state.json` and saves `result.json`. Save retained models, reports, predictions and logs to protected destinations with verified versions, paths and digests. Transient return values and logs expire.
+2. The [remote function](../../../packages/infra/train/worker.py) writes and commits `receipt.json` to a named volume before processing, records progress in `progress.json` and saves `result.json`. Save retained models, reports, predictions and logs to protected destinations with verified versions, paths and digests. Transient return values and logs expire.
 3. [Run tracking](../../../packages/infra/src/train/runs.ts) distinguishes Host teardown from user cancellation. `resume` only follows existing work. Query a known call ID or recover it from a receipt with the matching `nonce`. Check durable storage after transient results expire. Missing evidence, identity mismatch or unconfirmed release require reconciliation without resubmission or assumed success.
-4. Check [recovery](../../../packages/infra/tests/run-recovery.spec.ts) from the original Session. Verify unattended recovery of [reports](../../../packages/infra/src/train/reports.ts) and runs after restart and prevent duplicate tracking across tabs.
+4. Check [recovery](../../../packages/infra/src/train/recovery.ts) from the original Session. Verify unattended recovery of runs after restart and prevent duplicate tracking across tabs.
 
 <a id="browser"></a>
 ## Browser identity and Web access

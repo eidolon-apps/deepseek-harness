@@ -37,7 +37,7 @@
 
 [产品配置](../../../../brand/cordis.patch.yml)关闭 DeepSeek 专用账号、通知、推理和搜索插件。保留普通提供商和 HTTP 抓取。应用不再维护单独的连接页、模型列表或凭据解析器。
 
-**会话数据。** 通用设置不再显示 DeepSeek 会话导入和日志上传开关。Studio 默认配置停用导入接口、向 DeepSeek 请求附加会话日志和子代理标头的插件，以及反馈日志导出插件。旧版保存的上传偏好不会启用这些插件。已有本地会话仍可使用。若选择 DeepSeek 作为模型提供商，推理所需的消息和上下文仍会发给它。自行添加插件或修改配置时需另行核对数据流向。
+**会话数据。** 通用设置不再显示 DeepSeek 会话导入和日志上传开关。Studio 默认配置停用导入接口、向 DeepSeek 请求附加会话日志和子代理标头的插件，以及反馈日志导出插件。旧版保存的上传偏好不会启用这些插件，插件页和 Agent 也[不能打开它们](../compatibility/README.zh.md#desktop)。已有本地会话仍可使用。若选择 DeepSeek 作为模型提供商，推理所需的消息和上下文仍会发给它。自行添加插件或修改配置时需另行核对数据流向。
 
 <a id="site"></a>
 ## 站点配置
@@ -47,4 +47,4 @@
 <a id="checks"></a>
 ## 隔离验证
 
-按[本机验证](../implementation/README.zh.md#checks)检查三个入口。独立运行 `pnpm -C eidolon run test:studio-connect`，在回环地址检查浏览器授权、PKCE、拒绝、撤销和账号隔离。[实验会话](../../../../studio/connect/session.mjs)和[服务原型](../../../../studio/connect/broker.mjs)均不随桌面端交付。
+按[本机验证](../implementation/README.zh.md#checks)检查三个入口。

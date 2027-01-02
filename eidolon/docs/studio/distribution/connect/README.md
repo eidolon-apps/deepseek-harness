@@ -37,7 +37,7 @@ If you relied on the DeepSeek account or dedicated route, open Settings → Mode
 
 The [product profile](../../../../brand/cordis.patch.yml) disables dedicated DeepSeek account, notification, inference and search plugins. Standard providers and HTTP fetching remain available. There is no separate connection panel, provider list or credential resolver.
 
-**Session data.** General settings omit DeepSeek chat import and the session log upload switch. The standard Studio profile disables the import routes, the DeepSeek request extension that adds session logs and subagent headers, and the feedback log exporter. A saved upload preference does not activate these plugins. Existing local sessions remain available. If you choose DeepSeek as your provider, it receives the messages and context needed for inference. Review any additional plugins or profile changes separately.
+**Session data.** General settings omit DeepSeek chat import and the session log upload switch. The standard Studio profile disables the import routes, the DeepSeek request extension that adds session logs and subagent headers, and the feedback log exporter. A saved upload preference does not activate these plugins, and neither the plugin page nor an Agent can [switch them on](../compatibility/README.md#desktop). Existing local sessions remain available. If you choose DeepSeek as your provider, it receives the messages and context needed for inference. Review any additional plugins or profile changes separately.
 
 <a id="site"></a>
 ## Site configuration
@@ -47,4 +47,4 @@ Check the SDK site in Plugins → Eidolon Infra before following the [plugin ins
 <a id="checks"></a>
 ## Isolated checks
 
-Use the [local checks](../implementation/README.md#checks) for all three actions. Separately run `pnpm -C eidolon run test:studio-connect` on loopback to test browser grants, PKCE, denial, revocation and account separation. The desktop excludes the [experimental session](../../../../studio/connect/session.mjs) and [prototype service](../../../../studio/connect/broker.mjs).
+Use the [local checks](../implementation/README.md#checks) for all three actions.

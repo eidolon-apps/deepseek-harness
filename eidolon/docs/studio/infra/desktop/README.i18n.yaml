@@ -2,21 +2,21 @@
 # section, a hash of its English and Chinese blocks outside code blocks and generated regions.
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write eidolon/docs/studio/infra/desktop/README.md
-/desktop-compute-and-the-separate-connect-experiment:
-  en: e5810666bebf55e2
-  zh: fe5becbd95d53c2d
-/desktop-compute-and-the-separate-connect-experiment/summary:
-  en: 0cd9e02479be910d
-  zh: 30a5225ec4799cbe
-/desktop-compute-and-the-separate-connect-experiment/table-of-contents:
-  en: 9b2a3b321ca1d124
-  zh: 1ca2583e367ee20f
-/desktop-compute-and-the-separate-connect-experiment/platform-requirements-for-the-experiment:
-  en: 8d40ad312972d61d
-  zh: c131597ab31d2dff
-/desktop-compute-and-the-separate-connect-experiment/studio-service-responsibilities:
-  en: 95905185e5d306ac
-  zh: 7a647b7e83555e00
-/desktop-compute-and-the-separate-connect-experiment/joint-acceptance:
-  en: af9fdd8422c1364e
-  zh: 7b2674b0c21fa9a6
+/desktop-compute-and-optional-connect:
+  en: 62f999b2c5fb4138
+  zh: 76e5b80368247395
+/desktop-compute-and-optional-connect/summary:
+  en: c531e48d00c147b9
+  zh: d58fc27da1c13109
+/desktop-compute-and-optional-connect/table-of-contents:
+  en: 5c09ac6829a2552e
+  zh: 1018adb856bb5318
+/desktop-compute-and-optional-connect/platform-requirements-for-connect:
+  en: 2b3ee425313564da
+  zh: cd645f4cd634003a
+/desktop-compute-and-optional-connect/studio-service-responsibilities:
+  en: ada8fcb0cb35c6ad
+  zh: 091d77de72cc387d
+/desktop-compute-and-optional-connect/joint-acceptance:
+  en: 1cd3dbc763416b8e
+  zh: dc9c731fb6b23756

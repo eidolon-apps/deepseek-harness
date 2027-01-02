@@ -48,7 +48,7 @@ Infra 只把 `studio-data` 挂到 `/data`。DSH 固定 [home 路径](../../../..
 | --- | --- |
 | `HOME=/data/home`，`DSH_AGENTS_HOME=/data/home/.agents` | 保留个人工具、Skills、用户设置、扩展清单和依赖锁。不能用可写容器层保存唯一副本 |
 | `DSH_HOME=/data/home/.dsh` | 整体保留用户状态，含 `sessions/`、`storages/`、`attachments/`、`profiles/`、用户历史、工作区分组和引用。只有确认可重建的缓存才可丢弃 |
-| `$DSH_HOME/data/eidolon/playgrounds.sqlite` | 按[业务存储分工](../../architecture/persistence/README.zh.md)按会话保存任务、实验、方案版本、布局和运行关联。备份时涵盖恢复所需的数据库日志 |
+| `$DSH_HOME/data/eidolon/playgrounds.sqlite` | 按主会话保存目标、试验、指标和结论，见[数据放在哪里](../../architecture/README.zh.md#data)。备份时涵盖恢复所需的数据库日志 |
 | `$DSH_HOME/eidolon-train/`、`$DSH_HOME/eidolon-infra/` | 保存执行单、划分、输入版本、提交标识、回执、结果及非秘密的连接配置。托管授权只保存引用 |
 | `/data/projects` | 默认工作目录。保留仓库、未提交文件、上传、笔记、代码、数据集和生成输出。标出临时目录，允许按目录导出 |
 
@@ -99,9 +99,9 @@ DSH 通过受保护的应用通道向 [Studio Service](../README.zh.md#service) 
 **训练提交后断线的处理**
 
 1. [启动器](../../../packages/infra/train/launch.py)已有执行单、`.submitting` 中的随机 `nonce`、`.app`、`.call` 和本地结果记录。托管模式须在 `deploy` 或 `spawn` 前确保持久记录可恢复，保留站点、主体、工作空间、环境、运行 ID、输入版本和目标卷 ID。
-2. [远端函数](../../../packages/infra/train/job.py)在处理前将 `receipt.json` 写入具名卷并提交，持续记录 `state.json`，最后保存 `result.json`。将应保留的模型、报告、预测和日志也写到受保护目标，校验版本、路径与摘要。运行时返回值和临时日志会过期。
+2. [远端函数](../../../packages/infra/train/worker.py)在处理前将 `receipt.json` 写入具名卷并提交，持续记录 `progress.json`，最后保存 `result.json`。将应保留的模型、报告、预测和日志也写到受保护目标，校验版本、路径与摘要。运行时返回值和临时日志会过期。
 3. [运行跟踪](../../../packages/infra/src/train/runs.ts)区分 Host 退出和主动取消，`resume` 只续查。已知调用 ID 时查询原调用，丢失响应时用匹配的 `nonce` 和回执找回调用 ID。临时结果过期时核对长期卷。无回执、身份不符或释放未确认时标为待核对，不重提、不推断成功。
-4. 验证从原会话[恢复运行](../../../packages/infra/tests/run-recovery.spec.ts)。托管模式还要核对无人打开原会话时[报告](../../../packages/infra/src/train/reports.ts)和训练的恢复，避免多个标签重复接管。
+4. 验证从原会话[恢复运行](../../../packages/infra/src/train/recovery.ts)。托管模式还要核对无人打开原会话时训练的恢复，避免多个标签重复接管。
 
 <a id="browser"></a>
 ## 浏览器身份与 Web 入口
