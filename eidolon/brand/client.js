@@ -24,7 +24,7 @@ window.__ModuleLoader__.load({
       }, ...paths.map(d => element('path', { key: d, d })))
     }
     function StudioName() {
-      return element('span', { 'data-studio-name': '', style: { fontWeight: 600, whiteSpace: 'nowrap' } }, name)
+      return element('span', { 'data-studio-name': '', style: { fontWeight: 500, whiteSpace: 'nowrap' } }, name)
     }
     function StudioVersion({ t }) {
       return element('div', { 'data-studio-version': '', style: {
@@ -76,7 +76,7 @@ window.__ModuleLoader__.load({
       }
       const button = (id, key, primary = false) => element('button', {
         type:'button', id, disabled:busy, onClick:()=>void choose(key),
-        style:{display:'block',width:'100%',height:44,borderRadius:12,marginTop:12,fontSize:14,fontWeight:550,
+        style:{display:'block',width:'100%',height:44,borderRadius:12,marginTop:12,fontSize:14,fontWeight:500,
           background:primary?'#6746df':'transparent',color:primary?'white':'inherit',
           border:key==='models'?'1px solid color-mix(in srgb,currentColor 18%,transparent)':'none',cursor:'pointer'},
       },t(key))
@@ -86,7 +86,7 @@ window.__ModuleLoader__.load({
           border:0,borderRadius:24,background:'light-dark(white,#232326)',color:'light-dark(#17171c,#f6f5fa)',
           boxShadow:'0 15px 64px #0c082933',overflow:'auto'}},
         element(StudioMark,{size:48}),
-        element('h1',{id:'studio-title',style:{fontSize:23,fontWeight:650,margin:'16px 0 8px'}},name),
+        element('h1',{id:'studio-title',style:{fontSize:23,fontWeight:500,margin:'16px 0 8px'}},name),
         element('p',{style:{fontSize:15,opacity:0.72,marginBottom:32}},t('slogan')),
         state==='reset' && element('p',{role:'status'},t('reset')),
         failed && element('p',{role:'alert'},t('error')),

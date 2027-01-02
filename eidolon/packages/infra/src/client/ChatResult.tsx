@@ -94,7 +94,7 @@ export function PlaygroundButton({ t, sessionId, link, useResource, openLink }: 
   const trials = value?.state === 'ready' ? value.trials : []
   const trial = 'trial' in link ? trials.find(other => trialKey(other) === trialKey(link.trial)) : undefined
   const label = trial ? t('trialsNamed', { number: trial.number, title: trial.title }) : t('look' in link ? 'openFiles' : 'openInPlayground')
-  return <Button size="sm" variant="outline" className={css.link} title={t('openInPlayground')} data-chat-focus-key="playground"
+  return <Button size="sm" variant="outline" className={css.link} title={t('openInPlayground')}
     onClick={() => { openLink(link) }}>
     <span className={css.name}>{label}</span><IconChevronRightOutlineRegular size={14} />
   </Button>
